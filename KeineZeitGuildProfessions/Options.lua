@@ -1,0 +1,368 @@
+-- Keine Zeit Guild Professions: Einstellungen als Seite im Hauptfenster, dazu das Menue am Minimap Knopf
+local NS = KeineZeitGuild
+local L = NS.L
+
+local win = NS.MainWin
+local page = CreateFrame("Frame", nil, win)
+page:SetPoint("TOPLEFT", NS.MAIN_LEFT, -NS.MAIN_TOP)
+page:SetPoint("BOTTOMRIGHT", -8, NS.MAIN_BOTTOM)
+page:Hide()
+NS.OptionsPage = page
+
+local LEFT_W = 380
+local left = NS.Panel(page)
+left:SetPoint("TOPLEFT", 0, 0)
+left:SetPoint("BOTTOMLEFT", 0, 0)
+left:SetWidth(LEFT_W)
+local right = NS.Panel(page)
+right:SetPoint("TOPLEFT", left, "TOPRIGHT", 4, 0)
+right:SetPoint("BOTTOMRIGHT", 0, 0)
+
+local refresh
+local texts = {}   -- Beschriftungen, die bei Sprachwechsel neu gesetzt werden
+
+local function label(parent, key, x, y, font)
+	local t = parent:CreateFontString(nil, "OVERLAY", font or "GameFontNormalSmall")
+	t:SetPoint("TOPLEFT", x, y)
+	texts[#texts + 1] = { t, key }
+	return t
+end
+
+local function check(parent, key, x, y, get, set, tipKey)
+	local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+	c:SetSize(22, 22)
+	c:SetPoint("TOPLEFT", x, y)
+	local t = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	t:SetPoint("LEFT", c, "RIGHT", 2, 0)
+	texts[#texts + 1] = { t, key }
+	c.get = get
+	c:SetScript("OnClick", function(self)
+		set(self:GetChecked() and true or false)
+		NS.Changed()
+	end)
+	if tipKey then
+		c:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(L[tipKey], 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	end
+	return c
+end
+
+local function button(parent, key, w, x, y, onClick)
+	local b = NS.MakeButton(parent, w, 22)
+	b:SetPoint("TOPLEFT", x, y)
+	b:SetScript("OnClick", onClick)
+	if key then texts[#texts + 1] = { b, key } end
+	return b
+end
+
+local function stepper(parent, x, y, onStep)
+	local minus = button(parent, nil, 24, x, y, function() onStep(-1) end)
+	minus:SetText("-")
+	local t = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	t:SetPoint("LEFT", minus, "RIGHT", 6, 0)
+	t:SetWidth(70)
+	local plus = NS.MakeButton(parent, 24, 22)
+	plus:SetPoint("LEFT", t, "RIGHT", 6, 0)
+	plus:SetText("+")
+	plus:SetScript("OnClick", function() onStep(1) end)
+	return t
+end
+
+local opts = function() return NS.db.opts end
+local checks = {}
+
+------------------------------------------------------------
+-- linke Spalte: Allgemein
+------------------------------------------------------------
+label(left, "OPT_VIEW", 10, -10)
+checks[#checks + 1] = check(left, "OPT_NOADDON", 8, -24, function() return opts().showNoAddon ~= false end, function(v) opts().showNoAddon = v end)
+checks[#checks + 1] = check(left, "OPT_MISSING", 8, -46, function() return opts().showMissing ~= false end, function(v) opts().showMissing = v end)
+checks[#checks + 1] = check(left, "OPT_CHAT", 8, -68, function() return opts().chatScan ~= false end, function(v) opts().chatScan = v end)
+
+checks[#checks + 1] = check(left, "OPT_PROFBTN", 8, -90, function() return opts().profButton ~= false end, function(v)
+	opts().profButton = v
+	if NS.AttachProfButton then NS.AttachProfButton() end
+end)
+checks[#checks + 1] = check(left, "OPT_PRICES", 8, -112, function() return opts().prices ~= false end, function(v) opts().prices = v end)
+label(left, "OPT_PRICE_SRC", 10, -142)
+local srcBtns = {}
+for i, key in ipairs({ "auto", "auctionator", "tsm" }) do
+	local b = NS.MakeToggle(left, 112)
+	b:SetPoint("TOPLEFT", 10 + (i - 1) * 116, -158)
+	b:SetScript("OnClick", function()
+		opts().priceSource = key ~= "auto" and key or nil
+		NS.Changed()
+	end)
+	srcBtns[key] = b
+end
+
+label(left, "OPT_SORT", 10, -190)
+local sortBtns = {}
+for i, key in ipairs({ "guild", "name" }) do
+	local b = NS.MakeToggle(left, 170)
+	b:SetPoint("TOPLEFT", 10 + (i - 1) * 174, -206)
+	b:SetScript("OnClick", function()
+		opts().defSort = key
+		NS.Changed()
+	end)
+	sortBtns[key] = b
+end
+
+label(left, "OPT_WHISPER", 10, -238)
+local wBg, wBox = NS.EditBox(left, LEFT_W - 20)
+wBg:SetPoint("TOPLEFT", 10, -254)
+wBox:SetScript("OnTextChanged", function(self, user)
+	if not user then return end
+	local t = self:GetText() or ""
+	opts().whisper = t ~= "" and t or nil
+end)
+
+------------------------------------------------------------
+-- rechte Spalte: Daten und eigene Charaktere
+------------------------------------------------------------
+label(right, "OPT_DATA", 10, -10)
+checks[#checks + 1] = check(right, "OPT_SHARE_CD", 8, -24, function() return opts().shareCD ~= false end, function(v)
+	opts().shareCD = v
+	NS.OwnChanged(true)
+end)
+label(right, "OPT_PURGE", 10, -54, "GameFontHighlightSmall")
+local PURGE = { 30, 60, 90, 180, 365 }
+local purgeText = stepper(right, 10, -70, function(d)
+	local cur, idx = opts().purgeDays or 90, 3
+	for i, v in ipairs(PURGE) do
+		if v == cur then idx = i end
+	end
+	opts().purgeDays = PURGE[math.max(1, math.min(#PURGE, idx + d))]
+	refresh()
+end)
+
+label(right, "OPT_CHARS", 10, -104)
+local hMain = label(right, "OPT_MAIN", 0, 0, "GameFontDisableSmall")
+local hShare = label(right, "OPT_SHARE", 0, 0, "GameFontDisableSmall")
+local hExtra = label(right, "OPT_EXTRA", 0, 0, "GameFontDisableSmall")
+local charBox = NS.Panel(right)
+charBox:SetPoint("TOPLEFT", 8, -122)
+charBox:SetPoint("BOTTOMRIGHT", -8, 38)
+hMain:ClearAllPoints()
+-- Ueberschriften mittig ueber ihren Haken, mit genug Abstand
+hMain:SetPoint("BOTTOM", charBox, "TOPRIGHT", -194, 3)
+hShare:ClearAllPoints()
+hShare:SetPoint("BOTTOM", charBox, "TOPRIGHT", -124, 3)
+hExtra:ClearAllPoints()
+hExtra:SetPoint("BOTTOM", charBox, "TOPRIGHT", -50, 3)
+local rows = {}
+
+local resend = NS.MakeButton(right, 150, 22)
+resend:SetPoint("BOTTOMLEFT", 8, 8)
+resend:SetScript("OnClick", function()
+	if NS.ResendAll then NS.ResendAll() end
+	print(NS.CHAT .. L.SYNC_OK)
+end)
+texts[#texts + 1] = { resend, "OPT_RESEND" }
+local wipeBtn = NS.MakeButton(right, 150, 22)
+wipeBtn:SetPoint("LEFT", resend, "RIGHT", 6, 0)
+wipeBtn:SetScript("OnClick", function()
+	-- Text in der gerade gewaehlten Sprache
+	StaticPopupDialogs["KeineZeitGP_WIPE"].text = L.OPT_WIPE_ASK
+	StaticPopup_Show("KeineZeitGP_WIPE")
+end)
+texts[#texts + 1] = { wipeBtn, "OPT_WIPE" }
+
+StaticPopupDialogs["KeineZeitGP_WIPE"] = {
+	text = "Keine Zeit Guild",
+	button1 = YES or "Ja",
+	button2 = NO or "Nein",
+	OnAccept = function()
+		local db = NS.db
+		-- Einstellungen und die Liste der eigenen Chars bleiben, alles Gesammelte geht weg
+		db.chars, db.blizz, db.all, db.out, db.names, db.icons = {}, {}, {}, {}, {}, {}
+		db.lastSync = nil
+		NS.ScanProfessions()
+		NS.ScanBlizzard()
+		NS.Changed()
+		print(NS.CHAT .. L.OPT_WIPE_DONE)
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+
+local function smallCheck(parent, tipKey)
+	local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+	c:SetSize(22, 22)
+	c:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(L[tipKey], 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return c
+end
+
+refresh = function()
+	if not page:IsShown() then return end
+	local db = NS.db
+	for _, e in ipairs(texts) do e[1]:SetText(L[e[2]]) end
+	for _, c in ipairs(checks) do c:SetChecked(c.get()) end
+	srcBtns.auto.t:SetText(L.OPT_AUTO)
+	srcBtns.auctionator.t:SetText("Auctionator")
+	srcBtns.tsm.t:SetText("TSM")
+	local psrc = db.opts.priceSource or "auto"
+	for key, b in pairs(srcBtns) do b:SetActive(key == psrc) end
+	sortBtns.guild.t:SetText(L.F_S_GUILD)
+	sortBtns.name.t:SetText(L.F_S_NAME)
+	local sort = db.opts.defSort == "name" and "name" or "guild"
+	for key, b in pairs(sortBtns) do b:SetActive(key == sort) end
+	purgeText:SetText((db.opts.purgeDays or 90) .. " " .. L.DAYS)
+	if not wBox:HasFocus() then wBox:SetText(db.opts.whisper or L.WHISPER) end
+
+	local names = {}
+	for name in pairs(db.myChars) do names[#names + 1] = name end
+	table.sort(names)
+	for i, name in ipairs(names) do
+		local r = rows[i]
+		if not r then
+			r = CreateFrame("Frame", nil, charBox)
+			r:SetHeight(24)
+			r:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 24)
+			r:SetPoint("RIGHT", -4, 0)
+			r:EnableMouse(true)
+			r.extra = smallCheck(r, "OPT_EXTRA_TIP")
+			r.extra:SetPoint("RIGHT", -35, 0)
+			r.share = smallCheck(r, "OPT_SHARE_TIP")
+			r.share:SetPoint("RIGHT", -109, 0)
+			r.main = smallCheck(r, "OPT_MAIN_TIP")
+			r.main:SetPoint("RIGHT", -179, 0)
+			r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			r.text:SetPoint("LEFT", 4, 0)
+			r.text:SetPoint("RIGHT", r.main, "LEFT", -4, 0)
+			r.text:SetJustifyH("LEFT")
+			r.text:SetWordWrap(false)
+			rows[i] = r
+		end
+		local c = db.chars[name]
+		local profs = {}
+		for line, p in pairs(c and c.profs or {}) do profs[#profs + 1] = NS.ProfName(line) .. " " .. (p.rank or 0) end
+		table.sort(profs)
+		r.text:SetText(name)
+		r.main:SetChecked(db.main == name)
+		r.share:SetChecked(db.myChars[name].share ~= false)
+		r.extra:SetChecked(c and c.extra == true)
+		r.main:SetScript("OnClick", function()
+			db.main = name
+			for n in pairs(db.myChars) do
+				if db.chars[n] then db.chars[n].main = name end
+			end
+			NS.OwnChanged(true)
+		end)
+		r.share:SetScript("OnClick", function(self)
+			db.myChars[name].share = self:GetChecked() and true or false
+			NS.OwnChanged(true)
+		end)
+		r.extra:SetScript("OnClick", function(self)
+			if c then c.extra = self:GetChecked() and true or nil end
+			NS.OwnChanged(true)
+		end)
+		r:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+			GameTooltip:AddLine(name)
+			for _, p in ipairs(profs) do GameTooltip:AddLine(p, 1, 1, 1) end
+			GameTooltip:Show()
+		end)
+		r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		r:Show()
+	end
+	for i = #names + 1, #rows do rows[i]:Hide() end
+end
+NS.RefreshOptions = function() refresh() end
+
+------------------------------------------------------------
+-- Hilfe Seite im Hauptfenster
+------------------------------------------------------------
+local help = NS.Panel(win)
+help:SetPoint("TOPLEFT", NS.MAIN_LEFT, -NS.MAIN_TOP)
+help:SetPoint("BOTTOMRIGHT", -8, NS.MAIN_BOTTOM)
+help:Hide()
+NS.HelpPage = help
+local hScroll = CreateFrame("ScrollFrame", nil, help, "UIPanelScrollFrameTemplate")
+hScroll:SetPoint("TOPLEFT", 10, -8)
+hScroll:SetPoint("BOTTOMRIGHT", -28, 8)
+local hContent = CreateFrame("Frame", nil, hScroll)
+hContent:SetSize(100, 100)
+hScroll:SetScrollChild(hContent)
+-- Bilder der Hilfe, je eins pro Aussehen: Breite und Hoehe des Inhalts, der Rest der Datei ist schwarzer Rand
+local HELP_IMG = {
+	berufe_elvui = { w = 1490, h = 771, u = 0.7275, v = 0.7529 },
+	berufe_classic = { w = 1505, h = 780, u = 0.7349, v = 0.7617 },
+	suche_elvui = { w = 1509, h = 776, u = 0.7368, v = 0.7578 },
+	suche_classic = { w = 1516, h = 781, u = 0.7402, v = 0.7627 },
+	cd_elvui = { w = 1506, h = 255, u = 0.7354, v = 0.249 },
+	cd_classic = { w = 1566, h = 255, u = 0.7646, v = 0.249 },
+	mitglieder_elvui = { w = 1530, h = 480, u = 0.7471, v = 0.4688 },
+	mitglieder_classic = { w = 1557, h = 480, u = 0.7603, v = 0.4688 },
+}
+local hTexts, hImages = {}, {}
+
+local function layoutHelp()
+	local w = math.max(200, (help:GetWidth() or 600) - 44)
+	hContent:SetWidth(w)
+	local y, ti, ii = 0, 0, 0
+	for _, sec in ipairs(NS.HelpText()) do
+		ti = ti + 1
+		local fs = hTexts[ti]
+		if not fs then
+			fs = hContent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			fs:SetJustifyH("LEFT")
+			fs:SetJustifyV("TOP")
+			fs:SetSpacing(3)
+			hTexts[ti] = fs
+		end
+		-- Ueberschrift gelb, Stichworte hellblau
+		local out = { "|cffffd100" .. sec[1] .. "|r" }
+		for i = 2, #sec do out[#out + 1] = "  " .. sec[i]:gsub("%[(.-)%]", "|cff7fc8ff%1|r") end
+		fs:SetWidth(w)
+		fs:SetText(table.concat(out, "\n"))
+		fs:ClearAllPoints()
+		fs:SetPoint("TOPLEFT", 0, -y)
+		fs:Show()
+		y = y + (fs:GetStringHeight() or 60) + 8
+		-- das Bild passt zum gewaehlten Aussehen
+		local imgName = sec.img and (sec.img .. "_" .. NS.Theme())
+		local im = imgName and HELP_IMG[imgName]
+		if im then
+			ii = ii + 1
+			local tex = hImages[ii]
+			if not tex then
+				tex = hContent:CreateTexture(nil, "ARTWORK")
+				hImages[ii] = tex
+			end
+			local dw = math.min(w - 12, im.w)
+			local dh = dw * im.h / im.w
+			tex:SetTexture("Interface\\AddOns\\KeineZeitGuildProfessions\\Media\\help_" .. imgName .. ".png")
+			tex:SetTexCoord(0, im.u, 0, im.v)
+			tex:SetSize(dw, dh)
+			tex:ClearAllPoints()
+			tex:SetPoint("TOPLEFT", 12, -y)
+			tex:Show()
+			y = y + dh + 8
+		end
+		y = y + 10
+	end
+	for i = ti + 1, #hTexts do hTexts[i]:Hide() end
+	for i = ii + 1, #hImages do hImages[i]:Hide() end
+	hContent:SetHeight(math.max(100, y))
+end
+
+NS.RefreshHelp = function()
+	if not help:IsShown() then return end
+	layoutHelp()
+	-- die Texthoehe steht erst nach dem ersten Zeichnen fest, darum einmal nachziehen
+	C_Timer.After(0.05, function()
+		if help:IsShown() then layoutHelp() end
+	end)
+end

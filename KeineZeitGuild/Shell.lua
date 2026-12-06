@@ -1,0 +1,653 @@
+-- Keine Zeit Guild: Bausteine in beiden Aussehen, das Fenster, die Leiste links mit den Teilen, allgemeine Einstellungen
+local _, NS = ...
+local L = NS.L
+
+local DEF_W, DEF_H, MIN_W, MIN_H = 1030, 570, 950, 540
+-- links im Fenster steht die Leiste mit den Teilen, der Inhalt beginnt rechts davon
+local RAIL = 48
+local LEFT = 8 + RAIL
+local BOTTOM = 34
+
+------------------------------------------------------------
+-- Bausteine
+------------------------------------------------------------
+-- Aussehen: "classic" wie die Fenster vom Spiel (rote Knoepfe, runde Rahmen), "elvui" flach und dunkel
+local WHITE = "Interface\\Buttons\\WHITE8x8"
+local FLAT = { bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 }
+local ROUND = { bgFile = WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+	insets = { left = 3, right = 3, top = 3, bottom = 3 } }
+local ROUND_S = { bgFile = WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
+	insets = { left = 2, right = 2, top = 2, bottom = 2 } }
+local LOOK = {
+	elvui = {
+		win = { bg = { 0.05, 0.05, 0.05, 0.97 }, edge = { 0, 0, 0, 1 } },
+		panel = { bg = { 0, 0, 0, 0.35 }, edge = { 0.25, 0.25, 0.25, 1 } },
+		edit = { bg = { 0, 0, 0, 0.35 }, edge = { 0.25, 0.25, 0.25, 1 } },
+		detail = { bg = { 0.09, 0.09, 0.10, 1 }, edge = { 0.35, 0.35, 0.35, 1 } },
+		menu = { bg = { 0.08, 0.08, 0.08, 1 }, edge = { 0.35, 0.65, 1, 1 } },
+		sel = { 0.77, 0.12, 0.23, 0.35 },
+	},
+	classic = {
+		win = { bg = { 0.11, 0.09, 0.07, 0.98 }, edge = { 0.85, 0.72, 0.45, 1 } },
+		panel = { bg = { 0.04, 0.03, 0.02, 0.60 }, edge = { 0.60, 0.56, 0.50, 1 } },
+		edit = { bg = { 0, 0, 0, 0.60 }, edge = { 0.60, 0.56, 0.50, 1 } },
+		detail = { bg = { 0.13, 0.10, 0.07, 1 }, edge = { 0.70, 0.62, 0.45, 1 } },
+		menu = { bg = { 0.10, 0.08, 0.05, 1 }, edge = { 1, 0.82, 0, 1 } },
+		sel = { 1, 0.82, 0, 0.22 },
+	},
+}
+function NS.Theme()
+	local t = NS.gdb and NS.gdb.theme
+	if t == "classic" or t == "elvui" then return t end
+	-- ohne Auswahl: wer ElvUI hat, bekommt das flache Aussehen
+	return _G.ElvUI and "elvui" or "classic"
+end
+local function selColor()
+	local c = LOOK[NS.Theme()].sel
+	return c[1], c[2], c[3], c[4]
+end
+
+local styled = {}
+local function paintFrame(f)
+	local th = NS.Theme()
+	local kind = f.lookKind
+	if th == "classic" then
+		f:SetBackdrop((kind == "edit" or kind == "bar") and ROUND_S or ROUND)
+	else
+		f:SetBackdrop(FLAT)
+	end
+	local c = LOOK[th][kind]
+	if c then
+		f:SetBackdropColor(c.bg[1], c.bg[2], c.bg[3], c.bg[4])
+		f:SetBackdropBorderColor(c.edge[1], c.edge[2], c.edge[3], c.edge[4])
+	end
+end
+local function skin(f, kind)
+	f.lookKind = kind or "win"
+	f.paint = paintFrame
+	styled[#styled + 1] = f
+	paintFrame(f)
+end
+NS.Skin = skin
+
+-- Knopf fuer beide Aussehen. dim = Auswahlknopf (Reiter, Sprache usw), der nicht gewaehlte ist dunkler
+local function paintButton(b)
+	local classic = NS.Theme() == "classic"
+	local active = b.isActive
+	for _, t in ipairs(b.tpl) do t:SetAlpha(classic and 1 or 0) end
+	b.flatHl:SetAlpha(classic and 0 or 1)
+	if classic then
+		b:SetBackdrop(nil)
+		local v = (b.dim and not active) and 0.55 or 1
+		for _, t in ipairs(b.tpl) do t:SetVertexColor(v, v, v) end
+		b.t:SetFontObject(b.small and "GameFontNormalSmall" or "GameFontNormal")
+		if active then
+			b:LockHighlight()
+			b.t:SetTextColor(1, 1, 1)
+		else
+			b:UnlockHighlight()
+			if b.dim then b.t:SetTextColor(0.80, 0.66, 0.10) else b.t:SetTextColor(1, 0.82, 0) end
+		end
+	else
+		b:UnlockHighlight()
+		b:SetBackdrop(FLAT)
+		b.t:SetFontObject("GameFontHighlightSmall")
+		if active then
+			b:SetBackdropColor(0.77, 0.12, 0.23, 0.95)
+			b:SetBackdropBorderColor(1, 0.4, 0.45, 1)
+			b.t:SetTextColor(1, 1, 1)
+		else
+			b:SetBackdropColor(0.12, 0.12, 0.12, 0.95)
+			b:SetBackdropBorderColor(0.3, 0.3, 0.3, 1)
+			if b.dim then b.t:SetTextColor(0.65, 0.65, 0.65) else b.t:SetTextColor(0.9, 0.9, 0.9) end
+		end
+	end
+end
+local function setActive(b, active)
+	b.isActive = active and true or false
+	paintButton(b)
+end
+function NS.MakeButton(parent, w, h, dim)
+	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate,BackdropTemplate")
+	b:SetSize(w, h or 22)
+	-- die Bilder der Vorlage merken, im flachen Aussehen werden sie unsichtbar
+	b.tpl = {}
+	local regions = { b:GetRegions() }
+	for i = 1, #regions do
+		local r = regions[i]
+		if type(r) == "table" and r.GetObjectType and r:GetObjectType() == "Texture" then b.tpl[#b.tpl + 1] = r end
+	end
+	b.flatHl = b:CreateTexture(nil, "HIGHLIGHT")
+	b.flatHl:SetAllPoints()
+	b.flatHl:SetColorTexture(1, 1, 1, 0.10)
+	b.t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	b.t:SetPoint("CENTER")
+	local fs, fsSet = b.t, b.t.SetText
+	b.SetText = function(_, text) fsSet(fs, text) end
+	b:HookScript("OnMouseDown", function(self) self.t:SetPoint("CENTER", 1, -1) end)
+	b:HookScript("OnMouseUp", function(self) self.t:SetPoint("CENTER", 0, 0) end)
+	b.dim = dim
+	b.small = dim or (h or 22) < 22
+	b.SetActive = setActive
+	b.paint = paintButton
+	styled[#styled + 1] = b
+	paintButton(b)
+	return b
+end
+function NS.MakeToggle(parent, w, h)
+	return NS.MakeButton(parent, w, h, true)
+end
+
+-- Schliessen Knopf: classic das rote X vom Spiel, elvui ein schlichtes x
+local function paintClose(b)
+	local classic = NS.Theme() == "classic"
+	for _, t in ipairs(b.tpl) do t:SetAlpha(classic and 1 or 0) end
+	b.t:SetShown(not classic)
+end
+function NS.MakeClose(parent)
+	local b = CreateFrame("Button", nil, parent, "UIPanelCloseButton")
+	b.tpl = {}
+	local regions = { b:GetRegions() }
+	for i = 1, #regions do
+		local r = regions[i]
+		if type(r) == "table" and r.GetObjectType and r:GetObjectType() == "Texture" then b.tpl[#b.tpl + 1] = r end
+	end
+	b.t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+	b.t:SetPoint("CENTER", 0, 1)
+	b.t:SetText("x")
+	b.t:SetTextColor(0.8, 0.8, 0.8)
+	b:HookScript("OnEnter", function(self) self.t:SetTextColor(1, 0.3, 0.3) end)
+	b:HookScript("OnLeave", function(self) self.t:SetTextColor(0.8, 0.8, 0.8) end)
+	b.paint = paintClose
+	styled[#styled + 1] = b
+	paintClose(b)
+	return b
+end
+
+local appliedTheme
+local function applyTheme()
+	appliedTheme = NS.Theme()
+	for i = 1, #styled do styled[i]:paint() end
+end
+
+local function classColor(class)
+	local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+	if c then return c.r, c.g, c.b end
+	return 1, 1, 1
+end
+local function classHex(class)
+	local r, g, b = classColor(class)
+	return ("|cff%02x%02x%02x"):format(math.floor(r * 255), math.floor(g * 255), math.floor(b * 255))
+end
+
+local function panel(parent, kind)
+	local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+	skin(f, kind or "panel")
+	return f
+end
+NS.Panel = panel
+
+local function tip(frame, textFn)
+	frame:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(type(textFn) == "function" and textFn() or textFn, 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+NS.Tip = tip
+
+-- Liste mit Zeilen: Icon, Text links, Text rechts, auf Wunsch zweite Zeile. Breite folgt dem Rahmen.
+local function makeList(parent, rowH, twoLine)
+	local sf = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
+	sf:SetPoint("TOPLEFT", 4, -4)
+	sf:SetPoint("BOTTOMRIGHT", -26, 4)
+	local content = CreateFrame("Frame", nil, sf)
+	content:SetSize(100, 10)
+	sf:SetScrollChild(content)
+	local list = { rows = {}, sf = sf }
+	local empty = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	empty:SetPoint("TOPLEFT", 10, -10)
+	empty:SetPoint("RIGHT", -30, 0)
+	empty:SetJustifyH("LEFT")
+	function list:Set(n, fill, emptyText)
+		local width = math.max(60, (parent:GetWidth() or 100) - 32)
+		content:SetWidth(width)
+		local y = 0
+		for i = 1, n do
+			local r = self.rows[i]
+			if not r then
+				r = CreateFrame("Button", nil, content)
+				r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+				r.sel = r:CreateTexture(nil, "BACKGROUND")
+				r.sel:SetAllPoints()
+				r.sel:SetColorTexture(selColor())
+				local hl = r:CreateTexture(nil, "HIGHLIGHT")
+				hl:SetAllPoints()
+				hl:SetColorTexture(1, 1, 1, 0.08)
+				r.icon = r:CreateTexture(nil, "ARTWORK")
+				r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+				r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+				r.right:SetJustifyH("RIGHT")
+				r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+				r.text:SetJustifyH("LEFT")
+				r.text:SetWordWrap(false)
+				r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+				r.sub:SetJustifyH("LEFT")
+				r.sub:SetWordWrap(false)
+				r.price = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+				r.price:SetJustifyH("RIGHT")
+				r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				self.rows[i] = r
+			end
+			r.sel:Hide()
+			r.sel:SetColorTexture(selColor())
+			r.right:SetText("")
+			r.sub:SetText("")
+			r.price:SetText("")
+			r.icon:Show()
+			r.icon:SetDesaturated(false)
+			r.icon:SetAlpha(1)
+			r.hasIcon = true
+			r.h, r.two, r.indent = rowH, twoLine, 0
+			if r.pb then
+				for _, b in ipairs(r.pb) do b:Hide() end
+			end
+			r:SetScript("OnEnter", nil)
+			r:SetScript("OnClick", nil)
+			fill(r, i)
+			-- Hoehe, Einzug und Text je nach Zeile ausrichten
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", r.indent, -y)
+			r:SetSize(width - r.indent, r.h)
+			y = y + r.h
+			local isz = math.min(r.h - 4, 26)
+			r.icon:ClearAllPoints()
+			r.icon:SetPoint("LEFT", 2, 0)
+			r.icon:SetSize(isz, isz)
+			local left = r.hasIcon and (isz + 7) or 6
+			r.icon:SetShown(r.hasIcon)
+			r.text:ClearAllPoints()
+			r.sub:ClearAllPoints()
+			r.right:ClearAllPoints()
+			r.price:ClearAllPoints()
+			if r.two then
+				-- oben rechts der Bestand, unten rechts der Preis
+				r.right:SetPoint("TOPRIGHT", -4, -3)
+				r.price:SetPoint("BOTTOMRIGHT", -4, 3)
+				r.text:SetPoint("TOPLEFT", left, -3)
+				r.text:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
+				r.sub:SetPoint("BOTTOMLEFT", left, 3)
+				r.sub:SetPoint("RIGHT", r.price, "LEFT", -4, 0)
+			else
+				r.right:SetPoint("RIGHT", -4, 0)
+				r.price:SetPoint("RIGHT", -4, 0)
+				r.text:SetPoint("LEFT", left, 0)
+				r.text:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
+			end
+			r:Show()
+		end
+		for i = n + 1, #self.rows do self.rows[i]:Hide() end
+		content:SetHeight(math.max(1, y))
+		empty:SetText(n == 0 and (emptyText or "") or "")
+	end
+	function list:SetTop(off)
+		sf:SetPoint("TOPLEFT", 4, -4 - off)
+		empty:SetPoint("TOPLEFT", 10, -10 - off)
+	end
+	function list:Shown(show)
+		sf:SetShown(show)
+		empty:SetShown(show)
+	end
+	return list
+end
+NS.MakeList = makeList
+
+-- Eingabefeld mit kleinem x zum Leeren
+local edits = {}
+local function editBox(parent, width, withClear)
+	local bg = panel(parent, "edit")
+	bg:SetSize(width, 20)
+	local e = CreateFrame("EditBox", nil, bg)
+	e:SetPoint("TOPLEFT", 5, 0)
+	e:SetPoint("BOTTOMRIGHT", withClear and -18 or -5, 0)
+	e:SetFontObject("ChatFontSmall")
+	e:SetAutoFocus(false)
+	edits[#edits + 1] = e
+	e:SetScript("OnEscapePressed", e.ClearFocus)
+	e:SetScript("OnEnterPressed", e.ClearFocus)
+	if withClear then
+		local x = CreateFrame("Button", nil, bg)
+		x:SetSize(16, 18)
+		x:SetPoint("RIGHT", -1, 0)
+		x.t = x:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		x.t:SetPoint("CENTER", 0, 0)
+		x.t:SetText("x")
+		x:SetScript("OnEnter", function(self) self.t:SetTextColor(1, 0.3, 0.3) end)
+		x:SetScript("OnLeave", function(self) self.t:SetTextColor(0.5, 0.5, 0.5) end)
+		x:SetScript("OnClick", function()
+			e:SetText("")
+			e:ClearFocus()
+		end)
+		x:Hide()
+		e.clear = x
+	end
+	return bg, e
+end
+NS.EditBox = editBox
+
+local function duration(sec)
+	sec = math.max(0, sec)
+	local d = math.floor(sec / 86400)
+	local h = math.floor((sec % 86400) / 3600)
+	local m = math.floor((sec % 3600) / 60)
+	if d > 0 then return d .. L.DAY .. " " .. h .. L.HOUR end
+	if h > 0 then return h .. L.HOUR .. " " .. m .. L.MIN end
+	return math.max(1, m) .. " " .. L.MIN
+end
+
+NS.SelColor, NS.Edits, NS.ClassColor, NS.ClassHex, NS.Duration = selColor, edits, classColor, classHex, duration
+
+------------------------------------------------------------
+-- Fenster
+------------------------------------------------------------
+local win = CreateFrame("Frame", "KeineZeitGPMain", UIParent, "BackdropTemplate")
+win:SetSize(DEF_W, DEF_H)
+win:SetPoint("CENTER", 0, 0)
+win:SetFrameStrata("HIGH")
+win:SetClampedToScreen(true)
+win:SetMovable(true)
+win:EnableMouse(true)
+win:RegisterForDrag("LeftButton")
+win:SetScript("OnDragStart", win.StartMoving)
+win:SetScript("OnDragStop", win.StopMovingOrSizing)
+win:Hide()
+skin(win)
+tinsert(UISpecialFrames, "KeineZeitGPMain")
+pcall(win.SetResizable, win, true)
+if win.SetResizeBounds then
+	pcall(win.SetResizeBounds, win, MIN_W, MIN_H, 1600, 1100)
+elseif win.SetMinResize then
+	pcall(win.SetMinResize, win, MIN_W, MIN_H)
+end
+
+local logo = win:CreateTexture(nil, "ARTWORK")
+logo:SetSize(44, 44)
+logo:SetPoint("TOPLEFT", 8, -4)
+logo:SetTexture("Interface\\AddOns\\KeineZeitGuild\\Media\\logo.png")
+local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+title:SetPoint("LEFT", logo, "RIGHT", 8, 0)
+
+local close = NS.MakeClose(win)
+close:SetPoint("TOPRIGHT", 2, 2)
+
+local shell = { module = nil, cur = nil }
+local refresh
+
+-- der Knopf Einstellungen gehoert immer zum gerade gewaehlten Teil
+local setBtn = NS.MakeButton(win, 120, 22)
+setBtn:SetPoint("TOPRIGHT", -34, -15)
+setBtn:SetScript("OnClick", function()
+	local m = shell.cur
+	if m and m.settings then m.settings() end
+	refresh()
+end)
+NS.SettingsButton = setBtn
+
+-- Leiste links: ein viereckiges Bild pro Teil. Allgemeines steht unten
+local rail = panel(win)
+rail:SetPoint("TOPLEFT", 8, -54)
+rail:SetPoint("BOTTOMLEFT", 8, 6)
+rail:SetWidth(RAIL - 4)
+local modules, modButtons = {}, {}
+local function modName(m)
+	return type(m.name) == "function" and m.name() or tostring(m.name or m.key)
+end
+local function drawRail()
+	local top, bottom = 0, 0
+	for i, m in ipairs(modules) do
+		local b = modButtons[i]
+		if not b then
+			b = CreateFrame("Button", nil, rail)
+			b:SetSize(36, 36)
+			b.edge = b:CreateTexture(nil, "BACKGROUND")
+			b.edge:SetAllPoints()
+			b.icon = b:CreateTexture(nil, "ARTWORK")
+			b.icon:SetPoint("TOPLEFT", 2, -2)
+			b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+			b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			local hl = b:CreateTexture(nil, "HIGHLIGHT")
+			hl:SetAllPoints()
+			hl:SetColorTexture(1, 1, 1, 0.15)
+			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			modButtons[i] = b
+		end
+		b:ClearAllPoints()
+		if m.bottom then
+			b:SetPoint("BOTTOM", 0, 4 + bottom * 40)
+			bottom = bottom + 1
+		else
+			b:SetPoint("TOP", 0, -4 - top * 40)
+			top = top + 1
+		end
+		b.icon:SetTexture(m.icon)
+		-- der gewaehlte Teil hat einen farbigen Rand: gold bei classic, rot bei elvui
+		if shell.cur == m then
+			local r, g, bl = selColor()
+			b.edge:SetColorTexture(r, g, bl, 1)
+		else
+			b.edge:SetColorTexture(0.25, 0.25, 0.25, 1)
+		end
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(modName(m), 1, 1, 1)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnClick", function()
+			shell.module = m.key
+			refresh()
+		end)
+		b:Show()
+	end
+end
+
+-- Ein Teil traegt sich ein:
+-- key      eindeutiger Name
+-- icon     viereckiges Bild fuer die Leiste
+-- name     Text oder Funktion, die den Text liefert
+-- order    Platz in der Leiste, kleiner steht weiter oben
+-- frame    Seite des Teils, das Fenster setzt sie rechts neben die Leiste (oder der Teil zeichnet selbst)
+-- refresh  wird aufgerufen, wenn der Teil gewaehlt ist und neu gezeichnet werden soll
+-- hide     wird aufgerufen, wenn ein anderer Teil gewaehlt ist
+-- settings Funktion fuer den Knopf Einstellungen, settingsOn sagt, ob sie gerade offen sind
+function NS.AddModule(m)
+	if type(m) ~= "table" or not m.key then return end
+	for _, o in ipairs(modules) do
+		if o.key == m.key then return end
+	end
+	if m.frame then
+		m.frame:SetParent(win)
+		m.frame:ClearAllPoints()
+		m.frame:SetPoint("TOPLEFT", win, "TOPLEFT", LEFT, -54)
+		m.frame:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -8, 8)
+		m.frame:Hide()
+	end
+	modules[#modules + 1] = m
+	m.seq = #modules
+	table.sort(modules, function(a, b)
+		local oa, ob = (a.bottom and 1000 or 0) + (a.order or 50), (b.bottom and 1000 or 0) + (b.order or 50)
+		if oa ~= ob then return oa < ob end
+		return a.seq < b.seq
+	end)
+	if refresh and win:IsShown() then refresh() end
+end
+function NS.SelectModule(key) shell.module = key end
+function NS.CurrentModule() return shell.cur and shell.cur.key or shell.module end
+NS.Window = win
+NS.Open = function(key)
+	if key then shell.module = key end
+	win:Show()
+	if refresh then refresh() end
+end
+
+local grip = CreateFrame("Button", nil, win)
+grip:SetSize(16, 16)
+grip:SetPoint("BOTTOMRIGHT", -2, 2)
+grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+grip:SetScript("OnMouseDown", function() pcall(win.StartSizing, win, "BOTTOMRIGHT") end)
+grip:SetScript("OnMouseUp", function()
+	win:StopMovingOrSizing()
+	if NS.gdb then NS.gdb.w, NS.gdb.h = math.floor(win:GetWidth()), math.floor(win:GetHeight()) end
+	refresh()
+end)
+
+refresh = function()
+	if not win:IsShown() then return end
+	if appliedTheme ~= NS.Theme() then applyTheme() end
+	local cur
+	for _, m in ipairs(modules) do
+		if m.key == shell.module then cur = m end
+	end
+	-- nichts gewaehlt oder der Teil fehlt: der oberste in der Leiste
+	cur = cur or modules[1]
+	shell.cur = cur
+	for _, m in ipairs(modules) do
+		if m.frame then m.frame:SetShown(m == cur) end
+		if m ~= cur and m.hide then m.hide() end
+	end
+	title:SetText(L.TITLE .. (cur and (": " .. modName(cur)) or ""))
+	setBtn:SetText(L.SETTINGS)
+	setBtn:SetShown(cur ~= nil and cur.settings ~= nil)
+	setBtn:SetActive(cur ~= nil and cur.settingsOn ~= nil and cur.settingsOn() or false)
+	drawRail()
+	if cur and cur.refresh then cur.refresh() end
+end
+NS.Refresh = refresh
+
+function NS.ApplyWindow()
+	local o = NS.gdb or {}
+	win:SetScale(o.scale or 1)
+	win:SetSize(math.max(MIN_W, o.w or DEF_W), math.max(MIN_H, o.h or DEF_H))
+	refresh()
+end
+function NS.ResetWindow()
+	local o = NS.gdb or {}
+	o.scale, o.w, o.h = nil, nil, nil
+	win:ClearAllPoints()
+	win:SetPoint("CENTER", 0, 0)
+	NS.ApplyWindow()
+end
+win:SetScript("OnShow", function() NS.ApplyWindow() end)
+-- Restzeiten und aehnliches laufen weiter, darum jede halbe Minute neu zeichnen
+local tick = 0
+win:SetScript("OnUpdate", function(_, elapsed)
+	tick = tick + elapsed
+	if tick > 30 then
+		tick = 0
+		refresh()
+	end
+end)
+NS.OnChange(function() refresh() end)
+
+NS.MainWin = win
+NS.MAIN_TOP, NS.MAIN_BOTTOM, NS.MAIN_LEFT = 54, BOTTOM, LEFT
+function NS.MainShown() return win:IsShown() end
+function NS.ToggleMain() win:SetShown(not win:IsShown()) end
+function NS.RefreshMain() refresh() end
+
+------------------------------------------------------------
+-- Allgemeine Einstellungen: gelten fuer alle Teile, darum gehoeren sie zum Grundfenster
+------------------------------------------------------------
+local gen = CreateFrame("Frame")
+local genBox = panel(gen)
+genBox:SetAllPoints()
+local function gLabel(key, y, font)
+	local t = genBox:CreateFontString(nil, "OVERLAY", font or "GameFontNormalSmall")
+	t:SetPoint("TOPLEFT", 14, y)
+	t.key = key
+	return t
+end
+local gTexts = {
+	gLabel("GENERAL_HINT", -14, "GameFontDisableSmall"),
+	gLabel("OPT_LANG", -42), gLabel("OPT_THEME", -90), gLabel("OPT_SCALE", -138),
+}
+local function toggles(keys, y, onPick)
+	local t = {}
+	for i, key in ipairs(keys) do
+		local b = NS.MakeToggle(genBox, 112)
+		b:SetPoint("TOPLEFT", 14 + (i - 1) * 116, y)
+		b:SetScript("OnClick", function()
+			onPick(key ~= "auto" and key or nil)
+			NS.Changed()
+		end)
+		t[key] = b
+	end
+	return t
+end
+local langBtns = toggles({ "auto", "de", "en" }, -58, function(v) NS.gdb.lang = v end)
+local themeBtns = toggles({ "auto", "classic", "elvui" }, -106, function(v) NS.gdb.theme = v end)
+local function step(d)
+	local s = math.floor(((NS.gdb.scale or 1) + d * 0.05) * 20 + 0.5) / 20
+	NS.gdb.scale = math.max(0.6, math.min(1.6, s))
+	NS.ApplyWindow()
+end
+local minus = NS.MakeButton(genBox, 24, 22)
+minus:SetPoint("TOPLEFT", 14, -154)
+minus:SetText("-")
+minus:SetScript("OnClick", function() step(-1) end)
+local scaleText = genBox:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+scaleText:SetPoint("LEFT", minus, "RIGHT", 6, 0)
+scaleText:SetWidth(70)
+local plus = NS.MakeButton(genBox, 24, 22)
+plus:SetPoint("LEFT", scaleText, "RIGHT", 6, 0)
+plus:SetText("+")
+plus:SetScript("OnClick", function() step(1) end)
+local resetBtn = NS.MakeButton(genBox, 190, 22)
+resetBtn:SetPoint("LEFT", plus, "RIGHT", 16, 0)
+resetBtn:SetScript("OnClick", function() NS.ResetWindow() end)
+local mmCheck = CreateFrame("CheckButton", nil, genBox, "UICheckButtonTemplate")
+mmCheck:SetSize(22, 22)
+mmCheck:SetPoint("TOPLEFT", 12, -190)
+local mmText = genBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+mmText:SetPoint("LEFT", mmCheck, "RIGHT", 2, 0)
+mmCheck:SetScript("OnClick", function(self)
+	NS.gdb.minimap = self:GetChecked() and true or false
+	if NS.ApplyMinimap then NS.ApplyMinimap() end
+end)
+tip(mmCheck, function() return L.OPT_MINIMAP_TIP end)
+local histHead = genBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+histHead:SetPoint("TOPLEFT", 14, -232)
+local histText = genBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+histText:SetPoint("TOPLEFT", 14, -250)
+histText:SetPoint("RIGHT", -14, 0)
+histText:SetJustifyH("LEFT")
+histText:SetJustifyV("TOP")
+histText:SetSpacing(3)
+local function drawGeneral()
+	if not NS.gdb then return end
+	for _, t in ipairs(gTexts) do t:SetText(L[t.key]) end
+	langBtns.auto:SetText(L.OPT_AUTO)
+	langBtns.de:SetText("Deutsch")
+	langBtns.en:SetText("English")
+	themeBtns.auto:SetText(L.OPT_AUTO)
+	themeBtns.classic:SetText("Classic")
+	themeBtns.elvui:SetText("ElvUI")
+	local lang, th = NS.gdb.lang or "auto", NS.gdb.theme or "auto"
+	for key, b in pairs(langBtns) do b:SetActive(key == lang) end
+	for key, b in pairs(themeBtns) do b:SetActive(key == th) end
+	scaleText:SetText(math.floor((NS.gdb.scale or 1) * 100 + 0.5) .. "%")
+	resetBtn:SetText(L.OPT_RESET_WIN)
+	mmText:SetText(L.OPT_MINIMAP)
+	mmCheck:SetChecked(NS.gdb.minimap ~= false)
+	histHead:SetText(L.HISTORY)
+	local out = {}
+	for _, v in ipairs(NS.History or {}) do
+		out[#out + 1] = "|cffffd100" .. v[1] .. "|r"
+		for _, line in ipairs(v[NS.Lang()] or v.en or {}) do out[#out + 1] = "  - " .. line end
+	end
+	histText:SetText(table.concat(out, "\n"))
+end
+NS.AddModule({ key = "general", bottom = true, icon = "Interface\\Icons\\INV_Misc_Gear_01",
+	name = function() return L.GENERAL end, frame = gen, refresh = drawGeneral })

@@ -1,0 +1,17 @@
+package-as: KeineZeitGuild
+
+move-folders:
+  KeineZeitGuild/KeineZeitGuild: KeineZeitGuild
+  KeineZeitGuild/KeineZeitGuildProfessions: KeineZeitGuildProfessions
+
+manual-changelog:
+  filename: KeineZeitGuild/CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - README.md
+  - .github
+  - KeineZeitGuildbank
+  - KeineZeitGuildProfessions/Media/help_suche.png
+  - KeineZeitGuildProfessions/Media/help_detail.png
+  - KeineZeitGuildProfessions/Media/help_cd.png

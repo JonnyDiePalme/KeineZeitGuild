@@ -1,0 +1,3 @@
+<Bindings>
+  <Binding name="KEINEZEITGP_TOGGLE" header="KEINEZEITGP" category="BINDING_HEADER_KEINEZEITGP">KeineZeitGP_Toggle()</Binding>
+</Bindings>

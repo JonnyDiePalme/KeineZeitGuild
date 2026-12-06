@@ -1,0 +1,1633 @@
+-- Keine Zeit Guild Professions: die Seite der Berufe im Fenster von Keine Zeit Guild
+-- Reiter Berufe, Suche, Abklingzeiten, Mitglieder und das Rezept Detail
+local NS = KeineZeitGuild
+local L = NS.L
+
+local LEFT = NS.MAIN_LEFT
+local COL1 = 170
+local TOP, BOTTOM = 80, NS.MAIN_BOTTOM
+local DETAIL_W = 296
+
+-- Bausteine und Fenster kommen vom Grundfenster
+local skin, panel, tip, makeList, editBox = NS.Skin, NS.Panel, NS.Tip, NS.MakeList, NS.EditBox
+local selColor, edits, classColor, classHex, duration = NS.SelColor, NS.Edits, NS.ClassColor, NS.ClassHex, NS.Duration
+local win, setBtn = NS.MainWin, NS.SettingsButton
+
+-- Filter werden pro Reiter und Beruf gemerkt, bis zum naechsten Neuladen
+local state = { tab = "prof", line = nil, char = nil, recipe = nil, count = 1,
+	filter = { prof = {}, search = {} }, minSkill = {}, sfilter = {}, collapsed = { prof = {}, search = {} } }
+
+-- Filter der Suche pro Beruf: nur Gilde, Sortierung, Typ
+local function sfilter(line)
+	local f = state.sfilter[line]
+	if not f then
+		f = { only = false, sort = NS.db.opts.defSort == "name" and "name" or "guild", class = nil, group = true }
+		state.sfilter[line] = f
+	end
+	return f
+end
+
+local QUALITY = {
+	[0] = { 0.62, 0.62, 0.62 }, [1] = { 1, 1, 1 }, [2] = { 0.12, 1, 0 }, [3] = { 0, 0.44, 0.87 },
+	[4] = { 0.64, 0.21, 0.93 }, [5] = { 1, 0.5, 0 },
+}
+local GREEN, BLUE, GREY, RED, YELLOW = { 0.3, 1, 0.3 }, { 0.35, 0.65, 1 }, { 0.6, 0.6, 0.6 }, { 1, 0.35, 0.35 }, { 1, 0.82, 0 }
+
+------------------------------------------------------------
+-- Anfluestern mit fertigem Text, abgeschickt wird von Hand
+------------------------------------------------------------
+function NS.Whisper(target, link, name, count)
+	-- eigene Eingabefelder loslassen, sonst kann die Chatzeile den Text nicht uebernehmen
+	for _, e in ipairs(edits) do e:ClearFocus() end
+	local tpl = NS.db.opts.whisper
+	if type(tpl) ~= "string" or tpl == "" then tpl = L.WHISPER end
+	local what = ((count and count > 1) and (count .. "x ") or "") .. (link or name or "")
+	local text
+	if tpl:find("%%s") then
+		text = tpl:gsub("%%s", function() return what end)
+	else
+		text = tpl .. " " .. what
+	end
+	local U = ChatFrameUtil or {}
+	local choose = ChatEdit_ChooseBoxForSend or U.ChooseBoxForSend
+	local activate = ChatEdit_ActivateChat or U.ActivateChat
+	local header = ChatEdit_UpdateHeader or U.UpdateHeader
+	local sendTell = ChatFrame_SendTell or U.SendTell
+	-- normale Chatzeile selbst in den Fluestermodus setzen
+	local function chatLine()
+		if not (choose and activate) then return false end
+		return pcall(function()
+			local eb = choose()
+			activate(eb)
+			eb:SetAttribute("chatType", "WHISPER")
+			eb:SetAttribute("tellTarget", target)
+			if header then header(eb) end
+			eb:SetText(text)
+		end)
+	end
+	-- Text in das Feld setzen, das gerade den Cursor hat (Fluesterfenster von WIM oder Chatzeile)
+	local function intoFocus()
+		local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+		if not f or not f.SetText then return false end
+		for _, e in ipairs(edits) do
+			if e == f then return false end
+		end
+		return pcall(f.SetText, f, text)
+	end
+	local function intoWIM()
+		local fn = WIM and WIM.GetWhisperWindowByUser
+		if type(fn) ~= "function" then return false end
+		local ok, w = pcall(fn, target)
+		local box = ok and type(w) == "table" and w.widgets and w.widgets.msg_box
+		if not box then return false end
+		-- WIM leert sein Feld beim Oeffnen im naechsten Bild selbst und setzt dann textToSet ein.
+		-- Darum den Text auf genau diesem Weg mitgeben, sonst wird er wieder geloescht
+		box.textToSet = text
+		box.setText = 1
+		if w.Pop then pcall(w.Pop, w, true) end
+		if box.SetFocus then pcall(box.SetFocus, box) end
+		return true
+	end
+	if _G.WIM then
+		-- WIM faengt das Fluestern ab. Darum sein Fenster direkt oeffnen und den Text dort einsetzen
+		if intoWIM() then return end
+		if sendTell then pcall(sendTell, target) end
+		C_Timer.After(0.5, function()
+			if intoWIM() or intoFocus() then return end
+			chatLine()
+		end)
+		return
+	end
+	if chatLine() then return end
+	if sendTell then pcall(sendTell, target) end
+	C_Timer.After(0.15, function() intoFocus() end)
+end
+
+------------------------------------------------------------
+-- Kopf und Reiter der Berufe
+------------------------------------------------------------
+local layout
+-- neu zeichnen geht immer ueber das Grundfenster, das ruft dann drawAll auf
+local function refresh() NS.Refresh() end
+
+local syncBtn = NS.MakeButton(win, 80, 22)
+syncBtn:SetPoint("RIGHT", setBtn, "LEFT", -4, 0)
+syncBtn:SetScript("OnClick", function()
+	local res = NS.SyncNow and NS.SyncNow()
+	if res == true then
+		print(NS.CHAT .. L.SYNC_OK)
+	elseif type(res) == "number" then
+		print(NS.CHAT .. L.SYNC_WAIT:format(res))
+	end
+	refresh()
+end)
+local helpBtn = NS.MakeButton(win, 24, 22)
+helpBtn:SetPoint("TOPRIGHT", -4, -30)
+helpBtn:SetText("?")
+helpBtn:SetScript("OnClick", function()
+	if state.tab == "help" then
+		state.tab = state.prevTab or "prof"
+	else
+		if state.tab ~= "opt" then state.prevTab = state.tab end
+		state.tab = "help"
+	end
+	refresh()
+end)
+tip(helpBtn, function() return L.HELP_TIP end)
+
+tip(syncBtn, function()
+	local w = NS.SyncWait and NS.SyncWait() or 0
+	return L.SYNC_TIP .. (w > 0 and ("\n" .. L.SYNC_WAIT:format(w)) or "")
+end)
+
+-- Reiter unten
+local tabs = {}
+local function makeTab(key, index)
+	local b = NS.MakeButton(win, 100, 22, true)
+	b:SetPoint("BOTTOMLEFT", LEFT + (index - 1) * 104, 6)
+	b:SetScript("OnClick", function()
+		state.tab = key
+		refresh()
+	end)
+	tip(b, function()
+		return key == "prof" and L.TAB_PROF_TIP or (key == "search" and L.TAB_SEARCH_TIP or (key == "cd" and L.TAB_CD_TIP or L.TAB_MEM_TIP))
+	end)
+	tabs[key] = b
+end
+makeTab("prof", 1)
+makeTab("search", 2)
+makeTab("cd", 3)
+makeTab("mem", 4)
+
+local stand = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+stand:SetPoint("BOTTOMRIGHT", -24, 10)
+local status = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+status:SetPoint("RIGHT", stand, "LEFT", -14, 0)
+
+-- Spalten
+local colProf, colMid, colRight, colWide = panel(win), panel(win), panel(win), panel(win)
+local headProf = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+headProf:SetPoint("BOTTOMLEFT", colProf, "TOPLEFT", 2, 8)
+local headMid = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+headMid:SetPoint("BOTTOMLEFT", colMid, "TOPLEFT", 2, 8)
+local headRight = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+headRight:SetPoint("BOTTOMLEFT", colRight, "TOPLEFT", 2, 8)
+local headWide = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+headWide:SetPoint("BOTTOMLEFT", colWide, "TOPLEFT", 2, 8)
+
+local skillBg, skillBox = editBox(win, 56, true)
+skillBox:SetNumeric(true)
+skillBox:SetMaxLetters(3)
+local skillLabel = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+skillLabel:SetPoint("RIGHT", skillBg, "LEFT", -4, 0)
+
+local filterBg, filterBox = editBox(win, 150, true)
+local filterLabel = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+filterLabel:SetPoint("RIGHT", filterBg, "LEFT", -4, 0)
+
+local loading = false
+skillBox:SetScript("OnTextChanged", function(self)
+	self.clear:SetShown((self:GetText() or "") ~= "")
+	if loading or not state.line then return end
+	local v = tonumber(self:GetText())
+	state.minSkill[state.line] = v and v > 0 and v or nil
+	refresh()
+end)
+filterBox:SetScript("OnTextChanged", function(self)
+	self.clear:SetShown((self:GetText() or "") ~= "")
+	if loading then return end
+	if state.tab == "mem" then
+		-- im Reiter Mitglieder sucht das Feld nach Namen
+		local n = (self:GetText() or ""):lower()
+		state.memFilter = n ~= "" and n or nil
+		refresh()
+		return
+	end
+	if not state.line or not state.filter[state.tab] then return end
+	local t = (self:GetText() or ""):lower()
+	state.filter[state.tab][state.line] = t ~= "" and t or nil
+	refresh()
+end)
+
+-- Filter Balken: steht fest ueber der Rezeptliste der Suche
+local fbar = CreateFrame("Button", nil, colMid, "BackdropTemplate")
+fbar:SetPoint("TOPLEFT", 4, -4)
+fbar:SetPoint("TOPRIGHT", -4, -4)
+fbar:SetHeight(28)
+skin(fbar, "bar")
+fbar.icon = fbar:CreateTexture(nil, "ARTWORK")
+fbar.icon:SetSize(20, 20)
+fbar.icon:SetPoint("LEFT", 5, 0)
+fbar.icon:SetTexture("Interface\\Icons\\INV_Misc_Spyglass_02")
+fbar.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+fbar.t = fbar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+fbar.t:SetPoint("LEFT", fbar.icon, "RIGHT", 6, 0)
+fbar.r = fbar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+fbar.r:SetPoint("RIGHT", -8, 0)
+fbar.r:SetPoint("LEFT", fbar.t, "RIGHT", 8, 0)
+fbar.r:SetJustifyH("RIGHT")
+fbar.r:SetWordWrap(false)
+local fbarHl = fbar:CreateTexture(nil, "HIGHLIGHT")
+fbarHl:SetAllPoints()
+fbarHl:SetColorTexture(1, 1, 1, 0.08)
+fbar:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+fbar:SetScript("OnClick", function(_, button)
+	if button == "RightButton" and state.line then
+		-- Rechtsklick setzt Filter, Sortierung und Suchtext dieses Berufs auf Standard
+		state.sfilter[state.line] = nil
+		state.filter.search[state.line] = nil
+		state.collapsed.search[state.line], state.collapsed.prof[state.line] = nil, nil
+		refresh()
+	else
+		NS.ToggleFilterMenu()
+	end
+end)
+fbar:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(L.F_TIP, 1, 1, 1)
+	GameTooltip:AddLine(L.F_TIP_RESET, 0.5, 0.8, 1)
+	GameTooltip:Show()
+end)
+fbar:SetScript("OnLeave", function() GameTooltip:Hide() end)
+fbar:Hide()
+
+local listProf = makeList(colProf, 22)
+local listMid = makeList(colMid, 20)
+local listRight = makeList(colRight, 20)
+local listWide = makeList(colWide, 22)
+
+-- ist ein Rezept gewaehlt, steht rechts das Detail und die Spalten ruecken zusammen
+local function detailOn()
+	return state.recipe ~= nil and state.line ~= nil and (state.tab == "prof" or state.tab == "search")
+end
+local detailW = DETAIL_W
+
+layout = function()
+	local w = win:GetWidth()
+	local on = detailOn()
+	local search = state.tab == "search"
+	-- Platz fuer alles rechts von der Berufsliste, ohne die Abstaende zwischen den Spalten
+	local rest = w - 8 - LEFT - COL1 - 4 - 4 - (on and 4 or 0)
+	local mid
+	if search then
+		-- Suche: wer es kann ist schmal und fest, Rezepte und Detail teilen sich den Rest
+		local who = math.max(200, math.min(260, math.floor(rest * 0.30)))
+		local free = rest - who
+		detailW = on and math.max(DETAIL_W, math.floor(free * 0.45)) or 0
+		mid = free - detailW
+	else
+		-- Berufe: Spieler schmal, Rezepte breit, das Detail waechst mit
+		detailW = on and math.max(DETAIL_W, math.floor(rest * 0.34)) or 0
+		mid = on and math.max(200, math.floor(rest * 0.26)) or math.floor(rest * 0.42)
+	end
+	local reserve = on and (detailW + 4) or 0
+	colProf:ClearAllPoints()
+	colProf:SetPoint("TOPLEFT", LEFT, -TOP)
+	colProf:SetPoint("BOTTOMLEFT", LEFT, BOTTOM)
+	colProf:SetWidth(COL1)
+	colMid:ClearAllPoints()
+	colMid:SetPoint("TOPLEFT", colProf, "TOPRIGHT", 4, 0)
+	colMid:SetPoint("BOTTOMLEFT", colProf, "BOTTOMRIGHT", 4, 0)
+	colMid:SetWidth(mid)
+	colRight:ClearAllPoints()
+	colRight:SetPoint("TOPLEFT", colMid, "TOPRIGHT", 4, 0)
+	colRight:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -8 - reserve, BOTTOM)
+	colWide:ClearAllPoints()
+	colWide:SetPoint("TOPLEFT", LEFT, state.tab == "mem" and -TOP or -54)
+	colWide:SetPoint("BOTTOMRIGHT", -8, BOTTOM)
+	if NS.DetailFrame then NS.DetailFrame:SetWidth(math.max(DETAIL_W, detailW)) end
+end
+
+------------------------------------------------------------
+-- Rezept Detail, haengt rechts am Fenster
+------------------------------------------------------------
+-- Verlauf, damit man nach dem Sprung in ein Unterrezept zurueck kommt
+local history = {}
+
+local detail = CreateFrame("Frame", "KeineZeitGPDetail", win, "BackdropTemplate")
+-- das Detail ist eine Spalte wie die anderen: gleiche Hoehe, gleicher Rahmen, waechst mit dem Fenster
+detail:SetPoint("TOPRIGHT", win, "TOPRIGHT", -8, -TOP)
+detail:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -8, BOTTOM)
+detail:SetWidth(DETAIL_W)
+detail:EnableMouse(true)
+skin(detail, "panel")
+detail:Hide()
+NS.DetailFrame = detail
+local headDetail = detail:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+headDetail:SetPoint("BOTTOMLEFT", detail, "TOPLEFT", 2, 8)
+
+local dBack = NS.MakeButton(detail, 60, 18)
+dBack:SetPoint("TOPRIGHT", -8, -8)
+dBack:SetScript("OnClick", function()
+	local h = table.remove(history)
+	if h then
+		state.line, state.recipe, state.count = h.line, h.recipe, h.count
+		refresh()
+	end
+end)
+local function jumpTo(recipeID, line, count)
+	if not recipeID or not line then return end
+	history[#history + 1] = { line = state.line, recipe = state.recipe, count = state.count }
+	state.line, state.recipe, state.count = line, recipeID, math.max(1, count or 1)
+	state.char = nil
+	refresh()
+end
+
+local dIcon = CreateFrame("Button", nil, detail)
+dIcon:SetSize(36, 36)
+dIcon:SetPoint("TOPLEFT", 10, -10)
+dIcon.tex = dIcon:CreateTexture(nil, "ARTWORK")
+dIcon.tex:SetAllPoints()
+dIcon.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+dIcon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+local dName = detail:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+dName:SetPoint("TOPLEFT", dIcon, "TOPRIGHT", 8, -1)
+dName:SetPoint("RIGHT", -72, 0)
+dName:SetJustifyH("LEFT")
+dName:SetWordWrap(false)
+local dSub = detail:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+dSub:SetPoint("TOPLEFT", dName, "BOTTOMLEFT", 0, -3)
+dSub:SetPoint("RIGHT", -10, 0)
+dSub:SetJustifyH("LEFT")
+
+-- Zaehler: wie oft soll hergestellt werden
+local cLabel = detail:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+cLabel:SetPoint("TOPLEFT", 10, -58)
+local function stepButton(text, delta)
+	local b = NS.MakeButton(detail, 22, 20)
+	b:SetText(text)
+	b:SetScript("OnClick", function()
+		state.count = math.max(1, math.min(999, (state.count or 1) + delta))
+		refresh()
+	end)
+	return b
+end
+local cMinus = stepButton("-", -1)
+cMinus:SetPoint("LEFT", cLabel, "RIGHT", 6, 0)
+local cBg, cBox = editBox(detail, 40)
+cBg:SetPoint("LEFT", cMinus, "RIGHT", 2, 0)
+cBox:SetNumeric(true)
+cBox:SetMaxLetters(3)
+cBox:SetJustifyH("CENTER")
+local cPlus = stepButton("+", 1)
+cPlus:SetPoint("LEFT", cBg, "RIGHT", 2, 0)
+local cMakes = detail:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+cMakes:SetPoint("LEFT", cPlus, "RIGHT", 8, 0)
+cBox:SetScript("OnTextChanged", function(self, user)
+	if not user then return end
+	local v = tonumber(self:GetText())
+	if v and v >= 1 then
+		state.count = math.min(999, v)
+		refresh()
+	end
+end)
+
+local dMatHead = detail:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+dMatHead:SetPoint("TOPLEFT", 10, -86)
+local matBox = panel(detail)
+matBox:SetPoint("TOPLEFT", 8, -100)
+matBox:SetPoint("RIGHT", -8, 0)
+matBox:SetHeight(180)
+local listMat = makeList(matBox, 32, true)
+
+-- Kosten: Material gesamt, was dir noch fehlt, Wert des Ergebnisses
+local dCost = detail:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+dCost:SetPoint("TOPLEFT", matBox, "BOTTOMLEFT", 2, -5)
+dCost:SetPoint("RIGHT", -10, 0)
+dCost:SetJustifyH("LEFT")
+dCost:SetWordWrap(false)
+-- zweite Zeile als eigenes Feld: mit Zeilenabstand in einem Feld rutschen die Muenzen nach oben
+local dCost2 = detail:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+dCost2:SetPoint("TOPLEFT", dCost, "BOTTOMLEFT", 0, -4)
+dCost2:SetPoint("RIGHT", -10, 0)
+dCost2:SetJustifyH("LEFT")
+dCost2:SetWordWrap(false)
+local dWhoHead = detail:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+local whoBox = panel(detail)
+local listWho = makeList(whoBox, 20)
+
+-- Wowhead Link: das Spiel darf keinen Browser oeffnen, darum ein Feld zum Kopieren
+local linkBtn = NS.MakeButton(detail, 100, 20)
+linkBtn:SetPoint("BOTTOMLEFT", 8, 8)
+linkBtn:SetText("Wowhead")
+-- das Feld mit dem Link steht rechts neben dem Knopf
+local linkBg, linkBox = editBox(detail, 100)
+linkBg:SetPoint("LEFT", linkBtn, "RIGHT", 4, 0)
+linkBg:SetPoint("RIGHT", detail, "RIGHT", -8, 0)
+linkBg:Hide()
+local currentUrl
+linkBox:SetScript("OnEditFocusLost", function() linkBg:Hide() end)
+linkBox:SetScript("OnTextChanged", function(self, user)
+	-- Feld ist nur zum Kopieren da, Tippen stellt den Link wieder her
+	if user and currentUrl then
+		self:SetText(currentUrl)
+		self:HighlightText()
+	end
+end)
+linkBtn:SetScript("OnClick", function()
+	if not currentUrl then return end
+	linkBg:Show()
+	linkBox:SetText(currentUrl)
+	linkBox:SetCursorPosition(0)
+	linkBox:SetFocus()
+	linkBox:HighlightText()
+end)
+tip(linkBtn, function() return L.WOWHEAD_TIP end)
+
+local function wowheadUrl(recipeID, link, outputID)
+	local base = "https://www.wowhead.com/forever/" .. (NS.Lang() == "de" and "de/" or "")
+	local itemID = (link and tonumber(link:match("item:(%d+)"))) or outputID
+	if itemID then return base .. "item=" .. itemID end
+	return base .. "spell=" .. recipeID
+end
+
+-- Zeilen "wer kann das": im Detail und in der rechten Spalte der Suche
+local function fillWho(list, line, id, link, name, emptyText)
+	local who = id and NS.WhoIndex(line)[id] or {}
+	local rows = {}
+	for _, n in ipairs(who) do
+		local kind, on = NS.Presence(n)
+		rows[#rows + 1] = { name = n, kind = kind, on = on, order = kind == "on" and 1 or (kind == "twink" and 2 or 3) }
+	end
+	table.sort(rows, function(a, b)
+		if a.order ~= b.order then return a.order < b.order end
+		return a.name < b.name
+	end)
+	local now = NS.Now()
+	list:Set(#rows, function(r, i)
+		local d = rows[i]
+		local c = NS.Chars()[d.name]
+		r.hasIcon = false
+		local cd = c and c.cds and c.cds[id]
+		local extra = (cd and cd > now) and ("  |cffff9933" .. L.CD_LEFT:format(duration(cd - now)) .. "|r") or ""
+		r.text:SetText(d.name .. extra)
+		r.text:SetTextColor(classColor(NS.ClassOf(d.name)))
+		if d.kind == "on" then
+			r.right:SetText(L.ONLINE)
+			r.right:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
+		elseif d.kind == "twink" then
+			r.right:SetText(L.ONLINE_TWINK)
+			r.right:SetTextColor(BLUE[1], BLUE[2], BLUE[3])
+		else
+			r.right:SetText(L.OFFLINE)
+			r.right:SetTextColor(GREY[1], GREY[2], GREY[3])
+		end
+		local target = d.on or d.name
+		r:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(d.name, classColor(NS.ClassOf(d.name)))
+			if c and c.main and c.main ~= d.name then GameTooltip:AddLine(L.TWINK_OF:format(c.main), 0.7, 0.7, 0.7) end
+			if d.kind == "twink" then GameTooltip:AddLine(L.ON_CHAR:format(d.on), BLUE[1], BLUE[2], BLUE[3]) end
+			local p = c and c.profs and c.profs[line]
+			if p and p.rank then GameTooltip:AddLine(NS.ProfName(line) .. " " .. p.rank .. (p.max and ("/" .. p.max) or ""), 1, 1, 1) end
+			GameTooltip:AddLine(L.CLICK_WHISPER:format(target), 0.5, 0.8, 1)
+			GameTooltip:AddLine(L.CLICK_RECIPES, 0.5, 0.8, 1)
+			GameTooltip:Show()
+		end)
+		r:SetScript("OnClick", function(_, button)
+			if button == "RightButton" then
+				state.tab = "prof"
+				state.char = d.name
+				refresh()
+			else
+				NS.Whisper(target, link, name, state.count)
+			end
+		end)
+	end, emptyText)
+	return #rows
+end
+
+-- kleine Liste am Mauszeiger: wer kann das Unterteil herstellen (hoechstens 5, online zuerst)
+local wmenu = CreateFrame("Frame", "KeineZeitGPWhoMenu", win, "BackdropTemplate")
+wmenu:SetFrameStrata("DIALOG")
+wmenu:SetSize(250, 100)
+wmenu:EnableMouse(true)
+skin(wmenu, "menu")
+wmenu:Hide()
+local wTitle = wmenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+wTitle:SetPoint("TOPLEFT", 8, -7)
+wTitle:SetPoint("RIGHT", -26, 0)
+wTitle:SetJustifyH("LEFT")
+wTitle:SetWordWrap(false)
+local wClose = NS.MakeClose(wmenu)
+wClose:SetPoint("TOPRIGHT", 2, 2)
+local wRows = {}
+local function showWhoMenu(recipeID, line, itemID, need)
+	local who = NS.WhoIndex(line)[recipeID] or {}
+	local list = {}
+	for _, n in ipairs(who) do
+		local kind, on = NS.Presence(n)
+		list[#list + 1] = { name = n, kind = kind, on = on, order = kind == "on" and 1 or (kind == "twink" and 2 or 3) }
+	end
+	table.sort(list, function(a, b)
+		if a.order ~= b.order then return a.order < b.order end
+		return a.name < b.name
+	end)
+	local rname = NS.RecipeInfo(recipeID)
+	wTitle:SetText(L.WHO_CAN .. ": " .. rname)
+	local _, ilink = NS.Call("C_Item.GetItemInfo", itemID)
+	local iname = NS.Call("C_Item.GetItemNameByID", itemID)
+	local shown = math.min(5, #list)
+	local lines = shown + ((#list > 5 or #list == 0) and 1 or 0)
+	for i = 1, math.max(lines, #wRows) do
+		local r = wRows[i]
+		if not r and i <= lines then
+			r = CreateFrame("Button", nil, wmenu)
+			r:SetSize(238, 20)
+			r:SetPoint("TOPLEFT", 6, -24 - (i - 1) * 20)
+			local hl = r:CreateTexture(nil, "HIGHLIGHT")
+			hl:SetAllPoints()
+			hl:SetColorTexture(1, 1, 1, 0.08)
+			r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			r.text:SetPoint("LEFT", 4, 0)
+			r.text:SetWidth(140)
+			r.text:SetJustifyH("LEFT")
+			r.text:SetWordWrap(false)
+			r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			r.right:SetPoint("RIGHT", -4, 0)
+			wRows[i] = r
+		end
+		if r then
+			local d = list[i]
+			if i <= shown and d then
+				r.text:SetText(d.name)
+				r.text:SetTextColor(classColor(NS.ClassOf(d.name)))
+				local col = d.kind == "on" and GREEN or (d.kind == "twink" and BLUE or GREY)
+				r.right:SetText(d.kind == "on" and L.ONLINE or (d.kind == "twink" and L.ONLINE_TWINK or L.OFFLINE))
+				r.right:SetTextColor(col[1], col[2], col[3])
+				r:SetScript("OnClick", function()
+					wmenu:Hide()
+					NS.Whisper(d.on or d.name, ilink, iname or rname, need)
+				end)
+				r:Show()
+			elseif i == shown + 1 and i <= lines then
+				r.text:SetText(#list == 0 and L.NOBODY or L.MORE:format(#list - 5))
+				r.text:SetTextColor(0.6, 0.6, 0.6)
+				r.right:SetText("")
+				r:SetScript("OnClick", nil)
+				r:Show()
+			else
+				r:Hide()
+			end
+		end
+	end
+	wmenu:SetHeight(32 + lines * 20)
+	local x, y = GetCursorPosition()
+	local sc = wmenu:GetEffectiveScale()
+	wmenu:ClearAllPoints()
+	wmenu:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", x / sc - 4, y / sc + 4)
+	wmenu:Show()
+end
+
+local function showDetail()
+	local id = state.recipe
+	wmenu:Hide()
+	if not id or not detailOn() then
+		detail:Hide()
+		return
+	end
+	detail:Show()
+	linkBg:Hide()
+	local name, icon, link, quality = NS.RecipeInfo(id)
+	local mats, outputID, qMin, qMax = NS.RecipeMats(id)
+	local count = state.count or 1
+	currentUrl = wowheadUrl(id, link, outputID)
+	dIcon.tex:SetTexture(icon)
+	dIcon:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if link then
+			pcall(GameTooltip.SetHyperlink, GameTooltip, link)
+		else
+			pcall(GameTooltip.SetSpellByID, GameTooltip, id)
+		end
+		GameTooltip:Show()
+	end)
+	local q = QUALITY[quality or 1] or QUALITY[1]
+	dName:SetText(name)
+	dName:SetTextColor(q[1], q[2], q[3])
+	dSub:SetText(NS.ProfName(state.line))
+	cLabel:SetText(L.COUNT)
+	if not cBox:HasFocus() then cBox:SetText(tostring(count)) end
+	local made = (qMin or 1) * count
+	local madeMax = (qMax or qMin or 1) * count
+	cMakes:SetText((made > 1 or madeMax > 1) and L.MAKES:format(madeMax > made and (made .. " - " .. madeMax) or tostring(made)) or "")
+	dMatHead:SetText(L.MATERIAL)
+	headDetail:SetText(L.DETAIL)
+	dBack:SetText(L.BACK)
+	dBack:SetShown(#history > 0)
+	-- Zeilen aufbauen: Material, darunter klein und eingerueckt das, woraus es hergestellt wird
+	local rows = {}
+	for _, m in ipairs(mats) do
+		local need = m.count * count
+		local subID, subLine, subWho = NS.RecipeFor(m.id)
+		if subID == id then subID = nil end
+		local crafts
+		if subID then
+			local subMats, _, subMin = NS.RecipeMats(subID)
+			crafts = math.ceil(need / math.max(1, subMin or 1))
+			rows[#rows + 1] = { id = m.id, need = need, recipe = subID, line = subLine, who = subWho, crafts = crafts }
+			for _, sm in ipairs(subMats) do
+				local sID, sLine = NS.RecipeFor(sm.id)
+				if sID == subID or sID == id then sID = nil end
+				-- Klick auf ein Unterteil springt zu dessen Rezept, sonst zum Rezept des Materials
+				rows[#rows + 1] = { id = sm.id, need = sm.count * crafts, sub = true,
+					recipe = sID or subID, line = sID and sLine or subLine,
+					crafts = sID and math.ceil(sm.count * crafts) or crafts }
+			end
+		else
+			rows[#rows + 1] = { id = m.id, need = need }
+		end
+	end
+	-- Kosten nur ueber die Hauptmaterialien, die Unterteile sind ja die Alternative dazu
+	local showPrices = NS.HasPrices()
+	local total, missing, noPrice, srcName, srcAge = 0, 0, 0, nil, nil
+	if showPrices then
+		for _, m in ipairs(rows) do
+			if not m.sub then
+				local p, src, age = NS.Price(m.id)
+				m.price = p
+				if p then
+					total = total + p * m.need
+					local bags, bank = NS.Stock(m.id)
+					missing = missing + p * math.max(0, m.need - (bags or 0) - (bank or 0))
+					srcName = srcName or src
+					if age and (not srcAge or age > srcAge) then srcAge = age end
+				else
+					noPrice = noPrice + 1
+				end
+			end
+		end
+	end
+	local costLines = {}
+	if showPrices and #rows > 0 then
+		costLines[1] = L.COST_MAT:format(NS.Money(total)) .. "   " .. L.COST_MISSING:format(NS.Money(missing))
+		local outPrice = outputID and NS.Price(outputID)
+		local line2 = outPrice and L.COST_RESULT:format(NS.Money(outPrice * (qMin or 1) * count)) or ""
+		local src = srcName and (srcName .. (srcAge and (", " .. L.COST_AGE:format(srcAge)) or "")) or nil
+		if noPrice > 0 then src = (src and (src .. ", ") or "") .. L.COST_NOPRICE:format(noPrice) end
+		if src then line2 = line2 .. (line2 ~= "" and "   " or "") .. "|cff808080" .. src .. "|r" end
+		if line2 ~= "" then costLines[2] = line2 end
+	end
+	dCost:SetText(costLines[1] or "")
+	dCost2:SetText(costLines[2] or "")
+	local shift = #costLines * 16
+	-- Suche: wer es kann steht in der Spalte daneben. Berufe: Liste zum Anfluestern unter den Kosten
+	local ownWho = state.tab ~= "search"
+	dWhoHead:SetShown(ownWho)
+	whoBox:SetShown(ownWho)
+	local free = (detail:GetHeight() or 400) - 100 - shift - 44
+	if ownWho then
+		matBox:SetHeight(math.max(100, math.floor((free - 26) * 0.62)))
+	else
+		matBox:SetHeight(math.max(120, free))
+	end
+	dWhoHead:ClearAllPoints()
+	dWhoHead:SetPoint("TOPLEFT", matBox, "BOTTOMLEFT", 2, -10 - shift)
+	whoBox:ClearAllPoints()
+	whoBox:SetPoint("TOPLEFT", matBox, "BOTTOMLEFT", 0, -24 - shift)
+	whoBox:SetPoint("BOTTOMRIGHT", -8, 36)
+	listMat:Set(#rows, function(r, i)
+		local m = rows[i]
+		local iname = NS.Call("C_Item.GetItemNameByID", m.id)
+		if type(iname) ~= "string" or iname == "" then
+			NS.Call("C_Item.RequestLoadItemDataByID", m.id)
+			iname = "Item " .. m.id
+		end
+		r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", m.id) or 134400)
+		local mq = NS.Call("C_Item.GetItemQualityByID", m.id)
+		local c = QUALITY[type(mq) == "number" and mq or 1] or QUALITY[1]
+		local bags, bank = NS.Stock(m.id)
+		local guild, gTime, gBy = NS.GuildStock(m.id)
+		-- gruen: Taschen reichen, gelb: nur mit Bank, blau: nur mit der Gildenbank, rot: reicht nicht
+		local col = GREY
+		if bags then
+			if bags >= m.need then col = GREEN
+			elseif bags + bank >= m.need then col = YELLOW
+			elseif guild and bags + bank + guild >= m.need then col = BLUE
+			else col = RED end
+		end
+		local stockText = bags and (L.BAGS .. " " .. bags .. "  ·  " .. L.BANK .. " " .. bank .. (guild and ("  ·  " .. L.GBANK .. " " .. guild) or "")) or ""
+		if m.sub then
+			r.h, r.two, r.indent = 18, false, 26
+			r.text:SetText(m.need .. "x " .. iname)
+			r.text:SetTextColor(c[1] * 0.8, c[2] * 0.8, c[3] * 0.8)
+		else
+			r.text:SetText(m.need .. "x " .. iname .. (m.recipe and "  |cff59a6ff>|r" or ""))
+			r.text:SetTextColor(c[1], c[2], c[3])
+			if bags then
+				r.sub:SetText(stockText)
+				r.sub:SetTextColor(col[1], col[2], col[3])
+			end
+		end
+		if bags then
+			r.right:SetText((bags + bank) .. "/" .. m.need)
+			r.right:SetTextColor(col[1], col[2], col[3])
+		end
+		if m.price then r.price:SetText(NS.Money(m.price * m.need)) end
+		r:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			pcall(GameTooltip.SetItemByID, GameTooltip, m.id)
+			if m.price then GameTooltip:AddLine(L.COST_EACH:format(NS.Money(m.price)), 1, 1, 1) end
+			if bags and m.sub then GameTooltip:AddLine(stockText, col[1], col[2], col[3]) end
+			if guild then GameTooltip:AddLine(L.GBANK_STAND:format(date("%d.%m. %H:%M", gTime), gBy or "?"), 0.6, 0.6, 0.6) end
+			if m.recipe then
+				local rn = NS.RecipeInfo(m.recipe)
+				GameTooltip:AddLine(L.CLICK_SUB:format(rn, NS.ProfName(m.line)), 0.5, 0.8, 1, true)
+				GameTooltip:AddLine(L.CLICK_SUB_WHO, 0.5, 0.8, 1, true)
+			end
+			GameTooltip:Show()
+		end)
+		r:SetScript("OnClick", function(_, button)
+			-- Shift Klick verlinkt im Chat, Linksklick springt zum Rezept, Rechtsklick zeigt wer es kann
+			if IsShiftKeyDown() then
+				local _, ilink = NS.Call("C_Item.GetItemInfo", m.id)
+				if ilink and ChatEdit_InsertLink then ChatEdit_InsertLink(ilink) end
+			elseif m.recipe and button == "RightButton" then
+				-- zeigt die Leute fuer das Rezept, das genau dieses Teil herstellt
+				local rid, rline = NS.RecipeFor(m.id)
+				if rid then showWhoMenu(rid, rline, m.id, m.need) end
+			elseif m.recipe then
+				jumpTo(m.recipe, m.line, m.crafts)
+			end
+		end)
+	end, "")
+	if ownWho then
+		local n = fillWho(listWho, state.line, id, link, name, L.NOBODY)
+		dWhoHead:SetText(L.WHO_CAN .. " (" .. n .. ")")
+	end
+end
+
+------------------------------------------------------------
+-- Zeichnen
+------------------------------------------------------------
+local function recipeRows(ids, filter, idx, opt)
+	local rows = {}
+	for _, id in ipairs(ids) do
+		local name, icon, link, quality = NS.RecipeInfo(id)
+		local known = idx and idx[id] and #idx[id] > 0 or false
+		local keep = not filter or name:lower():find(filter, 1, true)
+		if keep and opt then
+			if opt.only and not known then keep = false end
+			if keep and opt.class and NS.RecipeClass(id) ~= opt.class then keep = false end
+		end
+		if keep then
+			rows[#rows + 1] = { id = id, name = name, icon = icon, link = link, quality = quality, known = known }
+		end
+	end
+	local guildFirst = opt and opt.sort == "guild"
+	table.sort(rows, function(a, b)
+		-- zuerst was die Gilde kann, dann der Rest, jeweils nach Name
+		if guildFirst and a.known ~= b.known then return a.known end
+		return a.name < b.name
+	end)
+	-- erste Zeile sagt, dass gefiltert ist
+	if filter then table.insert(rows, 1, { notice = L.FILTERED:format(filter, #rows, #ids) }) end
+	return rows
+end
+
+-- Rezepte unter Ueberschriften ordnen wie im Berufsfenster, Gruppen lassen sich zuklappen
+local function groupRows(rows, line, tab, forceOpen)
+	local groups, order = {}, {}
+	local notice
+	for _, d in ipairs(rows) do
+		if d.notice then
+			notice = d
+		else
+			local cat, name, ord = NS.RecipeCat(line, d.id)
+			local key
+			if cat then
+				key = "c" .. cat
+			elseif d.known == false then
+				key, name, ord = "zz", L.G_NOBODY, 100000
+			else
+				key, name, ord = "zy", L.G_OTHER, 99999
+			end
+			local g = groups[key]
+			if not g then
+				g = { key = key, name = name, order = ord or 0, rows = {}, known = 0 }
+				groups[key] = g
+				order[#order + 1] = g
+			end
+			g.rows[#g.rows + 1] = d
+			if d.known ~= false then g.known = g.known + 1 end
+		end
+	end
+	table.sort(order, function(a, b)
+		if a.order ~= b.order then return a.order < b.order end
+		return a.name < b.name
+	end)
+	state.collapsed[tab][line] = state.collapsed[tab][line] or {}
+	local col = state.collapsed[tab][line]
+	local out = {}
+	if notice then out[1] = notice end
+	for _, g in ipairs(order) do
+		-- die grosse Gruppe mit allem, was keiner kann, ist am Anfang zugeklappt
+		local closed = col[g.key]
+		if closed == nil then closed = g.key == "zz" end
+		if forceOpen then closed = false end
+		out[#out + 1] = { header = g.name, key = g.key, closed = closed, count = #g.rows, known = g.known, tab = tab, line = line }
+		if not closed then
+			for _, d in ipairs(g.rows) do
+				d.inGroup = true
+				out[#out + 1] = d
+			end
+		end
+	end
+	return out
+end
+
+local function clearFilter()
+	if state.filter[state.tab] and state.line then state.filter[state.tab][state.line] = nil end
+	refresh()
+end
+
+local function fillRecipes(list, rows, whoIdx, emptyText)
+	list:Set(#rows, function(r, i)
+		local d = rows[i]
+		if d.notice then
+			r.hasIcon = false
+			r.text:SetText(d.notice)
+			r.text:SetTextColor(YELLOW[1], YELLOW[2], YELLOW[3])
+			r:SetScript("OnClick", clearFilter)
+			return
+		end
+		if d.header then
+			r.hasIcon = false
+			r.text:SetText((d.closed and "|cffffd100+|r  " or "|cffffd100-|r  ") .. d.header)
+			r.text:SetTextColor(1, 0.82, 0)
+			r.right:SetText(d.known == d.count and tostring(d.count) or (d.known .. " / " .. d.count))
+			r.right:SetTextColor(0.8, 0.7, 0.3)
+			r.sel:SetColorTexture(1, 0.82, 0, 0.10)
+			r.sel:Show()
+			r:SetScript("OnClick", function()
+				state.collapsed[d.tab][d.line][d.key] = not d.closed
+				refresh()
+			end)
+			return
+		end
+		if d.inGroup then r.indent = 10 end
+		if d.filterRow then
+			r.hasIcon = false
+			r.text:SetText(d.filterRow)
+			if d.active then r.text:SetTextColor(YELLOW[1], YELLOW[2], YELLOW[3]) else r.text:SetTextColor(0.55, 0.75, 1) end
+			r.right:SetText("|cff59a6ffv|r")
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddLine(L.F_TIP, 1, 1, 1)
+				GameTooltip:Show()
+			end)
+			r:SetScript("OnClick", function() NS.ToggleFilterMenu() end)
+			return
+		end
+		r.icon:SetTexture(d.icon)
+		r.text:SetText(d.name)
+		local q = QUALITY[d.quality or 1] or QUALITY[1]
+		r.text:SetTextColor(q[1], q[2], q[3])
+		if whoIdx then
+			local n = whoIdx[d.id] and #whoIdx[d.id] or 0
+			if n > 0 then
+				r.right:SetText(n)
+				r.right:SetTextColor(0.7, 0.7, 0.7)
+			else
+				-- kann in der Gilde keiner: blass und grau
+				r.text:SetTextColor(0.42, 0.42, 0.42)
+				r.icon:SetDesaturated(true)
+				r.icon:SetAlpha(0.5)
+				r.right:SetText("-")
+				r.right:SetTextColor(0.42, 0.42, 0.42)
+			end
+		end
+		if state.recipe == d.id then r.sel:Show() end
+		r:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			if d.link then
+				pcall(GameTooltip.SetHyperlink, GameTooltip, d.link)
+			else
+				pcall(GameTooltip.SetSpellByID, GameTooltip, d.id)
+			end
+			GameTooltip:Show()
+		end)
+		r:SetScript("OnClick", function()
+			if IsShiftKeyDown() and d.link and ChatEdit_InsertLink then
+				ChatEdit_InsertLink(d.link)
+				return
+			end
+			if state.recipe ~= d.id then
+				state.count = 1
+				wipe(history)
+				state.recipe = d.id
+			else
+				-- nochmal anklicken macht das Detail wieder zu
+				state.recipe = nil
+			end
+			refresh()
+		end)
+	end, emptyText)
+end
+
+local function drawProfessions()
+	local profs = NS.Professions()
+	if not state.line and profs[1] then
+		-- mit einem eigenen Beruf starten, wenn es einen gibt
+		local mine = NS.db.chars[NS.Me()]
+		for _, p in ipairs(profs) do
+			if mine and mine.profs and mine.profs[p.line] then state.line = p.line break end
+		end
+		state.line = state.line or profs[1].line
+	end
+	-- kleine Ueberschrift vor jeder Gruppe
+	local rows, last = {}, nil
+	for _, p in ipairs(profs) do
+		if p.group ~= last then
+			rows[#rows + 1] = { header = p.group == 1 and L.PG_MAIN or (p.group == 2 and L.PG_FARM or L.PG_SIDE) }
+			last = p.group
+		end
+		rows[#rows + 1] = p
+	end
+	listProf:Set(#rows, function(r, i)
+		local p = rows[i]
+		if p.header then
+			r.hasIcon = false
+			r.h = 18
+			r.text:SetText(p.header)
+			r.text:SetTextColor(0.55, 0.55, 0.55)
+			return
+		end
+		r.icon:SetTexture(NS.ProfIcon(p.line))
+		r.text:SetText(p.name)
+		r.text:SetTextColor(1, 0.82, 0)
+		r.right:SetText(p.count)
+		r.right:SetTextColor(0.7, 0.7, 0.7)
+		if state.line == p.line then r.sel:Show() end
+		r:SetScript("OnClick", function()
+			if state.line ~= p.line then
+				state.char = nil
+				state.recipe = nil
+			end
+			state.line = p.line
+			refresh()
+		end)
+	end, L.NO_PROF)
+end
+
+local function drawProfTab()
+	local line = state.line
+	local minSkill = state.minSkill[line]
+	local chars = NS.CharsFor(line, minSkill)
+	if not state.char and chars[1] then
+		for _, c in ipairs(chars) do
+			if c.name == NS.Me() then state.char = c.name break end
+		end
+		state.char = state.char or chars[1].name
+	end
+	local rows = {}
+	if minSkill then rows[1] = { notice = L.FILTERED_SKILL:format(minSkill) } end
+	for _, c in ipairs(chars) do rows[#rows + 1] = c end
+	local selected
+	listMid:Set(#rows, function(r, i)
+		local c = rows[i]
+		r.hasIcon = false
+		if c.notice then
+			r.text:SetText(c.notice)
+			r.text:SetTextColor(YELLOW[1], YELLOW[2], YELLOW[3])
+			r:SetScript("OnClick", function()
+				state.minSkill[line] = nil
+				refresh()
+			end)
+			return
+		end
+		local kind, on = NS.Presence(c.name)
+		local dot = kind == "on" and "|cff40ff40•|r " or (kind == "twink" and "|cff59a6ff•|r " or "|cff666666•|r ")
+		r.text:SetText(dot .. c.name)
+		if c.addon then
+			r.text:SetTextColor(classColor(c.class))
+			r.right:SetText(c.rank .. (c.max and ("/" .. c.max) or ""))
+			r.right:SetTextColor(1, 1, 1)
+		else
+			r.text:SetTextColor(0.55, 0.55, 0.55)
+			r.right:SetText(L.NO_ADDON)
+			r.right:SetTextColor(0.55, 0.55, 0.55)
+		end
+		if state.char == c.name then
+			r.sel:Show()
+			selected = c
+		end
+		r:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(c.name, classColor(c.class))
+			if c.main then GameTooltip:AddLine(L.TWINK_OF:format(c.main), 0.7, 0.7, 0.7) end
+			if kind == "twink" then GameTooltip:AddLine(L.ON_CHAR:format(on), BLUE[1], BLUE[2], BLUE[3]) end
+			if not c.addon then GameTooltip:AddLine(L.NO_RECIPES_NOADDON, 0.7, 0.7, 0.7, true) end
+			GameTooltip:Show()
+		end)
+		r:SetScript("OnClick", function()
+			state.char = c.name
+			refresh()
+		end)
+	end, "")
+	local filter = state.filter.prof[line]
+	local recRows, emptyText = {}, L.PICK_CHAR
+	if selected then
+		recRows = recipeRows(NS.RecipesOf(selected.name, line), filter)
+		emptyText = (not selected.addon) and L.NO_RECIPES_NOADDON or L.NO_RECIPES
+	end
+	local recCount = #recRows - (filter and 1 or 0)
+	if selected and sfilter(line).group ~= false and recCount > 0 then
+		recRows = groupRows(recRows, line, "prof", filter ~= nil)
+	end
+	headMid:SetText(L.PLAYERS .. " (" .. #chars .. ")")
+	headRight:SetText(L.RECIPES .. (selected and (" (" .. recCount .. ")") or ""))
+	fillRecipes(listRight, recRows, nil, emptyText)
+end
+
+local function drawSearchTab()
+	local line = state.line
+	local idx = NS.WhoIndex(line)
+	local ids, seen = {}, {}
+	for id in pairs(idx) do
+		ids[#ids + 1] = id
+		seen[id] = true
+	end
+	-- dazu alle Rezepte des Berufs, auch die, die in der Gilde keiner kann
+	for _, id in ipairs(NS.db.all[line] or {}) do
+		if not seen[id] then ids[#ids + 1] = id end
+	end
+	local filter = state.filter.search[line]
+	local opt = sfilter(line)
+	if NS.db.opts.showMissing == false then
+		-- fehlende Rezepte sind in den Einstellungen ausgeblendet
+		opt = { only = true, sort = opt.sort, class = opt.class, group = opt.group }
+	end
+	local rows = recipeRows(ids, filter, idx, opt)
+	local shown = #rows - (filter and 1 or 0)
+	local grouped = sfilter(line).group ~= false
+	if grouped and shown > 0 then rows = groupRows(rows, line, "search", filter ~= nil) end
+	-- oberste Zeile: Filter und Sortierung
+	local parts = { opt.sort == "guild" and L.F_S_GUILD or L.F_S_NAME }
+	if not grouped then parts[#parts + 1] = L.F_S_FLAT end
+	if opt.only then parts[#parts + 1] = L.F_S_ONLY end
+	if opt.class then
+		local cname
+		for _, id in ipairs(ids) do
+			local c, n = NS.RecipeClass(id)
+			if c == opt.class then cname = n or L.F_OTHER break end
+		end
+		parts[#parts + 1] = cname or "?"
+	end
+	local active = opt.only or opt.class ~= nil
+	fbar.t:SetText(L.F_BAR)
+	fbar.r:SetText(table.concat(parts, ", ") .. "  |cff59a6ffv|r")
+	if active then
+		fbar:SetBackdropColor(0.35, 0.28, 0.02, 0.95)
+		fbar:SetBackdropBorderColor(1, 0.82, 0, 1)
+		fbar.r:SetTextColor(1, 0.82, 0)
+	else
+		fbar:SetBackdropColor(0.10, 0.16, 0.26, 0.95)
+		fbar:SetBackdropBorderColor(0.35, 0.65, 1, 1)
+		fbar.r:SetTextColor(0.75, 0.85, 1)
+	end
+	headMid:SetText(L.RECIPES .. " (" .. shown .. ")")
+	fillRecipes(listMid, rows, idx, L.OPEN_HINT)
+	if state.recipe and NS.LineOf(state.recipe) == line then
+		local name, _, link = NS.RecipeInfo(state.recipe)
+		local n = fillWho(listRight, line, state.recipe, link, name, L.NOBODY)
+		headRight:SetText(L.WHO_CAN .. " (" .. n .. ")")
+	else
+		listRight:Set(0, nil, L.PICK_RECIPE)
+		headRight:SetText(L.WHO_CAN)
+	end
+end
+
+------------------------------------------------------------
+-- Filter Fenster der Suche
+------------------------------------------------------------
+local fmenu = CreateFrame("Frame", "KeineZeitGPFilterMenu", win, "BackdropTemplate")
+fmenu:SetFrameStrata("DIALOG")
+fmenu:SetSize(250, 200)
+fmenu:EnableMouse(true)
+skin(fmenu, "menu")
+fmenu:Hide()
+local fTitle = fmenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+fTitle:SetPoint("TOPLEFT", 8, -7)
+local fClose = NS.MakeClose(fmenu)
+fClose:SetPoint("TOPRIGHT", 2, 2)
+local fBox = panel(fmenu)
+fBox:SetPoint("TOPLEFT", 6, -24)
+fBox:SetPoint("BOTTOMRIGHT", -6, 6)
+local listFilter = makeList(fBox, 20)
+
+local function drawFilterMenu()
+	local line = state.line
+	if not fmenu:IsShown() or not line then return end
+	fTitle:SetText(L.F_TITLE)
+	local opt = sfilter(line)
+	-- Typen, die es in diesem Beruf gibt
+	local classes, order = {}, {}
+	local idx = NS.WhoIndex(line)
+	local function note(id)
+		local c, n = NS.RecipeClass(id)
+		if c and not classes[c] then
+			classes[c] = n or L.F_OTHER
+			order[#order + 1] = c
+		end
+	end
+	for id in pairs(idx) do note(id) end
+	for _, id in ipairs(NS.db.all[line] or {}) do note(id) end
+	table.sort(order, function(a, b) return classes[a] < classes[b] end)
+	local function setAll(closed)
+		for _, tab in ipairs({ "prof", "search" }) do
+			state.collapsed[tab][line] = {}
+			if closed then
+				-- alle bekannten Gruppen dieses Berufs zuklappen
+				local col = state.collapsed[tab][line]
+				for _, cat in pairs(NS.db.rcat[line] or {}) do col["c" .. cat] = true end
+				col.zz, col.zy = true, true
+			else
+				state.collapsed[tab][line].zz = false
+			end
+		end
+	end
+	local rows = {
+		{ text = L.F_GROUP, on = opt.group ~= false, click = function() opt.group = opt.group == false end },
+		{ text = L.F_EXPAND, click = function() setAll(false) end },
+		{ text = L.F_COLLAPSE, click = function() setAll(true) end },
+		{ text = L.F_ONLY, on = opt.only, click = function() opt.only = not opt.only end },
+		{ text = L.F_SORT_GUILD, on = opt.sort == "guild", click = function() opt.sort = "guild" end },
+		{ text = L.F_SORT_NAME, on = opt.sort == "name", click = function() opt.sort = "name" end },
+		{ text = L.F_ALL, on = opt.class == nil, click = function() opt.class = nil end },
+	}
+	for _, c in ipairs(order) do
+		rows[#rows + 1] = { text = L.F_TYPE:format(classes[c]), on = opt.class == c, click = function() opt.class = c end }
+	end
+	local function resetFilter()
+		opt.only, opt.class, opt.group = false, nil, true
+		opt.sort = NS.db.opts.defSort == "name" and "name" or "guild"
+		state.filter.search[line] = nil
+		state.collapsed.search[line], state.collapsed.prof[line] = nil, nil
+	end
+	-- ganz oben, damit man es sofort findet
+	table.insert(rows, 1, { text = L.F_RESET, reset = true, click = resetFilter })
+	-- Hoehe so, dass auch die letzte Zeile (zuruecksetzen) ohne Scrollen sichtbar ist
+	fmenu:SetHeight(math.min(520, 46 + #rows * 20))
+	listFilter:Set(#rows, function(r, i)
+		local d = rows[i]
+		r.hasIcon = false
+		r.text:SetText((d.on and "|cff40ff40>|r " or "   ") .. d.text)
+		if d.reset then r.text:SetTextColor(1, 0.5, 0.5) else r.text:SetTextColor(1, 1, 1) end
+		if d.on then r.sel:Show() end
+		r:SetScript("OnClick", function()
+			d.click()
+			refresh()
+		end)
+	end, "")
+end
+
+function NS.ToggleFilterMenu()
+	if fmenu:IsShown() then
+		fmenu:Hide()
+		return
+	end
+	fmenu:ClearAllPoints()
+	fmenu:SetPoint("TOPLEFT", fbar, "BOTTOMLEFT", 0, -2)
+	fmenu:Show()
+	drawFilterMenu()
+end
+
+local function drawCooldowns()
+	local cds, now = NS.Cooldowns(), NS.Now()
+	-- Zeilen mit einer Ueberschrift pro Beruf
+	local rows, last = {}, nil
+	for _, g in ipairs(cds) do
+		if g.line ~= last then
+			rows[#rows + 1] = { header = NS.ProfName(g.line), line = g.line }
+			last = g.line
+		end
+		rows[#rows + 1] = g
+	end
+	listWide:Set(#rows, function(r, i)
+		local d = rows[i]
+		if d.header then
+			r.icon:SetTexture(NS.ProfIcon(d.line))
+			r.text:SetText(d.header)
+			r.text:SetTextColor(1, 0.82, 0)
+			return
+		end
+		local _, icon, link = NS.RecipeInfo(d.recipes[1])
+		r.indent = 18
+		r.icon:SetTexture(icon)
+		local kind, on = NS.Presence(d.name)
+		local dot = kind == "on" and "|cff40ff40•|r " or (kind == "twink" and "|cff59a6ff•|r " or "|cff666666•|r ")
+		local where = kind == "twink" and ("  |cff59a6ff(" .. L.ONLINE_TWINK .. ")|r") or ""
+		r.text:SetText(d.label .. "   " .. dot .. classHex(NS.ClassOf(d.name)) .. d.name .. "|r" .. where)
+		r.text:SetTextColor(1, 1, 1)
+		local st = d.ready and ("|cff4dff4d" .. L.READY .. "|r") or ("|cffff9933" .. L.CD_LEFT:format(duration(d.finish - now)) .. "|r")
+		r.right:SetText(st .. "   |cff808080" .. L.STAND:format(date("%d.%m. %H:%M", d.updated or now)) .. "|r")
+		local target = on or d.name
+		r:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+			GameTooltip:AddLine(d.label, 1, 0.82, 0)
+			-- alle Rezepte, die sich diese Abklingzeit teilen
+			for _, id in ipairs(d.recipes) do
+				local n = NS.RecipeInfo(id)
+				GameTooltip:AddLine(n, 1, 1, 1)
+			end
+			if kind == "twink" then GameTooltip:AddLine(L.ON_CHAR:format(on), BLUE[1], BLUE[2], BLUE[3]) end
+			GameTooltip:AddLine(L.CLICK_WHISPER:format(target), 0.5, 0.8, 1)
+			GameTooltip:AddLine(L.CLICK_DETAIL, 0.5, 0.8, 1)
+			GameTooltip:Show()
+		end)
+		r:SetScript("OnClick", function(_, button)
+			if button == "RightButton" then
+				-- Rechtsklick springt in die Suche zu diesem Rezept
+				state.tab, state.line, state.recipe, state.count = "search", d.line, d.recipes[1], 1
+				wipe(history)
+				refresh()
+			else
+				-- bei mehreren Rezepten nur den Namen der Gruppe nennen
+				local name = #d.recipes == 1 and d.label or d.label:gsub(" %(%d+%)$", "")
+				NS.Whisper(target, #d.recipes == 1 and link or nil, name, 1)
+			end
+		end)
+	end, L.CD_NONE)
+end
+
+-- Mitglieder: alle Gildies nach Main sortiert, Twinks eingerueckt darunter, mit den Symbolen ihrer Berufe
+local function profList(name)
+	local c = NS.Chars()[name]
+	local out = {}
+	if c then
+		for line, p in pairs(c.profs or {}) do out[#out + 1] = { line = line, rank = p.rank or 0, max = p.max, count = #(p.recipes or {}) } end
+	else
+		local b = NS.db.opts.showNoAddon ~= false and NS.db.blizz[name]
+		for line in pairs(b and b.profs or {}) do out[#out + 1] = { line = line } end
+	end
+	-- Platz 1 und 2: Hauptberufe, dann Farmberufe. Danach feste Plaetze fuer Angeln, Erste Hilfe, Kochkunst
+	table.sort(out, function(x, y)
+		local gx, gy = NS.ProfGroup(x.line), NS.ProfGroup(y.line)
+		if gx ~= gy then return gx < gy end
+		return NS.ProfName(x.line) < NS.ProfName(y.line)
+	end)
+	local SIDE_SLOT = { [356] = 3, [129] = 4, [185] = 5 }
+	local nextMain, nextExtra = 1, 6
+	for _, p in ipairs(out) do
+		if NS.ProfGroup(p.line) < 3 then
+			p.slot = nextMain
+			nextMain = nextMain + 1
+			-- mehr als zwei gibt es eigentlich nicht, sonst hinten anhaengen
+			if p.slot > 2 then
+				p.slot = nextExtra
+				nextExtra = nextExtra + 1
+			end
+		elseif SIDE_SLOT[p.line] then
+			p.slot = SIDE_SLOT[p.line]
+		else
+			p.slot = nextExtra
+			nextExtra = nextExtra + 1
+		end
+	end
+	return out
+end
+
+-- kleiner Knopf pro Beruf in der Mitgliederzeile: Klick springt genau zu diesem Beruf
+local PROF_X, PROF_W = 240, 58
+local function profButton(r, k)
+	r.pb = r.pb or {}
+	local b = r.pb[k]
+	if not b then
+		b = CreateFrame("Button", nil, r)
+		b:SetSize(PROF_W - 4, 18)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetSize(16, 16)
+		b.icon:SetPoint("LEFT", 0, 0)
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		b.t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		b.t:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
+		local hl = b:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(1, 1, 1, 0.18)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		r.pb[k] = b
+	end
+	return b
+end
+
+local function drawMembers()
+	local chars = NS.Chars()
+	-- Spieler mit Addon: Chars nach Besitzer zusammenfassen
+	local groups, seen = {}, {}
+	for name, c in pairs(chars) do
+		local key = c.owner or name
+		groups[key] = groups[key] or { names = {}, addon = true }
+		table.insert(groups[key].names, name)
+		seen[name] = true
+	end
+	local entries = {}
+	for _, g in pairs(groups) do
+		table.sort(g.names)
+		local main = g.names[1]
+		for _, n in ipairs(g.names) do
+			if chars[n].main == n then main = n break end
+		end
+		g.main = main
+		entries[#entries + 1] = g
+	end
+	-- alle anderen aus der Gildenliste, auch ohne Addon und ohne bekannten Beruf
+	for name in pairs(NS.roster) do
+		if not seen[name] then
+			entries[#entries + 1] = { main = name, names = { name }, addon = false }
+			seen[name] = true
+		end
+	end
+	if NS.db.opts.showNoAddon ~= false then
+		for name in pairs(NS.db.blizz) do
+			if not seen[name] and (not next(NS.roster) or NS.roster[name]) then
+				entries[#entries + 1] = { main = name, names = { name }, addon = false }
+				seen[name] = true
+			end
+		end
+	end
+	table.sort(entries, function(a, b) return a.main:lower() < b.main:lower() end)
+	local filter = state.memFilter
+	local rows, shownPlayers = {}, 0
+	if filter then rows[1] = { notice = true } end
+	for _, g in ipairs(entries) do
+		local match = not filter
+		if filter then
+			for _, n in ipairs(g.names) do
+				if n:lower():find(filter, 1, true) then match = true break end
+			end
+		end
+		if match then
+			shownPlayers = shownPlayers + 1
+			rows[#rows + 1] = { name = g.main, addon = g.addon, twinks = #g.names - 1 }
+			for _, n in ipairs(g.names) do
+				if n ~= g.main then rows[#rows + 1] = { name = n, addon = true, twink = true, main = g.main } end
+			end
+		end
+	end
+	headWide:SetText(L.MEMBERS .. " (" .. shownPlayers .. ")")
+	listWide:Set(#rows, function(r, i)
+		local d = rows[i]
+		r.hasIcon = false
+		if d.notice then
+			r.text:SetText(L.FILTERED:format(filter, shownPlayers, #entries))
+			r.text:SetTextColor(YELLOW[1], YELLOW[2], YELLOW[3])
+			r:SetScript("OnClick", function()
+				state.memFilter = nil
+				refresh()
+			end)
+			return
+		end
+		local kind, on = NS.Presence(d.name)
+		local dot = kind == "on" and "|cff40ff40•|r " or (kind == "twink" and "|cff59a6ff•|r " or "|cff666666•|r ")
+		if d.twink then
+			r.indent, r.h = 26, 20
+		end
+		r.text:SetText(dot .. classHex(NS.ClassOf(d.name)) .. d.name .. "|r")
+		r.text:SetTextColor(0.8, 0.8, 0.8)
+		-- Berufe als einzelne Knoepfe in einer festen Spalte, damit sie untereinander stehen
+		for k, p in ipairs(profList(d.name)) do
+			local b = profButton(r, k)
+			b:ClearAllPoints()
+			b:SetPoint("LEFT", r, "LEFT", PROF_X - r.indent + (p.slot - 1) * PROF_W, 0)
+			b.icon:SetTexture(NS.ProfIcon(p.line))
+			b.t:SetText(p.rank and tostring(p.rank) or "")
+			b:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine(NS.ProfName(p.line), 1, 0.82, 0)
+				if p.rank then
+					GameTooltip:AddLine(p.rank .. (p.max and ("/" .. p.max) or "") .. ", " .. p.count .. " " .. L.RECIPES, 1, 1, 1)
+				else
+					GameTooltip:AddLine(L.NO_ADDON, 0.6, 0.6, 0.6)
+				end
+				GameTooltip:AddLine(L.CLICK_PROF, 0.5, 0.8, 1)
+				GameTooltip:Show()
+			end)
+			b:SetScript("OnClick", function()
+				state.tab, state.line, state.char, state.recipe = "prof", p.line, d.name, nil
+				refresh()
+			end)
+			b:Show()
+		end
+		if kind == "on" then
+			r.right:SetText(L.ONLINE)
+			r.right:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
+		elseif kind == "twink" then
+			r.right:SetText(L.ONLINE_TWINK)
+			r.right:SetTextColor(BLUE[1], BLUE[2], BLUE[3])
+		elseif not d.addon then
+			r.right:SetText(L.NO_ADDON)
+			r.right:SetTextColor(0.5, 0.5, 0.5)
+		else
+			r.right:SetText(L.OFFLINE)
+			r.right:SetTextColor(GREY[1], GREY[2], GREY[3])
+		end
+		local c = chars[d.name]
+		r:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+			GameTooltip:AddLine(d.name, classColor(NS.ClassOf(d.name)))
+			if d.twink then GameTooltip:AddLine(L.TWINK_OF:format(d.main), 0.7, 0.7, 0.7) end
+			if kind == "twink" then GameTooltip:AddLine(L.ON_CHAR:format(on), BLUE[1], BLUE[2], BLUE[3]) end
+			if c then
+				for line, p in pairs(c.profs or {}) do
+					GameTooltip:AddLine(NS.ProfName(line) .. " " .. (p.rank or 0) .. (p.max and ("/" .. p.max) or "") .. ", " .. #(p.recipes or {}) .. " " .. L.RECIPES, 1, 1, 1)
+				end
+				GameTooltip:AddLine(L.CLICK_MEMBER, 0.5, 0.8, 1)
+			else
+				local b = NS.db.blizz[d.name]
+				for line in pairs(b and b.profs or {}) do GameTooltip:AddLine(NS.ProfName(line), 1, 1, 1) end
+				GameTooltip:AddLine(L.NO_RECIPES_NOADDON, 0.7, 0.7, 0.7, true)
+			end
+			GameTooltip:Show()
+		end)
+		r:SetScript("OnClick", function()
+			-- zum ersten Beruf dieses Chars im Reiter Berufe springen
+			local line
+			for l in pairs(c and c.profs or {}) do
+				if not line or NS.ProfName(l) < NS.ProfName(line) then line = l end
+			end
+			if line then
+				state.tab, state.line, state.char, state.recipe = "prof", line, d.name, nil
+				refresh()
+			end
+		end)
+	end, L.MEM_NONE)
+end
+
+local function hideAll()
+	for _, b in pairs(tabs) do b:Hide() end
+	syncBtn:Hide() helpBtn:Hide() status:Hide() stand:Hide()
+	colProf:Hide() colMid:Hide() colRight:Hide() colWide:Hide()
+	headProf:Hide() headMid:Hide() headRight:Hide() headWide:Hide()
+	listWide:Shown(false)
+	skillBg:Hide() skillLabel:Hide() filterBg:Hide() filterLabel:Hide() fbar:Hide() fmenu:Hide() wmenu:Hide()
+	if NS.OptionsPage then NS.OptionsPage:Hide() end
+	if NS.HelpPage then NS.HelpPage:Hide() end
+	detail:Hide()
+end
+
+local function drawAll()
+	if not NS.db then return end
+	for _, b in pairs(tabs) do b:Show() end
+	syncBtn:Show() helpBtn:Show() status:Show() stand:Show()
+	syncBtn:SetText(L.SYNC)
+	helpBtn:SetActive(state.tab == "help")
+	for key, b in pairs(tabs) do
+		local active = state.tab == key
+		b.t:SetText(key == "prof" and L.TAB_PROF or (key == "search" and L.TAB_SEARCH or (key == "cd" and L.TAB_CD or L.TAB_MEM)))
+		-- aktiver Reiter ist hell, die anderen dunkel
+		b:SetActive(active)
+	end
+	local a, b = NS.Counts()
+	status:SetText(L.STATUS:format(a, b))
+	local ls = NS.db.lastSync
+	stand:SetText(ls and L.STAND:format(date("%H:%M", ls)) or L.STAND_NONE)
+
+	local cd = state.tab == "cd"
+	local op = state.tab == "opt"
+	local hp = state.tab == "help"
+	local mem = state.tab == "mem"
+	local cols = not cd and not op and not hp and not mem
+	headWide:SetShown(mem)
+	-- Spalten neu verteilen: mit oder ohne Detail rechts
+	layout()
+	if NS.HelpPage then NS.HelpPage:SetShown(hp) end
+	if hp then
+		colProf:Hide() colMid:Hide() colRight:Hide() colWide:Hide()
+		headProf:Hide() headMid:Hide() headRight:Hide()
+		listWide:Shown(false)
+		skillBg:Hide() skillLabel:Hide() filterBg:Hide() filterLabel:Hide() fbar:Hide() fmenu:Hide()
+		if NS.OptionsPage then NS.OptionsPage:Hide() end
+		if NS.RefreshHelp then NS.RefreshHelp() end
+		showDetail()
+		return
+	end
+	colProf:SetShown(cols)
+	colMid:SetShown(cols)
+	colRight:SetShown(cols)
+	colWide:SetShown(cd or mem)
+	headProf:SetShown(cols)
+	headMid:SetShown(cols)
+	headRight:SetShown(cols)
+	listWide:Shown(cd or mem)
+	local showSkill = state.tab == "prof"
+	skillBg:SetShown(showSkill)
+	skillLabel:SetShown(showSkill)
+	filterBg:SetShown(cols or mem)
+	filterLabel:SetShown(cols or mem)
+	fbar:SetShown(state.tab == "search")
+	listMid:SetTop(state.tab == "search" and 32 or 0)
+	if NS.OptionsPage then NS.OptionsPage:SetShown(op) end
+	if op then
+		fmenu:Hide()
+		if NS.RefreshOptions then NS.RefreshOptions() end
+		showDetail()
+		return
+	end
+	if cd then
+		fmenu:Hide()
+		drawCooldowns()
+		showDetail()
+		return
+	end
+	if mem then
+		fmenu:Hide()
+		filterLabel:SetText(L.FILTER)
+		filterBg:ClearAllPoints()
+		filterBg:SetPoint("BOTTOMRIGHT", colWide, "TOPRIGHT", 0, 4)
+		loading = true
+		local f = state.memFilter or ""
+		if not filterBox:HasFocus() and (filterBox:GetText() or ""):lower() ~= f then filterBox:SetText(f) end
+		loading = false
+		drawMembers()
+		showDetail()
+		return
+	end
+
+	headProf:SetText(L.PROFESSIONS)
+	skillLabel:SetText(L.MIN_SKILL)
+	filterLabel:SetText(L.FILTER)
+	drawProfessions()
+
+	-- Suchfeld sitzt ueber der Rezept Spalte: rechts bei Berufe, Mitte bei Suche
+	filterBg:ClearAllPoints()
+	filterBg:SetPoint("BOTTOMRIGHT", state.tab == "prof" and colRight or colMid, "TOPRIGHT", 0, 4)
+	skillBg:ClearAllPoints()
+	skillBg:SetPoint("BOTTOMRIGHT", colMid, "TOPRIGHT", 0, 4)
+
+	-- Felder zeigen den gemerkten Filter des gewaehlten Berufs
+	loading = true
+	local f = state.line and state.filter[state.tab][state.line] or ""
+	if not filterBox:HasFocus() and (filterBox:GetText() or ""):lower() ~= f then filterBox:SetText(f) end
+	local ms = state.line and state.minSkill[state.line]
+	if not skillBox:HasFocus() and tonumber(skillBox:GetText()) ~= ms then skillBox:SetText(ms and tostring(ms) or "") end
+	loading = false
+
+	if not state.line then
+		listMid:Set(0, nil, "")
+		listRight:Set(0, nil, L.OPEN_HINT)
+		headMid:SetText("")
+		headRight:SetText("")
+		showDetail()
+		return
+	end
+	if state.tab == "prof" then
+		fmenu:Hide()
+		drawProfTab()
+	else
+		drawSearchTab()
+		drawFilterMenu()
+	end
+	showDetail()
+end
+
+
+win:HookScript("OnSizeChanged", function()
+	if NS.CurrentModule() == "prof" and NS.db then layout() end
+end)
+win:HookScript("OnShow", function()
+	if not NS.db then return end
+	NS.ScanProfessions()
+	NS.ScanBlizzard()
+	NS.ScanRoster()
+	refresh()
+end)
+
+function NS.OpenAt(line)
+	if line then
+		state.tab = "prof"
+		state.line = line
+		state.char = nil
+	end
+	NS.Open("prof")
+end
+function NS.ToggleProf()
+	if win:IsShown() and NS.CurrentModule() == "prof" then
+		win:Hide()
+	else
+		NS.Open("prof")
+	end
+end
+function NS.ShowTab(tab, line, recipe)
+	state.tab = tab
+	if line then state.line = line end
+	if recipe then state.recipe = recipe end
+	NS.SelectModule("prof")
+	refresh()
+end
+
+NS.AddModule({ key = "prof", order = 1, icon = "Interface\\Icons\\Trade_BlackSmithing",
+	name = function() return L.PROFESSIONS end,
+	refresh = drawAll, hide = hideAll,
+	-- Einstellungen der Berufe sind eine Seite im Fenster, nochmal klicken geht zurueck
+	settings = function()
+		if state.tab == "opt" then
+			state.tab = state.prevTab or "prof"
+		else
+			if state.tab ~= "help" then state.prevTab = state.tab end
+			state.tab = "opt"
+		end
+	end,
+	settingsOn = function() return state.tab == "opt" end,
+})

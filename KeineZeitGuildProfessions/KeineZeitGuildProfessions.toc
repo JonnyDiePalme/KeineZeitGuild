@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: Keine Zeit Guild Professions
+## Notes: Berufe der Gilde im Fenster von Keine Zeit Guild: wer hat welchen Beruf und welche Rezepte
+## Notes-enUS: Guild professions inside the Keine Zeit Guild window: who has which profession and recipes
+## Author: JonnyDiePalme
+## Version: 1.0
+## Dependencies: KeineZeitGuild
+## OptionalDeps: Auctionator, TradeSkillMaster, Auc-Advanced
+## SavedVariables: KeineZeitGP_DB
+
+Locale.lua
+Data.lua
+Scan.lua
+Comm.lua
+Prices.lua
+UI.lua
+Options.lua

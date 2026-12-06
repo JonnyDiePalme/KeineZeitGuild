@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Keine Zeit Guildbank
+## Notes: Gildenbank im Fenster von Keine Zeit Guild (noch ohne Funktion)
+## Notes-enUS: Guild bank inside the Keine Zeit Guild window (no function yet)
+## Author: JonnyDiePalme
+## Version: 0.1
+## Dependencies: KeineZeitGuild
+
+Core.lua
