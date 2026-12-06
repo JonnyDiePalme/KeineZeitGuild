@@ -35,11 +35,32 @@ local LOOK = {
 		menu = { bg = { 0.10, 0.08, 0.05, 1 }, edge = { 1, 0.82, 0, 1 } },
 		sel = { 1, 0.82, 0, 0.22 },
 	},
+	-- nachgebaut nach OneForAll: fast schwarz, braun goldene Linien, goldene Schrift
+	ofa = {
+		win = { bg = { 0.045, 0.045, 0.055, 0.96 }, edge = { 0.50, 0.42, 0.30, 0.85 } },
+		panel = { bg = { 0.035, 0.038, 0.048, 0.92 }, edge = { 0.28, 0.25, 0.20, 0.90 } },
+		edit = { bg = { 0.02, 0.02, 0.03, 0.85 }, edge = { 0.40, 0.32, 0.20, 0.70 } },
+		detail = { bg = { 0.060, 0.062, 0.074, 0.97 }, edge = { 0.55, 0.42, 0.20, 0.95 } },
+		menu = { bg = { 0.06, 0.05, 0.04, 0.98 }, edge = { 0.80, 0.60, 0.24, 0.95 } },
+		sel = { 0.90, 0.66, 0.22, 0.20 },
+		btn = { bg = { 0.075, 0.065, 0.050, 0.98 }, edge = { 0.72, 0.50, 0.16, 0.72 }, text = { 0.96, 0.78, 0.34 },
+			dim = { 0.72, 0.60, 0.36 }, onBg = { 0.22, 0.155, 0.055, 0.98 }, onEdge = { 1, 0.80, 0.34, 1 }, onText = { 1, 0.93, 0.66 } },
+	},
+	elvBtn = { bg = { 0.12, 0.12, 0.12, 0.95 }, edge = { 0.3, 0.3, 0.3, 1 }, text = { 0.9, 0.9, 0.9 },
+		dim = { 0.65, 0.65, 0.65 }, onBg = { 0.77, 0.12, 0.23, 0.95 }, onEdge = { 1, 0.4, 0.45, 1 }, onText = { 1, 1, 1 } },
 }
+-- liegt das Fenster in OneForAll, gilt dort automatisch dessen Aussehen
+local docked
+local function ofaAPI()
+	local api = _G.OneForAll_API
+	return type(api) == "table" and (tonumber(api.version) or 0) >= 1 and api or nil
+end
+NS.OneForAll = ofaAPI
 function NS.Theme()
 	local t = NS.gdb and NS.gdb.theme
-	if t == "classic" or t == "elvui" then return t end
-	-- ohne Auswahl: wer ElvUI hat, bekommt das flache Aussehen
+	if t == "classic" or t == "elvui" or t == "ofa" then return t end
+	-- ohne Auswahl: in OneForAll dessen Aussehen, sonst wer ElvUI hat das flache
+	if NS.gdb and NS.gdb.host and ofaAPI() then return "ofa" end
 	return _G.ElvUI and "elvui" or "classic"
 end
 local function selColor()
@@ -51,7 +72,10 @@ local styled = {}
 local function paintFrame(f)
 	local th = NS.Theme()
 	local kind = f.lookKind
-	if th == "classic" then
+	if f.noBackdrop and f.noBackdrop() then
+		f:SetBackdrop(nil)
+		return
+	elseif th == "classic" then
 		f:SetBackdrop((kind == "edit" or kind == "bar") and ROUND_S or ROUND)
 	else
 		f:SetBackdrop(FLAT)
@@ -91,16 +115,17 @@ local function paintButton(b)
 	else
 		b:UnlockHighlight()
 		b:SetBackdrop(FLAT)
+		local c = LOOK[NS.Theme()].btn or LOOK.elvBtn
 		b.t:SetFontObject("GameFontHighlightSmall")
+		local bg, edge, text
 		if active then
-			b:SetBackdropColor(0.77, 0.12, 0.23, 0.95)
-			b:SetBackdropBorderColor(1, 0.4, 0.45, 1)
-			b.t:SetTextColor(1, 1, 1)
+			bg, edge, text = c.onBg, c.onEdge, c.onText
 		else
-			b:SetBackdropColor(0.12, 0.12, 0.12, 0.95)
-			b:SetBackdropBorderColor(0.3, 0.3, 0.3, 1)
-			if b.dim then b.t:SetTextColor(0.65, 0.65, 0.65) else b.t:SetTextColor(0.9, 0.9, 0.9) end
+			bg, edge, text = c.bg, c.edge, b.dim and c.dim or c.text
 		end
+		b:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
+		b:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4])
+		b.t:SetTextColor(text[1], text[2], text[3])
 	end
 end
 local function setActive(b, active)
@@ -249,9 +274,14 @@ local function makeList(parent, rowH, twoLine)
 			r.icon:SetDesaturated(false)
 			r.icon:SetAlpha(1)
 			r.hasIcon = true
-			r.h, r.two, r.indent = rowH, twoLine, 0
+			r.h, r.two, r.indent, r.rightPad = rowH, twoLine, 0, 0
 			if r.pb then
 				for _, b in ipairs(r.pb) do b:Hide() end
+			end
+			if r.xb then
+				for _, b in pairs(r.xb) do
+					if type(b) == "table" and b.Hide then b:Hide() end
+				end
 			end
 			r:SetScript("OnEnter", nil)
 			r:SetScript("OnClick", nil)
@@ -280,7 +310,7 @@ local function makeList(parent, rowH, twoLine)
 				r.sub:SetPoint("BOTTOMLEFT", left, 3)
 				r.sub:SetPoint("RIGHT", r.price, "LEFT", -4, 0)
 			else
-				r.right:SetPoint("RIGHT", -4, 0)
+				r.right:SetPoint("RIGHT", -4 - (r.rightPad or 0), 0)
 				r.price:SetPoint("RIGHT", -4, 0)
 				r.text:SetPoint("LEFT", left, 0)
 				r.text:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
@@ -362,6 +392,7 @@ win:RegisterForDrag("LeftButton")
 win:SetScript("OnDragStart", win.StartMoving)
 win:SetScript("OnDragStop", win.StopMovingOrSizing)
 win:Hide()
+win.noBackdrop = function() return docked ~= nil end
 skin(win)
 tinsert(UISpecialFrames, "KeineZeitGPMain")
 pcall(win.SetResizable, win, true)
@@ -486,6 +517,15 @@ function NS.CurrentModule() return shell.cur and shell.cur.key or shell.module e
 NS.Window = win
 NS.Open = function(key)
 	if key then shell.module = key end
+	if NS.Hosted() then
+		-- Teile ohne Karte (Allgemein) laufen im eigenen Fenster
+		if NS.HasCard(shell.module) then
+			NS.OpenInOFA(shell.module)
+		else
+			NS.OpenOwn()
+		end
+		return
+	end
 	win:Show()
 	if refresh then refresh() end
 end
@@ -505,6 +545,8 @@ end)
 
 refresh = function()
 	if not win:IsShown() then return end
+	-- in OneForAll ist die Leiste links weg, die Karten von OneForAll uebernehmen das
+	rail:SetShown(docked == nil)
 	if appliedTheme ~= NS.Theme() then applyTheme() end
 	local cur
 	for _, m in ipairs(modules) do
@@ -528,6 +570,10 @@ NS.Refresh = refresh
 
 function NS.ApplyWindow()
 	local o = NS.gdb or {}
+	if docked then
+		refresh()
+		return
+	end
 	win:SetScale(o.scale or 1)
 	win:SetSize(math.max(MIN_W, o.w or DEF_W), math.max(MIN_H, o.h or DEF_H))
 	refresh()
@@ -554,7 +600,131 @@ NS.OnChange(function() refresh() end)
 NS.MainWin = win
 NS.MAIN_TOP, NS.MAIN_BOTTOM, NS.MAIN_LEFT = 54, BOTTOM, LEFT
 function NS.MainShown() return win:IsShown() end
-function NS.ToggleMain() win:SetShown(not win:IsShown()) end
+
+------------------------------------------------------------
+-- OneForAll: auf Wunsch laeuft alles im Fenster von OneForAll, eine Karte pro Teil im Reiter Plugins
+------------------------------------------------------------
+local cards = {}
+function NS.Hosted()
+	return (NS.gdb and NS.gdb.host and ofaAPI() and next(cards) ~= nil) and true or false
+end
+function NS.HasCard(key) return key ~= nil and cards[key] == true end
+local function cardKey(key) return "keinezeit_" .. (tostring(key):gsub("[^%w_]", "_")) end
+local function dock(p, key)
+	docked = p
+	win:SetParent(p)
+	win:SetScale(1)
+	win:ClearAllPoints()
+	-- die Inhalte beginnen bei LEFT, die leere Leiste ragt nach links hinaus und nimmt keine Klicks
+	win:SetPoint("TOPLEFT", p, "TOPLEFT", 8 - LEFT, 8)
+	win:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
+	win:SetFrameStrata(p:GetFrameStrata())
+	win:SetFrameLevel(p:GetFrameLevel() + 2)
+	win:EnableMouse(false)
+	win:SetMovable(false)
+	logo:Hide()
+	close:Hide()
+	grip:Hide()
+	title:ClearAllPoints()
+	title:SetPoint("TOPLEFT", win, "TOPLEFT", LEFT, -18)
+	for i = #UISpecialFrames, 1, -1 do
+		if UISpecialFrames[i] == "KeineZeitGPMain" then table.remove(UISpecialFrames, i) end
+	end
+	shell.module = key
+	applyTheme()
+	win:Show()
+	refresh()
+end
+function NS.OpenInOFA(key)
+	local api = ofaAPI()
+	if not api then return end
+	local m = key and cards[key] and key or nil
+	if not m then
+		-- ohne passende Karte die erste nehmen
+		for _, mm in ipairs(modules) do
+			if cards[mm.key] then m = mm.key break end
+		end
+	end
+	if m then api.OpenPanel(cardKey(m)) end
+end
+function NS.ToggleMain()
+	if NS.Hosted() then
+		local api = ofaAPI()
+		if win:IsShown() and docked and api.IsWindowShown() then
+			api.ToggleWindow()
+		else
+			NS.OpenInOFA(shell.module)
+		end
+		return
+	end
+	win:SetShown(not win:IsShown())
+end
+-- eigenes Fenster, auch wenn OneForAll eingestellt ist: der Minimap Knopf bleibt so immer ein Rueckweg
+local function undock()
+	if not docked then return end
+	local api = ofaAPI()
+	local p = docked
+	docked = nil
+	-- OneForAll zeigt sonst eine leere Seite
+	if api and p:IsShown() and api.IsWindowShown() then api.ToggleWindow() end
+	win:SetParent(UIParent)
+	win:ClearAllPoints()
+	win:SetPoint("CENTER", 0, 0)
+	win:SetFrameStrata("HIGH")
+	win:EnableMouse(true)
+	win:SetMovable(true)
+	logo:Show()
+	close:Show()
+	grip:Show()
+	title:ClearAllPoints()
+	title:SetPoint("LEFT", logo, "RIGHT", 8, 0)
+	tinsert(UISpecialFrames, "KeineZeitGPMain")
+	applyTheme()
+end
+function NS.OpenOwn()
+	undock()
+	win:Show()
+	NS.ApplyWindow()
+end
+function NS.ToggleOwn()
+	if win:IsShown() and not docked then
+		win:Hide()
+		return
+	end
+	NS.OpenOwn()
+end
+function NS.CloseMain()
+	local api = ofaAPI()
+	if docked and api and api.IsWindowShown() then api.ToggleWindow() else win:Hide() end
+end
+local function registerCards()
+	local api = ofaAPI()
+	if not api or not NS.gdb or not NS.gdb.host then return end
+	for _, m in ipairs(modules) do
+		local key = m.key
+		-- Allgemein (unten in der Leiste) bekommt keine Karte, das gibt es im eigenen Fenster ueber den Minimap Knopf
+		local ok = not m.bottom and api.RegisterPanel({
+			addon = "Keine Zeit Guild",
+			key = cardKey(key),
+			label = modName(m):sub(1, 40),
+			desc = (L.TITLE .. ": " .. modName(m)):sub(1, 120),
+			icon = m.icon,
+			create = function(p)
+				p:HookScript("OnShow", function(self) dock(self, key) end)
+				p:HookScript("OnHide", function(self)
+					if docked == self then win:Hide() end
+				end)
+				-- beim ersten Oeffnen ist die Seite schon sichtbar
+				if p:IsShown() then dock(p, key) end
+			end,
+		})
+		if ok then cards[key] = true end
+	end
+end
+local hostEv = CreateFrame("Frame")
+hostEv:RegisterEvent("PLAYER_LOGIN")
+-- erst beim Login sind alle Teile geladen
+hostEv:SetScript("OnEvent", registerCards)
 function NS.RefreshMain() refresh() end
 
 ------------------------------------------------------------
@@ -587,7 +757,7 @@ local function toggles(keys, y, onPick)
 	return t
 end
 local langBtns = toggles({ "auto", "de", "en" }, -58, function(v) NS.gdb.lang = v end)
-local themeBtns = toggles({ "auto", "classic", "elvui" }, -106, function(v) NS.gdb.theme = v end)
+local themeBtns = toggles({ "auto", "classic", "elvui", "ofa" }, -106, function(v) NS.gdb.theme = v end)
 local function step(d)
 	local s = math.floor(((NS.gdb.scale or 1) + d * 0.05) * 20 + 0.5) / 20
 	NS.gdb.scale = math.max(0.6, math.min(1.6, s))
@@ -617,12 +787,42 @@ mmCheck:SetScript("OnClick", function(self)
 	if NS.ApplyMinimap then NS.ApplyMinimap() end
 end)
 tip(mmCheck, function() return L.OPT_MINIMAP_TIP end)
-local histHead = genBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-histHead:SetPoint("TOPLEFT", 14, -232)
-local histText = genBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-histText:SetPoint("TOPLEFT", 14, -250)
-histText:SetPoint("RIGHT", -14, 0)
+-- nur wer OneForAll hat, sieht den Schalter. Wechsel braucht ein Neuladen, weil sich Karten nicht abmelden lassen
+local ofaCheck = CreateFrame("CheckButton", nil, genBox, "UICheckButtonTemplate")
+ofaCheck:SetSize(22, 22)
+ofaCheck:SetPoint("TOPLEFT", 300, -190)
+local ofaText = genBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+ofaText:SetPoint("LEFT", ofaCheck, "RIGHT", 2, 0)
+ofaCheck:SetScript("OnClick", function(self)
+	NS.gdb.host = self:GetChecked() and true or nil
+	StaticPopupDialogs["KEINEZEIT_RELOAD"] = StaticPopupDialogs["KEINEZEIT_RELOAD"] or {
+		text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", OnAccept = function() ReloadUI() end,
+		timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+	}
+	StaticPopup_Show("KEINEZEIT_RELOAD", L.OPT_OFA_RELOAD)
+end)
+tip(ofaCheck, function() return L.OPT_OFA_TIP end)
+-- Versionsverlauf: zugeklappt, auf Klick ein Kasten mit Scrollbalken
+local histOpen = false
+local histBtn = NS.MakeToggle(genBox, 220, 22)
+histBtn:SetPoint("TOPLEFT", 14, -232)
+local histBox = panel(genBox)
+histBox:SetPoint("TOPLEFT", 14, -260)
+histBox:SetPoint("BOTTOMRIGHT", -14, 12)
+histBox:Hide()
+local histScroll = CreateFrame("ScrollFrame", nil, histBox, "UIPanelScrollFrameTemplate")
+histScroll:SetPoint("TOPLEFT", 6, -6)
+histScroll:SetPoint("BOTTOMRIGHT", -28, 6)
+local histChild = CreateFrame("Frame", nil, histScroll)
+histChild:SetSize(100, 10)
+histScroll:SetScrollChild(histChild)
+local histText = histChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+histText:SetPoint("TOPLEFT", 4, -4)
 histText:SetJustifyH("LEFT")
+histBtn:SetScript("OnClick", function()
+	histOpen = not histOpen
+	refresh()
+end)
 histText:SetJustifyV("TOP")
 histText:SetSpacing(3)
 local function drawGeneral()
@@ -634,20 +834,34 @@ local function drawGeneral()
 	themeBtns.auto:SetText(L.OPT_AUTO)
 	themeBtns.classic:SetText("Classic")
 	themeBtns.elvui:SetText("ElvUI")
+	themeBtns.ofa:SetText("OneForAll")
+	ofaCheck:SetShown(ofaAPI() ~= nil)
+	ofaText:SetShown(ofaAPI() ~= nil)
+	ofaText:SetText(L.OPT_OFA)
+	ofaCheck:SetChecked(NS.gdb.host and true or false)
 	local lang, th = NS.gdb.lang or "auto", NS.gdb.theme or "auto"
 	for key, b in pairs(langBtns) do b:SetActive(key == lang) end
 	for key, b in pairs(themeBtns) do b:SetActive(key == th) end
 	scaleText:SetText(math.floor((NS.gdb.scale or 1) * 100 + 0.5) .. "%")
+	-- Grösse und Position gibt in OneForAll das Fenster von OneForAll vor
+	local free = docked == nil
+	minus:SetEnabled(free) plus:SetEnabled(free) resetBtn:SetEnabled(free)
 	resetBtn:SetText(L.OPT_RESET_WIN)
 	mmText:SetText(L.OPT_MINIMAP)
 	mmCheck:SetChecked(NS.gdb.minimap ~= false)
-	histHead:SetText(L.HISTORY)
+	histBtn:SetText((histOpen and "- " or "+ ") .. L.HISTORY)
+	histBtn:SetActive(histOpen)
+	histBox:SetShown(histOpen)
 	local out = {}
 	for _, v in ipairs(NS.History or {}) do
 		out[#out + 1] = "|cffffd100" .. v[1] .. "|r"
 		for _, line in ipairs(v[NS.Lang()] or v.en or {}) do out[#out + 1] = "  - " .. line end
 	end
+	local w = math.max(100, (histBox:GetWidth() or 400) - 40)
+	histChild:SetWidth(w)
+	histText:SetWidth(w - 8)
 	histText:SetText(table.concat(out, "\n"))
+	histChild:SetHeight(math.max(10, (histText:GetStringHeight() or 10) + 12))
 end
 NS.AddModule({ key = "general", bottom = true, icon = "Interface\\Icons\\INV_Misc_Gear_01",
 	name = function() return L.GENERAL end, frame = gen, refresh = drawGeneral })

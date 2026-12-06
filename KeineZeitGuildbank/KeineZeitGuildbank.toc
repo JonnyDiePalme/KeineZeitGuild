@@ -1,9 +1,10 @@
 ## Interface: 16001
 ## Title: Keine Zeit Guildbank
-## Notes: Gildenbank im Fenster von Keine Zeit Guild (noch ohne Funktion)
-## Notes-enUS: Guild bank inside the Keine Zeit Guild window (no function yet)
+## Notes: Gildenbank im Fenster von Keine Zeit Guild. Im Moment nur der Test für Etappe 0
+## Notes-enUS: Guild bank inside the Keine Zeit Guild window. For now only the stage 0 test
 ## Author: JonnyDiePalme
-## Version: 0.1
+## Version: 0.2
 ## Dependencies: KeineZeitGuild
+## SavedVariables: KeineZeitGuildbankTestDB
 
 Core.lua

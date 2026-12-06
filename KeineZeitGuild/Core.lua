@@ -76,6 +76,9 @@ NS.AddTexts({
 	MM_LEFT = "Linksklick: Fenster", MM_DRAG = "Ziehen: verschieben",
 	OPT_LANG = "Sprache", OPT_AUTO = "Automatisch", OPT_THEME = "Aussehen", OPT_SCALE = "Grösse",
 	OPT_RESET_WIN = "Fenster zurücksetzen", OPT_MINIMAP = "Minimap Knopf anzeigen",
+	OPT_OFA = "In OneForAll anzeigen",
+	OPT_OFA_TIP = "Alles läuft dann im Fenster von OneForAll, im Reiter Plugins (Puzzle Symbol) gibt es eine Karte pro Teil. Der Minimap Knopf und /keinezeit öffnen weiterhin das eigene Fenster, falls dort mal etwas nicht geht.",
+	OPT_OFA_RELOAD = "Damit das wirkt, muss das Interface neu geladen werden. Jetzt neu laden?",
 	OPT_MINIMAP_TIP = "Ohne Knopf öffnest du das Fenster mit /keinezeit.",
 	GENERAL_HINT = "Diese Einstellungen gelten für alle Teile vom Gilden Addon.",
 	HISTORY = "Versionsverlauf",
@@ -84,6 +87,9 @@ NS.AddTexts({
 	MM_LEFT = "Left click: window", MM_DRAG = "Drag: move",
 	OPT_LANG = "Language", OPT_AUTO = "Automatic", OPT_THEME = "Look", OPT_SCALE = "Size",
 	OPT_RESET_WIN = "Reset window", OPT_MINIMAP = "Show minimap button",
+	OPT_OFA = "Show inside OneForAll",
+	OPT_OFA_TIP = "Everything then runs in the OneForAll window, the Plugins tab (jigsaw symbol) gets one card per part. The minimap button and /keinezeit still open the own window, in case something does not work there.",
+	OPT_OFA_RELOAD = "The interface has to be reloaded for this. Reload now?",
 	OPT_MINIMAP_TIP = "Without the button, open the window with /keinezeit.",
 	GENERAL_HINT = "These settings apply to all parts of the guild addon.",
 	HISTORY = "Version history",
@@ -91,6 +97,23 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.1",
+		de = {
+			"Berufe: Salzstreuer der Lederverarbeiter als Abklingzeit",
+			"Berufe: deine Chars stehen bei Abklingzeiten und Mitglieder oben",
+			"Berufe: Haken Erinnern pro Abklingzeit, Transmutieren aufklappbar",
+			"Berufe: pro Char festlegen, ob die Gilde ihn sieht, private Chars siehst du selbst trotzdem",
+			"Berufe: Rezepte, die beim Aufheben gebunden werden, sind in der Suche ausgeblendet, im Filter zuschaltbar",
+			"Auf Wunsch alles im Fenster von OneForAll, Abklingzeiten auf dessen Infoleiste",
+		},
+		en = {
+			"Professions: leatherworkers' Salt Shaker as a cooldown",
+			"Professions: your chars at the top of cooldowns and members",
+			"Professions: Remind box per cooldown, Transmute can be expanded",
+			"Professions: choose per char whether the guild sees it, you still see your private chars",
+			"Professions: bind on pickup recipes are hidden in Search, can be shown in the filter",
+			"Optional: everything inside the OneForAll window, cooldowns on its info bar",
+		} },
 	{ "1.0",
 		de = {
 			"Ein Fenster für alle Teile vom Gilden Addon, links die Leiste zum Wechseln",
@@ -144,7 +167,8 @@ mb:SetScript("OnDragStart", function(self)
 end)
 mb:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
 mb:SetScript("OnClick", function()
-	if NS.ToggleMain then NS.ToggleMain() end
+	-- immer das eigene Fenster, auch wenn OneForAll eingestellt ist
+	if NS.ToggleOwn then NS.ToggleOwn() end
 end)
 mb:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -184,4 +208,4 @@ NS.starts = {}
 function NS.OnStart(fn) NS.starts[#NS.starts + 1] = fn end
 
 SLASH_KEINEZEITGUILD1 = "/keinezeit"
-SlashCmdList["KEINEZEITGUILD"] = function() if NS.ToggleMain then NS.ToggleMain() end end
+SlashCmdList["KEINEZEITGUILD"] = function() if NS.ToggleOwn then NS.ToggleOwn() end end

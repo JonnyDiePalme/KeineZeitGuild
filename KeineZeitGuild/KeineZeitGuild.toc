@@ -3,8 +3,9 @@
 ## Notes: Grundfenster vom Gilden Addon Keine Zeit. Die Teile (Berufe, Gildenbank) sind eigene Addons
 ## Notes-enUS: Base window of the Keine Zeit guild addon. The parts (professions, guild bank) are separate addons
 ## Author: JonnyDiePalme
-## Version: 1.0
+## Version: 1.1
 ## IconTexture: Interface\AddOns\KeineZeitGuild\Media\minimap.png
+## OptionalDeps: OneForAll
 ## SavedVariables: KeineZeitGuildDB
 
 Core.lua

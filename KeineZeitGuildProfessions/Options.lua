@@ -332,7 +332,9 @@ local function layoutHelp()
 		fs:Show()
 		y = y + (fs:GetStringHeight() or 60) + 8
 		-- das Bild passt zum gewaehlten Aussehen
-		local imgName = sec.img and (sec.img .. "_" .. NS.Theme())
+		-- zum Aussehen OneForAll passen die dunklen Bilder von ElvUI
+		local th = NS.Theme() == "ofa" and "elvui" or NS.Theme()
+		local imgName = sec.img and (sec.img .. "_" .. th)
 		local im = imgName and HELP_IMG[imgName]
 		if im then
 			ii = ii + 1

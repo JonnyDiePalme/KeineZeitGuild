@@ -6,6 +6,18 @@ local Call = NS.Call
 local function num(v) return type(v) == "number" and not NS.Secret(v) end
 local function str(v) return type(v) == "string" and not NS.Secret(v) and v ~= "" end
 
+-- Abklingzeiten, die an einem Gegenstand haengen statt an einem Rezept.
+-- Gespeichert unter ITEM_CD_BASE + Item Nummer, damit sie wie Rezepte geteilt werden
+NS.ITEM_CD_BASE = 90000000
+local ITEM_CDS = {
+	[15846] = 165,   -- Salzstreuer, Lederverarbeitung
+}
+function NS.ItemCD(id)
+	if type(id) ~= "number" or id < NS.ITEM_CD_BASE then return nil end
+	local item = id - NS.ITEM_CD_BASE
+	return item, ITEM_CDS[item]
+end
+
 -- eigener Datensatz, wird bei Bedarf angelegt
 local function myChar()
 	local db, me = NS.db, NS.Me()
@@ -467,6 +479,8 @@ end
 
 -- sichtbar ist, wer in der Gilde ist, oder wen sein Besitzer ausdruecklich freigegeben hat
 function NS.Visible(name, c)
+	-- eigene Chars sieht man selbst immer, auch nicht geteilte und Twinks ausserhalb der Gilde
+	if NS.db and NS.db.myChars[name] then return true end
 	if c and c.deleted then return false end
 	if not next(NS.roster) then return true end
 	if NS.roster[name] then return true end
@@ -497,8 +511,11 @@ function NS.Presence(name)
 	local c = NS.Chars()[name]
 	local owner = c and c.owner
 	if owner then
-		for other, oc in pairs(NS.Chars()) do
-			if other ~= name and oc.owner == owner and NS.IsOnline(other) then return "twink", other end
+		-- auch Twinks, die nicht geteilt sind, aber zum Anfluestern erkannt werden duerfen
+		for other, oc in pairs(NS.db.chars) do
+			if other ~= name and oc.owner == owner and (oc.linkOnly or NS.Visible(other, oc)) and NS.IsOnline(other) then
+				return "twink", other
+			end
 		end
 		-- eigener Account: man selbst ist immer online
 		if owner == NS.db.account then return "twink", NS.Me() end
@@ -649,7 +666,8 @@ function NS.Cooldowns()
 		end
 		local groups = {}
 		for id, finish in pairs(c.cds or {}) do
-			local line = lineOf[id] or NS.LineOf(id) or 0
+			local _, itemLine = NS.ItemCD(id)
+			local line = itemLine or lineOf[id] or NS.LineOf(id) or 0
 			local key = line .. ":" .. math.floor(finish / 120)
 			local g = groups[key]
 			if not g then
@@ -699,6 +717,18 @@ local infoCache = {}
 function NS.RecipeInfo(id)
 	local hit = infoCache[id]
 	if hit then return hit[1], hit[2], hit[3], hit[4] end
+	local item = NS.ItemCD(id)
+	if item then
+		-- Abklingzeit eines Gegenstands: Name und Bild vom Gegenstand
+		local iname, ilink, iq, _, _, _, _, _, _, iicon = Call("C_Item.GetItemInfo", item)
+		if not str(iname) then
+			iname = Call("C_Item.GetItemNameByID", item)
+			Call("C_Item.RequestLoadItemDataByID", item)
+		end
+		if not iicon then iicon = Call("C_Item.GetItemIconByID", item) end
+		if str(iname) and str(ilink) then infoCache[id] = { iname, iicon or 134400, ilink, iq } end
+		return str(iname) and iname or ("Item " .. item), iicon or 134400, str(ilink) and ilink or nil, num(iq) and iq or nil
+	end
 	local info = Call("C_TradeSkillUI.GetRecipeInfo", id)
 	local name = type(info) == "table" and info.name
 	local icon = type(info) == "table" and info.icon
@@ -761,6 +791,69 @@ end
 NS.Later = later
 
 local ev = CreateFrame("Frame")
+-- Abklingzeiten an Gegenstaenden in den Taschen lesen
+function NS.ScanItemCDs()
+	local c = myChar()
+	if not c then return end
+	local now, changed = NS.Now(), false
+	for item, line in pairs(ITEM_CDS) do
+		local key = NS.ITEM_CD_BASE + item
+		local count = Call("C_Item.GetItemCount", item) or Call("GetItemCount", item)
+		local hasProf = c.profs and c.profs[line]
+		if num(count) and count > 0 and hasProf then
+			local start, duration = Call("C_Container.GetItemCooldown", item)
+			if not num(start) then start, duration = Call("GetItemCooldown", item) end
+			local finish = now
+			-- unter 2 Sekunden ist nur die globale Abklingzeit
+			if num(start) and num(duration) and duration > 2 and start > 0 then
+				finish = math.floor(now + start + duration - GetTime())
+			end
+			if not c.cds[key] or math.abs(c.cds[key] - finish) > 90 and (finish > now or c.cds[key] > now) then
+				c.cds[key] = finish
+				changed = true
+			end
+		end
+	end
+	if changed then NS.OwnChanged() end
+end
+
+-- Popup einmal pro Login, ausserhalb vom Kampf, wenn eine eigene Abklingzeit bereit ist
+local popupDone = false
+function NS.RemindKey(name, line) return tostring(name) .. ":" .. tostring(line) end
+function NS.CheckReadyPopup()
+	local remind = NS.db and NS.db.opts.remind
+	if popupDone or not remind or not next(remind) then return end
+	if InCombatLockdown and InCombatLockdown() then return end
+	local ready = {}
+	for _, g in ipairs(NS.Cooldowns()) do
+		if g.ready and NS.db.myChars[g.name] and remind[NS.RemindKey(g.name, g.line)] then
+			ready[#ready + 1] = g.label .. " (" .. g.name .. ")"
+		end
+	end
+	if #ready == 0 then return end
+	popupDone = true
+	StaticPopupDialogs["KeineZeitGP_CDREADY"] = StaticPopupDialogs["KeineZeitGP_CDREADY"] or {
+		text = "%s", button1 = OKAY or "OK", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+	}
+	StaticPopup_Show("KeineZeitGP_CDREADY", L.CD_POPUP .. "\n\n" .. table.concat(ready, "\n"))
+end
+
+-- gebunden beim Aufheben: aus dem Ergebnis Item, sobald das Spiel es kennt
+local bopCache = {}
+function NS.IsBoP(recipeID)
+	local item = NS.db and NS.db.out[recipeID]
+	if not num(item) or item == 0 then return false end
+	local hit = bopCache[item]
+	if hit ~= nil then return hit end
+	local bind = select(14, Call("C_Item.GetItemInfo", item))
+	if not num(bind) then
+		Call("C_Item.RequestLoadItemDataByID", item)
+		return false
+	end
+	bopCache[item] = bind == 1
+	return bind == 1
+end
+
 function NS.Start()
 	local db = NS.db
 	-- alte Eintraege aufraeumen: 90 Tage nicht gesehen
@@ -774,7 +867,8 @@ function NS.Start()
 	end
 	for _, e in ipairs({ "SKILL_LINES_CHANGED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED",
 		"GUILD_TRADESKILL_UPDATE", "GUILD_ROSTER_UPDATE", "GET_ITEM_INFO_RECEIVED",
-		"GUILDBANKFRAME_OPENED", "GUILDBANKBAGSLOTS_CHANGED" }) do
+		"GUILDBANKFRAME_OPENED", "GUILDBANKBAGSLOTS_CHANGED", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED",
+		"PLAYER_REGEN_ENABLED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" }) do
 		pcall(ev.RegisterEvent, ev, e)
 	end
 	later("profs", 3, NS.ScanProfessions)
@@ -792,10 +886,17 @@ function NS.Start()
 		end
 	end
 	later("outputs", 8, NS.QueueOutputs)
+	later("itemcd", 6, NS.ScanItemCDs)
+	-- Popup erst, wenn die Daten der Gilde da sind, danach jede Minute nochmal pruefen
+	local function every()
+		NS.CheckReadyPopup()
+		C_Timer.After(60, every)
+	end
+	C_Timer.After(30, every)
 	db.opts.test = nil
 	if NS.StartComm then NS.StartComm() end
 end
-ev:SetScript("OnEvent", function(_, event)
+ev:SetScript("OnEvent", function(_, event, arg)
 	if event == "SKILL_LINES_CHANGED" then
 		later("profs", 1, NS.ScanProfessions)
 	elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "NEW_RECIPE_LEARNED" then
@@ -804,7 +905,12 @@ ev:SetScript("OnEvent", function(_, event)
 		later("blizz", 2, NS.ScanBlizzard)
 	elseif event == "GUILD_ROSTER_UPDATE" then
 		later("roster", 2, NS.ScanRoster)
-	elseif event == "GUILDBANKFRAME_OPENED" then
+	elseif event == "BAG_UPDATE_COOLDOWN" or event == "BAG_UPDATE_DELAYED" then
+		later("itemcd", 1, NS.ScanItemCDs)
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		C_Timer.After(2, NS.CheckReadyPopup)
+	elseif event == "GUILDBANKFRAME_OPENED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and arg == 10) then
+		-- Forever meldet die Gildenbank als Nummer 10
 		-- alle Faecher einmal anfragen, damit auch die nicht angeklickten geladen werden
 		local tabs = Call("GetNumGuildBankTabs")
 		for t = 1, num(tabs) and tabs or 0 do

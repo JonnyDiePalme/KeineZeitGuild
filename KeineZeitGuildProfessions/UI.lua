@@ -21,7 +21,7 @@ local state = { tab = "prof", line = nil, char = nil, recipe = nil, count = 1,
 local function sfilter(line)
 	local f = state.sfilter[line]
 	if not f then
-		f = { only = false, sort = NS.db.opts.defSort == "name" and "name" or "guild", class = nil, group = true }
+		f = { only = false, sort = NS.db.opts.defSort == "name" and "name" or "guild", class = nil, group = true, bop = false }
 		state.sfilter[line] = f
 	end
 	return f
@@ -770,6 +770,8 @@ local function recipeRows(ids, filter, idx, opt)
 		if keep and opt then
 			if opt.only and not known then keep = false end
 			if keep and opt.class and NS.RecipeClass(id) ~= opt.class then keep = false end
+			-- gebunden beim Aufheben kann man nicht fuer andere herstellen: standardmaessig aus
+			if keep and not opt.bop and NS.IsBoP(id) then keep = false end
 		end
 		if keep then
 			rows[#rows + 1] = { id = id, name = name, icon = icon, link = link, quality = quality, known = known }
@@ -1057,7 +1059,7 @@ local function drawSearchTab()
 	local opt = sfilter(line)
 	if NS.db.opts.showMissing == false then
 		-- fehlende Rezepte sind in den Einstellungen ausgeblendet
-		opt = { only = true, sort = opt.sort, class = opt.class, group = opt.group }
+		opt = { only = true, sort = opt.sort, class = opt.class, group = opt.group, bop = opt.bop }
 	end
 	local rows = recipeRows(ids, filter, idx, opt)
 	local shown = #rows - (filter and 1 or 0)
@@ -1067,6 +1069,7 @@ local function drawSearchTab()
 	local parts = { opt.sort == "guild" and L.F_S_GUILD or L.F_S_NAME }
 	if not grouped then parts[#parts + 1] = L.F_S_FLAT end
 	if opt.only then parts[#parts + 1] = L.F_S_ONLY end
+	if opt.bop then parts[#parts + 1] = L.F_S_BOP end
 	if opt.class then
 		local cname
 		for _, id in ipairs(ids) do
@@ -1075,7 +1078,7 @@ local function drawSearchTab()
 		end
 		parts[#parts + 1] = cname or "?"
 	end
-	local active = opt.only or opt.class ~= nil
+	local active = opt.only or opt.class ~= nil or opt.bop == true
 	fbar.t:SetText(L.F_BAR)
 	fbar.r:SetText(table.concat(parts, ", ") .. "  |cff59a6ffv|r")
 	if active then
@@ -1153,6 +1156,7 @@ local function drawFilterMenu()
 		{ text = L.F_EXPAND, click = function() setAll(false) end },
 		{ text = L.F_COLLAPSE, click = function() setAll(true) end },
 		{ text = L.F_ONLY, on = opt.only, click = function() opt.only = not opt.only end },
+		{ text = L.F_BOP, on = opt.bop == true, click = function() opt.bop = not opt.bop end },
 		{ text = L.F_SORT_GUILD, on = opt.sort == "guild", click = function() opt.sort = "guild" end },
 		{ text = L.F_SORT_NAME, on = opt.sort == "name", click = function() opt.sort = "name" end },
 		{ text = L.F_ALL, on = opt.class == nil, click = function() opt.class = nil end },
@@ -1161,7 +1165,7 @@ local function drawFilterMenu()
 		rows[#rows + 1] = { text = L.F_TYPE:format(classes[c]), on = opt.class == c, click = function() opt.class = c end }
 	end
 	local function resetFilter()
-		opt.only, opt.class, opt.group = false, nil, true
+		opt.only, opt.class, opt.group, opt.bop = false, nil, true, false
 		opt.sort = NS.db.opts.defSort == "name" and "name" or "guild"
 		state.filter.search[line] = nil
 		state.collapsed.search[line], state.collapsed.prof[line] = nil, nil
@@ -1196,22 +1200,100 @@ end
 
 local function drawCooldowns()
 	local cds, now = NS.Cooldowns(), NS.Now()
-	-- Zeilen mit einer Ueberschrift pro Beruf
-	local rows, last = {}, nil
+	-- ganz oben die eigenen Chars, bereit zuerst, dann was bald frei wird
+	local rows, last, mine, others = {}, nil, {}, {}
+	state.cdOpen = state.cdOpen or {}
+	-- mehrere Rezepte mit einer Abklingzeit (Transmutieren) lassen sich aufklappen
+	local function addGroup(g)
+		rows[#rows + 1] = g
+		g.key = g.name .. ":" .. g.line
+		if #g.recipes > 1 and state.cdOpen[g.key] then
+			for _, id in ipairs(g.recipes) do rows[#rows + 1] = { sub = true, id = id, g = g } end
+		end
+	end
 	for _, g in ipairs(cds) do
+		if NS.db.myChars[g.name] then mine[#mine + 1] = g else others[#others + 1] = g end
+	end
+	if #mine > 0 then
+		table.sort(mine, function(a, b)
+			if a.ready ~= b.ready then return a.ready end
+			if a.finish ~= b.finish then return a.finish < b.finish end
+			return a.name < b.name
+		end)
+		rows[#rows + 1] = { header = L.CD_MINE, icon = "Interface\\Icons\\INV_Misc_PocketWatch_01", remindHead = true }
+		for _, g in ipairs(mine) do addGroup(g) end
+	end
+	-- danach die Gilde mit einer Ueberschrift pro Beruf
+	for _, g in ipairs(others) do
 		if g.line ~= last then
 			rows[#rows + 1] = { header = NS.ProfName(g.line), line = g.line }
 			last = g.line
 		end
-		rows[#rows + 1] = g
+		addGroup(g)
 	end
 	listWide:Set(#rows, function(r, i)
 		local d = rows[i]
 		if d.header then
-			r.icon:SetTexture(NS.ProfIcon(d.line))
+			r.icon:SetTexture(d.icon or NS.ProfIcon(d.line))
 			r.text:SetText(d.header)
 			r.text:SetTextColor(1, 0.82, 0)
+			if d.remindHead then r.right:SetText("|cff9d9d9d" .. L.REMIND .. "|r") end
 			return
+		end
+		-- einzelnes Rezept einer aufgeklappten Gruppe
+		if d.sub then
+			local g = d.g
+			local name, icon, link = NS.RecipeInfo(d.id)
+			local _, on = NS.Presence(g.name)
+			local target = on or g.name
+			r.indent, r.h = 40, 20
+			r.icon:SetTexture(icon)
+			r.text:SetText(name)
+			r.text:SetTextColor(0.85, 0.85, 0.85)
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+				if link then GameTooltip:SetHyperlink(link) else GameTooltip:AddLine(name, 1, 1, 1) end
+				GameTooltip:AddLine(L.CLICK_WHISPER:format(target), 0.5, 0.8, 1)
+				GameTooltip:AddLine(L.CLICK_DETAIL, 0.5, 0.8, 1)
+				GameTooltip:Show()
+			end)
+			r:SetScript("OnClick", function(_, button)
+				if button == "RightButton" then
+					state.tab, state.line, state.recipe, state.count = "search", g.line, d.id, 1
+					wipe(history)
+					refresh()
+				else
+					NS.Whisper(target, link, name, 1)
+				end
+			end)
+			return
+		end
+		local isGroup = #d.recipes > 1
+		local open = isGroup and state.cdOpen[d.key]
+		-- eigene Chars: rechts ein Haken, ob einmal pro Login erinnert wird
+		if NS.db.myChars[d.name] then
+			if not r.remind then
+				local c = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+				c:SetSize(20, 20)
+				c:SetPoint("RIGHT", -2, 0)
+				c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				r.remind = c
+				r.xb = r.xb or {}
+				r.xb.remind = c
+			end
+			local key = NS.RemindKey(d.name, d.line)
+			r.remind:SetChecked(NS.db.opts.remind and NS.db.opts.remind[key] or false)
+			r.remind:SetScript("OnClick", function(self)
+				NS.db.opts.remind = NS.db.opts.remind or {}
+				NS.db.opts.remind[key] = self:GetChecked() and true or nil
+			end)
+			r.remind:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+				GameTooltip:AddLine(L.REMIND_TIP, 1, 1, 1, true)
+				GameTooltip:Show()
+			end)
+			r.remind:Show()
+			r.rightPad = 24
 		end
 		local _, icon, link = NS.RecipeInfo(d.recipes[1])
 		r.indent = 18
@@ -1219,7 +1301,8 @@ local function drawCooldowns()
 		local kind, on = NS.Presence(d.name)
 		local dot = kind == "on" and "|cff40ff40•|r " or (kind == "twink" and "|cff59a6ff•|r " or "|cff666666•|r ")
 		local where = kind == "twink" and ("  |cff59a6ff(" .. L.ONLINE_TWINK .. ")|r") or ""
-		r.text:SetText(d.label .. "   " .. dot .. classHex(NS.ClassOf(d.name)) .. d.name .. "|r" .. where)
+		local mark = isGroup and (open and "|cff59a6ff[-]|r " or "|cff59a6ff[+]|r ") or ""
+		r.text:SetText(mark .. d.label .. "   " .. dot .. classHex(NS.ClassOf(d.name)) .. d.name .. "|r" .. where)
 		r.text:SetTextColor(1, 1, 1)
 		local st = d.ready and ("|cff4dff4d" .. L.READY .. "|r") or ("|cffff9933" .. L.CD_LEFT:format(duration(d.finish - now)) .. "|r")
 		r.right:SetText(st .. "   |cff808080" .. L.STAND:format(date("%d.%m. %H:%M", d.updated or now)) .. "|r")
@@ -1233,12 +1316,20 @@ local function drawCooldowns()
 				GameTooltip:AddLine(n, 1, 1, 1)
 			end
 			if kind == "twink" then GameTooltip:AddLine(L.ON_CHAR:format(on), BLUE[1], BLUE[2], BLUE[3]) end
-			GameTooltip:AddLine(L.CLICK_WHISPER:format(target), 0.5, 0.8, 1)
+			if isGroup then
+				GameTooltip:AddLine(open and L.CLICK_CLOSE or L.CLICK_OPEN, 0.5, 0.8, 1)
+			else
+				GameTooltip:AddLine(L.CLICK_WHISPER:format(target), 0.5, 0.8, 1)
+			end
 			GameTooltip:AddLine(L.CLICK_DETAIL, 0.5, 0.8, 1)
 			GameTooltip:Show()
 		end)
 		r:SetScript("OnClick", function(_, button)
-			if button == "RightButton" then
+			if button == "LeftButton" and isGroup then
+				-- Gruppe auf und zu, flüstern geht dann pro Rezept
+				state.cdOpen[d.key] = not open or nil
+				refresh()
+			elseif button == "RightButton" then
 				-- Rechtsklick springt in die Suche zu diesem Rezept
 				state.tab, state.line, state.recipe, state.count = "search", d.line, d.recipes[1], 1
 				wipe(history)
@@ -1254,7 +1345,8 @@ end
 
 -- Mitglieder: alle Gildies nach Main sortiert, Twinks eingerueckt darunter, mit den Symbolen ihrer Berufe
 local function profList(name)
-	local c = NS.Chars()[name]
+	-- eigene Chars auch dann, wenn sie fuer die Gilde gerade unsichtbar sind
+	local c = NS.Chars()[name] or (NS.db.myChars[name] and NS.db.chars[name])
 	local out = {}
 	if c then
 		for line, p in pairs(c.profs or {}) do out[#out + 1] = { line = line, rank = p.rank or 0, max = p.max, count = #(p.recipes or {}) } end
@@ -1312,22 +1404,39 @@ local function profButton(r, k)
 	return b
 end
 
+-- Haken bei den eigenen Chars: Abstand vom rechten Rand, rechts davon bleibt Platz fuer online und offline
+local MEM_GUILD_X, MEM_LINK_X = 100, 180
 local function drawMembers()
 	local chars = NS.Chars()
 	-- Spieler mit Addon: Chars nach Besitzer zusammenfassen
 	local groups, seen = {}, {}
-	for name, c in pairs(chars) do
-		local key = c.owner or name
-		groups[key] = groups[key] or { names = {}, addon = true }
-		table.insert(groups[key].names, name)
+	-- eigene Chars immer, auch Twinks ausserhalb der Gilde oder nicht geteilte
+	local myNames = {}
+	for name in pairs(NS.db.myChars) do
+		myNames[#myNames + 1] = name
 		seen[name] = true
+	end
+	if #myNames > 0 then groups["\1mine"] = { names = myNames, addon = true, mine = true } end
+	for name, c in pairs(chars) do
+		-- eigene stehen schon oben
+		if not seen[name] then
+			local key = c.owner or name
+			groups[key] = groups[key] or { names = {}, addon = true }
+			table.insert(groups[key].names, name)
+			seen[name] = true
+		end
 	end
 	local entries = {}
 	for _, g in pairs(groups) do
 		table.sort(g.names)
 		local main = g.names[1]
 		for _, n in ipairs(g.names) do
-			if chars[n].main == n then main = n break end
+			if g.mine then
+				if NS.db.main == n then main = n break end
+			elseif chars[n].main == n then
+				main = n
+				break
+			end
 		end
 		g.main = main
 		entries[#entries + 1] = g
@@ -1347,9 +1456,13 @@ local function drawMembers()
 			end
 		end
 	end
-	table.sort(entries, function(a, b) return a.main:lower() < b.main:lower() end)
+	-- eigene Chars ganz oben, danach alle anderen
+	table.sort(entries, function(a, b)
+		if (a.mine or false) ~= (b.mine or false) then return a.mine == true end
+		return a.main:lower() < b.main:lower()
+	end)
 	local filter = state.memFilter
-	local rows, shownPlayers = {}, 0
+	local rows, shownPlayers, headMine, headRest = {}, 0, false, false
 	if filter then rows[1] = { notice = true } end
 	for _, g in ipairs(entries) do
 		local match = not filter
@@ -1360,9 +1473,16 @@ local function drawMembers()
 		end
 		if match then
 			shownPlayers = shownPlayers + 1
-			rows[#rows + 1] = { name = g.main, addon = g.addon, twinks = #g.names - 1 }
+			if g.mine and not headMine then
+				rows[#rows + 1] = { header = L.CD_MINE, guildHead = true }
+				headMine = true
+			elseif not g.mine and headMine and not headRest then
+				rows[#rows + 1] = { header = L.MEM_REST }
+				headRest = true
+			end
+			rows[#rows + 1] = { name = g.main, addon = g.addon, twinks = #g.names - 1, mine = g.mine }
 			for _, n in ipairs(g.names) do
-				if n ~= g.main then rows[#rows + 1] = { name = n, addon = true, twink = true, main = g.main } end
+				if n ~= g.main then rows[#rows + 1] = { name = n, addon = true, twink = true, main = g.main, mine = g.mine } end
 			end
 		end
 	end
@@ -1370,6 +1490,83 @@ local function drawMembers()
 	listWide:Set(#rows, function(r, i)
 		local d = rows[i]
 		r.hasIcon = false
+		if d.header then
+			r.text:SetText(d.header)
+			r.text:SetTextColor(1, 0.82, 0)
+			if d.guildHead then
+				-- Ueberschriften mittig ueber ihren Haken
+				if not r.hLink then
+					r.xb = r.xb or {}
+					r.hLink = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+					r.hLink:SetPoint("CENTER", r, "RIGHT", -MEM_LINK_X - 10, 0)
+					r.xb.hLink = r.hLink
+					r.hGuild = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+					r.hGuild:SetPoint("CENTER", r, "RIGHT", -MEM_GUILD_X - 10, 0)
+					r.xb.hGuild = r.hGuild
+				end
+				r.hLink:SetText("|cff9d9d9d" .. L.MEM_LINK .. "|r")
+				r.hGuild:SetText("|cff9d9d9d" .. L.MEM_GUILD .. "|r")
+				r.hLink:Show()
+				r.hGuild:Show()
+			end
+			return
+		end
+		-- eigene Chars leicht golden hinterlegt, rechts ein Haken: fuer die Gilde sichtbar oder nicht
+		local inGuild, shared
+		if d.mine then
+			r.sel:SetColorTexture(1, 0.82, 0, 0.07)
+			r.sel:Show()
+			local my, c = NS.db.myChars[d.name], NS.db.chars[d.name]
+			inGuild = not next(NS.roster) or NS.roster[d.name] ~= nil
+			shared = my.share ~= false and (inGuild or (c and c.extra == true))
+			if not r.gcheck then
+				local cb = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+				cb:SetSize(20, 20)
+				cb:SetPoint("RIGHT", -MEM_GUILD_X, 0)
+				cb:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+					GameTooltip:AddLine(L.MEM_GUILD_TIP, 1, 1, 1, true)
+					GameTooltip:Show()
+				end)
+				cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				r.gcheck = cb
+				r.xb = r.xb or {}
+				r.xb.gcheck = cb
+				-- zweiter Haken: nicht geteilt, aber zum Anfluestern als Twink erkennbar
+				local lb = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+				lb:SetSize(20, 20)
+				lb:SetPoint("RIGHT", -MEM_LINK_X, 0)
+				lb:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+					GameTooltip:AddLine(self.outside and L.MEM_LINK_OUT or L.MEM_LINK_TIP, 1, 1, 1, true)
+					GameTooltip:Show()
+				end)
+				lb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				r.lcheck = lb
+				r.xb.lcheck = lb
+			end
+			-- geteilt heisst immer auch erkennbar, dann ist der zweite Haken nur Anzeige.
+			-- ausserhalb der Gilde sieht keiner, ob der Char online ist, dann geht es gar nicht
+			local fixed = shared or not inGuild
+			r.lcheck:SetChecked(inGuild and (shared or my.link == true))
+			r.lcheck:SetEnabled(not fixed)
+			r.lcheck:SetAlpha(fixed and 0.4 or 1)
+			r.lcheck.outside = not inGuild
+			r.lcheck:SetScript("OnClick", function(self)
+				my.link = self:GetChecked() and true or nil
+				NS.OwnChanged(true)
+			end)
+			r.lcheck:Show()
+			r.gcheck:SetChecked(shared)
+			r.gcheck:SetScript("OnClick", function(self)
+				local on = self:GetChecked() and true or false
+				my.share = on
+				-- Twinks ausserhalb der Gilde brauchen dazu die Freigabe
+				if c and not inGuild then c.extra = on or nil end
+				NS.OwnChanged(true)
+			end)
+			r.gcheck:Show()
+		end
 		if d.notice then
 			r.text:SetText(L.FILTERED:format(filter, shownPlayers, #entries))
 			r.text:SetTextColor(YELLOW[1], YELLOW[2], YELLOW[3])
@@ -1380,11 +1577,14 @@ local function drawMembers()
 			return
 		end
 		local kind, on = NS.Presence(d.name)
+		-- bei den eigenen Chars ist nur der online, auf dem du gerade bist
+		if d.mine then kind, on = d.name == NS.Me() and "on" or nil, d.name end
 		local dot = kind == "on" and "|cff40ff40•|r " or (kind == "twink" and "|cff59a6ff•|r " or "|cff666666•|r ")
 		if d.twink then
 			r.indent, r.h = 26, 20
 		end
-		r.text:SetText(dot .. classHex(NS.ClassOf(d.name)) .. d.name .. "|r")
+		local priv = (d.mine and not shared) and ("  |cff808080(" .. L.MEM_PRIVATE .. ")|r") or ""
+		r.text:SetText(dot .. classHex(NS.ClassOf(d.name)) .. d.name .. "|r" .. priv)
 		r.text:SetTextColor(0.8, 0.8, 0.8)
 		-- Berufe als einzelne Knoepfe in einer festen Spalte, damit sie untereinander stehen
 		for k, p in ipairs(profList(d.name)) do
@@ -1423,7 +1623,7 @@ local function drawMembers()
 			r.right:SetText(L.OFFLINE)
 			r.right:SetTextColor(GREY[1], GREY[2], GREY[3])
 		end
-		local c = chars[d.name]
+		local c = chars[d.name] or (d.mine and NS.db.chars[d.name])
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
 			GameTooltip:AddLine(d.name, classColor(NS.ClassOf(d.name)))
@@ -1604,7 +1804,7 @@ function NS.OpenAt(line)
 end
 function NS.ToggleProf()
 	if win:IsShown() and NS.CurrentModule() == "prof" then
-		win:Hide()
+		NS.CloseMain()
 	else
 		NS.Open("prof")
 	end
@@ -1631,3 +1831,64 @@ NS.AddModule({ key = "prof", order = 1, icon = "Interface\\Icons\\Trade_BlackSmi
 	end,
 	settingsOn = function() return state.tab == "opt" end,
 })
+
+------------------------------------------------------------
+-- OneForAll Infoleiste: eigene Abklingzeiten auf einen Blick. Ob es angezeigt wird, entscheidet der Spieler dort
+------------------------------------------------------------
+local IB_KEY = "keinezeit_cds"
+local function myCooldowns()
+	local list, ready = {}, 0
+	if not NS.db then return list, ready end
+	for _, g in ipairs(NS.Cooldowns()) do
+		if NS.db.myChars[g.name] then
+			list[#list + 1] = g
+			if g.ready then ready = ready + 1 end
+		end
+	end
+	return list, ready
+end
+local ibEv = CreateFrame("Frame")
+ibEv:RegisterEvent("PLAYER_LOGIN")
+ibEv:SetScript("OnEvent", function()
+	local api = NS.OneForAll and NS.OneForAll()
+	if not api or type(api.RegisterInfoBarElement) ~= "function" then return end
+	local ok = api.RegisterInfoBarElement({
+		addon = "Keine Zeit Guild",
+		key = IB_KEY,
+		label = L.IB_LABEL,
+		icon = "Interface\\Icons\\Spell_Nature_TimeStop",
+		text = function()
+			local list, ready = myCooldowns()
+			if #list == 0 then return L.IB_NONE end
+			if ready > 0 then return "|cff4dff4d" .. L.IB_READY:format(ready) .. "|r" end
+			local next
+			for _, g in ipairs(list) do
+				if not next or g.finish < next then next = g.finish end
+			end
+			return L.IB_NEXT:format(duration(next - NS.Now()))
+		end,
+		tooltip = function(tt)
+			tt:AddLine(L.IB_LABEL, 1, 0.82, 0)
+			local list = myCooldowns()
+			if #list == 0 then tt:AddLine(L.IB_NONE, 0.6, 0.6, 0.6) end
+			for _, g in ipairs(list) do
+				local st = g.ready and ("|cff4dff4d" .. L.READY .. "|r") or ("|cffff9933" .. duration(g.finish - NS.Now()) .. "|r")
+				tt:AddDoubleLine(g.label .. "  |cff808080" .. g.name .. "|r", st, 1, 1, 1, 1, 1, 1)
+			end
+			tt:AddLine(L.IB_CLICK, 0.5, 0.8, 1)
+		end,
+		onClick = function()
+			state.tab = "cd"
+			NS.Open("prof")
+		end,
+	})
+	if not ok then return end
+	local function update() pcall(api.RefreshInfoBarElement, IB_KEY) end
+	NS.OnChange(update)
+	-- Restzeiten laufen ab, darum jede Minute neu
+	local function every()
+		update()
+		C_Timer.After(60, every)
+	end
+	C_Timer.After(60, every)
+end)

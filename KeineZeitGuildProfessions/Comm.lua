@@ -99,10 +99,16 @@ local function encodeChar(name, c)
 	local db = NS.db
 	local mine = db.myChars[name] ~= nil
 	local flags = ""
-	if c.deleted or (mine and not shared(name)) then flags = "x" end
+	local hide = c.deleted or (mine and not shared(name))
+	-- versteckt, aber zum Anfluestern als Twink erkennbar: Besitzer bleibt drin, ohne Berufe
+	local link = hide and ((mine and db.myChars[name].link == true) or (not mine and c.linkOnly == true))
+	if hide then flags = link and "xh" or "x" end
 	if c.extra then flags = flags .. "e" end
 	local main = mine and db.main or c.main
-	local out = { name, c.owner or "", main or "", c.class or "", to36(c.updated), flags == "" and "-" or flags }
+	local owner = c.owner
+	-- ganz versteckt: nicht verraten, zu wem der Char gehoert
+	if hide and not link then owner, main = nil, nil end
+	local out = { name, owner or "", main or "", c.class or "", to36(c.updated), flags == "" and "-" or flags }
 	if not flags:find("x") then
 		for line, p in pairs(c.profs or {}) do
 			local ids, prev, enc = p.recipes or {}, 0, {}
@@ -127,6 +133,7 @@ local function decodeChar(text)
 	local c = { owner = f[2] ~= "" and f[2] or nil, main = f[3] ~= "" and f[3] or nil, class = f[4] ~= "" and f[4] or nil,
 		updated = from36(f[5]), addon = true, profs = {}, cds = {} }
 	if f[6]:find("x") then c.deleted = true end
+	if f[6]:find("h") then c.linkOnly = true end
 	if f[6]:find("e") then c.extra = true end
 	for i = 7, #f do
 		local kind, body = f[i]:sub(1, 1), f[i]:sub(2)
