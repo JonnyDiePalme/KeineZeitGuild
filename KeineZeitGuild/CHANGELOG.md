@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- Guild banner at the top of the window, on the General page and in OneForAll
+
 ## 1.1
 - Professions: the leatherworkers' Salt Shaker shows as a cooldown
 - Professions: your own chars are at the top of cooldowns and members

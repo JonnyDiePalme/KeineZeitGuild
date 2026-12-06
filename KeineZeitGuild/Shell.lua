@@ -402,10 +402,15 @@ elseif win.SetMinResize then
 	pcall(win.SetMinResize, win, MIN_W, MIN_H)
 end
 
+-- Banner der Gilde oben links, das Bild liegt oben in einer 1024 x 512 Datei
+local BANNER = "Interface\\AddOns\\KeineZeitGuild\\Media\\banner.png"
+local BANNER_V = 358 / 512
+NS.BANNER, NS.BANNER_V = BANNER, BANNER_V
 local logo = win:CreateTexture(nil, "ARTWORK")
-logo:SetSize(44, 44)
-logo:SetPoint("TOPLEFT", 8, -4)
-logo:SetTexture("Interface\\AddOns\\KeineZeitGuild\\Media\\logo.png")
+logo:SetSize(143, 50)
+logo:SetPoint("TOPLEFT", 8, -2)
+logo:SetTexture(BANNER)
+logo:SetTexCoord(0, 1, 0, BANNER_V)
 local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 title:SetPoint("LEFT", logo, "RIGHT", 8, 0)
 
@@ -559,7 +564,8 @@ refresh = function()
 		if m.frame then m.frame:SetShown(m == cur) end
 		if m ~= cur and m.hide then m.hide() end
 	end
-	title:SetText(L.TITLE .. (cur and (": " .. modName(cur)) or ""))
+	-- der Banner sagt schon, wer wir sind, daneben nur der Teil
+	title:SetText(cur and modName(cur) or L.TITLE)
 	setBtn:SetText(L.SETTINGS)
 	setBtn:SetShown(cur ~= nil and cur.settings ~= nil)
 	setBtn:SetActive(cur ~= nil and cur.settingsOn ~= nil and cur.settingsOn() or false)
@@ -622,11 +628,11 @@ local function dock(p, key)
 	win:SetFrameLevel(p:GetFrameLevel() + 2)
 	win:EnableMouse(false)
 	win:SetMovable(false)
-	logo:Hide()
+	-- Banner auch in OneForAll, dort beginnt er buendig mit dem Inhalt
+	logo:ClearAllPoints()
+	logo:SetPoint("TOPLEFT", win, "TOPLEFT", LEFT, -2)
 	close:Hide()
 	grip:Hide()
-	title:ClearAllPoints()
-	title:SetPoint("TOPLEFT", win, "TOPLEFT", LEFT, -18)
 	for i = #UISpecialFrames, 1, -1 do
 		if UISpecialFrames[i] == "KeineZeitGPMain" then table.remove(UISpecialFrames, i) end
 	end
@@ -673,11 +679,10 @@ local function undock()
 	win:SetFrameStrata("HIGH")
 	win:EnableMouse(true)
 	win:SetMovable(true)
-	logo:Show()
+	logo:ClearAllPoints()
+	logo:SetPoint("TOPLEFT", 8, -2)
 	close:Show()
 	grip:Show()
-	title:ClearAllPoints()
-	title:SetPoint("LEFT", logo, "RIGHT", 8, 0)
 	tinsert(UISpecialFrames, "KeineZeitGPMain")
 	applyTheme()
 end
@@ -739,6 +744,12 @@ local function gLabel(key, y, font)
 	t.key = key
 	return t
 end
+-- grosser Banner rechts oben, neben Sprache und Aussehen
+local genBanner = genBox:CreateTexture(nil, "ARTWORK")
+genBanner:SetSize(320, 112)
+genBanner:SetPoint("TOPRIGHT", -14, -12)
+genBanner:SetTexture(BANNER)
+genBanner:SetTexCoord(0, 1, 0, BANNER_V)
 local gTexts = {
 	gLabel("GENERAL_HINT", -14, "GameFontDisableSmall"),
 	gLabel("OPT_LANG", -42), gLabel("OPT_THEME", -90), gLabel("OPT_SCALE", -138),

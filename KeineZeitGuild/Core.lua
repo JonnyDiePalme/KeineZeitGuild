@@ -97,6 +97,9 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.1.1",
+		de = { "Banner der Gilde oben im Fenster, auf der Seite Allgemein und in OneForAll" },
+		en = { "Guild banner at the top of the window, on the General page and in OneForAll" } },
 	{ "1.1",
 		de = {
 			"Berufe: Salzstreuer der Lederverarbeiter als Abklingzeit",
