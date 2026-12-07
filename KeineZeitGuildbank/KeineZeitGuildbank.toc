@@ -1,10 +1,14 @@
 ## Interface: 16001
 ## Title: Keine Zeit Guildbank
-## Notes: Gildenbank im Fenster von Keine Zeit Guild. Im Moment nur der Test für Etappe 0
-## Notes-enUS: Guild bank inside the Keine Zeit Guild window. For now only the stage 0 test
+## Notes: Mobile Gildenbank im Fenster von Keine Zeit Guild: Bestand für alle, überall
+## Notes-enUS: Mobile guild bank inside the Keine Zeit Guild window: stock for everyone, anywhere
 ## Author: JonnyDiePalme
-## Version: 0.2
+## Version: 1.2.0
 ## Dependencies: KeineZeitGuild
-## SavedVariables: KeineZeitGuildbankTestDB
+## OptionalDeps: KeineZeitGuildProfessions, Baganator, OneForAll
+## SavedVariables: KeineZeitGuildbankDB
 
+Locale.lua
 Core.lua
+Log.lua
+UI.lua

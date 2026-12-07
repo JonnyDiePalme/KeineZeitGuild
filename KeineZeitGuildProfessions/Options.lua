@@ -130,7 +130,7 @@ checks[#checks + 1] = check(right, "OPT_SHARE_CD", 8, -24, function() return opt
 	NS.OwnChanged(true)
 end)
 label(right, "OPT_PURGE", 10, -54, "GameFontHighlightSmall")
-local PURGE = { 30, 60, 90, 180, 365 }
+local PURGE = { 30, 60, 90, 180, 365, 0 }   -- 0 = nie aufraeumen
 local purgeText = stepper(right, 10, -70, function(d)
 	local cur, idx = opts().purgeDays or 90, 3
 	for i, v in ipairs(PURGE) do
@@ -150,6 +150,8 @@ charBox:SetPoint("BOTTOMRIGHT", -8, 38)
 hMain:ClearAllPoints()
 -- Ueberschriften mittig ueber ihren Haken, mit genug Abstand
 hMain:SetPoint("BOTTOM", charBox, "TOPRIGHT", -194, 3)
+hShare:Hide()
+hExtra:Hide()
 hShare:ClearAllPoints()
 hShare:SetPoint("BOTTOM", charBox, "TOPRIGHT", -124, 3)
 hExtra:ClearAllPoints()
@@ -160,7 +162,7 @@ local resend = NS.MakeButton(right, 150, 22)
 resend:SetPoint("BOTTOMLEFT", 8, 8)
 resend:SetScript("OnClick", function()
 	if NS.ResendAll then NS.ResendAll() end
-	print(NS.CHAT .. L.SYNC_OK)
+	print(NS.CHAT_PROF .. L.SYNC_OK)
 end)
 texts[#texts + 1] = { resend, "OPT_RESEND" }
 local wipeBtn = NS.MakeButton(right, 150, 22)
@@ -171,6 +173,18 @@ wipeBtn:SetScript("OnClick", function()
 	StaticPopup_Show("KeineZeitGP_WIPE")
 end)
 texts[#texts + 1] = { wipeBtn, "OPT_WIPE" }
+-- Notfall fuer Offiziere: neuer versteckter Kanal, falls jemand Fremdes den alten uebernommen hat
+local chanBtn = NS.MakeButton(right, 150, 22)
+chanBtn:SetPoint("LEFT", wipeBtn, "RIGHT", 6, 0)
+chanBtn:SetScript("OnClick", function() if NS.NewPingChannel then NS.NewPingChannel() end end)
+chanBtn:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(L.OPT_CHAN, 1, 1, 1)
+	GameTooltip:AddLine(L.OPT_CHAN_TIP, 1, 0.82, 0, true)
+	GameTooltip:Show()
+end)
+chanBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+texts[#texts + 1] = { chanBtn, "OPT_CHAN" }
 
 StaticPopupDialogs["KeineZeitGP_WIPE"] = {
 	text = "Keine Zeit Guild",
@@ -179,12 +193,16 @@ StaticPopupDialogs["KeineZeitGP_WIPE"] = {
 	OnAccept = function()
 		local db = NS.db
 		-- Einstellungen und die Liste der eigenen Chars bleiben, alles Gesammelte geht weg
-		db.chars, db.blizz, db.all, db.out, db.names, db.icons = {}, {}, {}, {}, {}, {}
+		-- eigene Chars und ihre Freigaben bleiben
+		local own = {}
+		for n, c in pairs(db.chars) do if db.myChars[n] then own[n] = c end end
+		db.chars, db.g, db.all, db.out, db.names, db.icons = own, {}, {}, {}, {}, {}
+		db.rcat, db.cats = {}, {}
 		db.lastSync = nil
 		NS.ScanProfessions()
 		NS.ScanBlizzard()
 		NS.Changed()
-		print(NS.CHAT .. L.OPT_WIPE_DONE)
+		print(NS.CHAT_PROF .. L.OPT_WIPE_DONE)
 	end,
 	timeout = 0,
 	whileDead = true,
@@ -218,7 +236,9 @@ refresh = function()
 	sortBtns.name.t:SetText(L.F_S_NAME)
 	local sort = db.opts.defSort == "name" and "name" or "guild"
 	for key, b in pairs(sortBtns) do b:SetActive(key == sort) end
-	purgeText:SetText((db.opts.purgeDays or 90) .. " " .. L.DAYS)
+	local pd = db.opts.purgeDays or 90
+	purgeText:SetText(pd == 0 and L.NEVER or (pd .. " " .. L.DAYS))
+	chanBtn:SetShown(NS.CanOfficer and NS.CanOfficer() or false)
 	if not wBox:HasFocus() then wBox:SetText(db.opts.whisper or L.WHISPER) end
 
 	local names = {}
@@ -245,6 +265,8 @@ refresh = function()
 			r.text:SetWordWrap(false)
 			rows[i] = r
 		end
+		r.share:Hide()
+		r.extra:Hide()
 		local c = db.chars[name]
 		local profs = {}
 		for line, p in pairs(c and c.profs or {}) do profs[#profs + 1] = NS.ProfName(line) .. " " .. (p.rank or 0) end

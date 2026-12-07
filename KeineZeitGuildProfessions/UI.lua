@@ -115,9 +115,9 @@ syncBtn:SetPoint("RIGHT", setBtn, "LEFT", -4, 0)
 syncBtn:SetScript("OnClick", function()
 	local res = NS.SyncNow and NS.SyncNow()
 	if res == true then
-		print(NS.CHAT .. L.SYNC_OK)
+		print(NS.CHAT_PROF .. L.SYNC_OK)
 	elseif type(res) == "number" then
-		print(NS.CHAT .. L.SYNC_WAIT:format(res))
+		print(NS.CHAT_PROF .. L.SYNC_WAIT:format(res))
 	end
 	refresh()
 end)
@@ -147,6 +147,7 @@ local function makeTab(key, index)
 	b:SetPoint("BOTTOMLEFT", LEFT + (index - 1) * 104, 6)
 	b:SetScript("OnClick", function()
 		state.tab = key
+		if key ~= "mem" then state.profTab = key end
 		refresh()
 	end)
 	tip(b, function()
@@ -261,10 +262,30 @@ local function detailOn()
 	return state.recipe ~= nil and state.line ~= nil and (state.tab == "prof" or state.tab == "search")
 end
 local detailW = DETAIL_W
+-- ist ein Rezept offen, klappt die Berufe Spalte auf Icons zusammen. Der Pfeil oben klappt sie wieder auf
+local COL_SMALL = 62
+local STAR_TEX = { "Interface\\AddOns\\KeineZeitGuildProfessions\\Media\\star_full.png",
+	"Interface\\AddOns\\KeineZeitGuildProfessions\\Media\\star_empty.png" }
+local function profSmall() return detailOn() and not state.profOpen end
+local profToggle = NS.MakeButton(win, 26, 18)
+profToggle:SetScript("OnClick", function()
+	state.profOpen = not state.profOpen
+	refresh()
+end)
+profToggle:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(state.profOpen and L.PROF_FOLD or L.PROF_UNFOLD, 1, 1, 1)
+	GameTooltip:Show()
+end)
+profToggle:SetScript("OnLeave", function() GameTooltip:Hide() end)
+profToggle:Hide()
 
 layout = function()
 	local w = win:GetWidth()
 	local on = detailOn()
+	-- ohne offenes Rezept wieder normal, beim naechsten Rezept wieder zugeklappt
+	if not on then state.profOpen = nil end
+	local COL1 = profSmall() and COL_SMALL or COL1
 	local search = state.tab == "search"
 	-- Platz fuer alles rechts von der Berufsliste, ohne die Abstaende zwischen den Spalten
 	local rest = w - 8 - LEFT - COL1 - 4 - 4 - (on and 4 or 0)
@@ -285,6 +306,8 @@ layout = function()
 	colProf:SetPoint("TOPLEFT", LEFT, -TOP)
 	colProf:SetPoint("BOTTOMLEFT", LEFT, BOTTOM)
 	colProf:SetWidth(COL1)
+	profToggle:ClearAllPoints()
+	profToggle:SetPoint("BOTTOMRIGHT", colProf, "TOPRIGHT", 0, 4)
 	colMid:ClearAllPoints()
 	colMid:SetPoint("TOPLEFT", colProf, "TOPRIGHT", 4, 0)
 	colMid:SetPoint("BOTTOMLEFT", colProf, "BOTTOMRIGHT", 4, 0)
@@ -504,6 +527,7 @@ wmenu:SetFrameStrata("DIALOG")
 wmenu:SetSize(250, 100)
 wmenu:EnableMouse(true)
 skin(wmenu, "menu")
+NS.Popup(wmenu)
 wmenu:Hide()
 local wTitle = wmenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 wTitle:SetPoint("TOPLEFT", 8, -7)
@@ -767,8 +791,16 @@ local function recipeRows(ids, filter, idx, opt)
 		local name, icon, link, quality = NS.RecipeInfo(id)
 		local known = idx and idx[id] and #idx[id] > 0 or false
 		local keep = not filter or name:lower():find(filter, 1, true)
+		-- Saison der Entdeckungen gibt es auf Forever nicht
+		if keep and NS.IsSoD(id) then keep = false end
 		if keep and opt then
 			if opt.only and not known then keep = false end
+			-- nur was mir fehlt: keiner meiner eigenen Chars kann es
+			if keep and opt.missing and idx and idx[id] then
+				for _, who in ipairs(idx[id]) do
+					if NS.db.myChars[who] then keep = false break end
+				end
+			end
 			if keep and opt.class and NS.RecipeClass(id) ~= opt.class then keep = false end
 			-- gebunden beim Aufheben kann man nicht fuer andere herstellen: standardmaessig aus
 			if keep and not opt.bop and NS.IsBoP(id) then keep = false end
@@ -798,7 +830,10 @@ local function groupRows(rows, line, tab, forceOpen)
 		else
 			local cat, name, ord = NS.RecipeCat(line, d.id)
 			local key
-			if cat then
+			-- Favoriten (Stern) stehen in einer eigenen Gruppe ganz oben
+			if NS.IsFav(d.id) then
+				key, name, ord = "aa", L.G_FAV, -1
+			elseif cat then
 				key = "c" .. cat
 			elseif d.known == false then
 				key, name, ord = "zz", L.G_NOBODY, 100000
@@ -884,6 +919,34 @@ local function fillRecipes(list, rows, whoIdx, emptyText)
 		end
 		r.icon:SetTexture(d.icon)
 		r.text:SetText(d.name)
+		-- Stern rechts: gefuellt ist Favorit, Umriss nicht. Klick schaltet um
+		r.xb = r.xb or {}
+		local sb = r.xb.star
+		if not sb then
+			sb = CreateFrame("Button", nil, r)
+			sb:SetSize(16, 16)
+			sb:SetPoint("RIGHT", -3, 0)
+			sb.tex = sb:CreateTexture(nil, "ARTWORK")
+			sb.tex:SetAllPoints()
+			sb:SetScript("OnLeave", function(self)
+				GameTooltip:Hide()
+				self.tex:SetVertexColor(unpack(self.col))
+			end)
+			r.xb.star = sb
+		end
+		local fav = NS.IsFav(d.id)
+		sb.tex:SetTexture(STAR_TEX[fav and 1 or 2])
+		sb.col = fav and { 1, 0.82, 0 } or { 0.5, 0.5, 0.5 }
+		sb.tex:SetVertexColor(unpack(sb.col))
+		sb:SetScript("OnClick", function() NS.ToggleFav(d.id) end)
+		sb:SetScript("OnEnter", function(self)
+			self.tex:SetVertexColor(1, 0.92, 0.5)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(fav and L.FAV_TIP_OFF or L.FAV_TIP_ON, 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		sb:Show()
+		r.rightPad = 20
 		local q = QUALITY[d.quality or 1] or QUALITY[1]
 		r.text:SetTextColor(q[1], q[2], q[3])
 		if whoIdx then
@@ -947,20 +1010,29 @@ local function drawProfessions()
 		end
 		rows[#rows + 1] = p
 	end
+	local small = profSmall()
 	listProf:Set(#rows, function(r, i)
 		local p = rows[i]
 		if p.header then
 			r.hasIcon = false
-			r.h = 18
-			r.text:SetText(p.header)
+			r.h = small and 8 or 18
+			r.text:SetText(small and "" or p.header)
 			r.text:SetTextColor(0.55, 0.55, 0.55)
 			return
 		end
 		r.icon:SetTexture(NS.ProfIcon(p.line))
-		r.text:SetText(p.name)
+		r.text:SetText(small and "" or p.name)
 		r.text:SetTextColor(1, 0.82, 0)
-		r.right:SetText(p.count)
+		r.right:SetText(small and "" or p.count)
 		r.right:SetTextColor(0.7, 0.7, 0.7)
+		if small then
+			-- zugeklappt nur das Icon, der Name steht im Tooltip
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddDoubleLine(p.name, p.count, 1, 0.82, 0, 0.7, 0.7, 0.7)
+				GameTooltip:Show()
+			end)
+		end
 		if state.line == p.line then r.sel:Show() end
 		r:SetScript("OnClick", function()
 			if state.line ~= p.line then
@@ -1059,7 +1131,7 @@ local function drawSearchTab()
 	local opt = sfilter(line)
 	if NS.db.opts.showMissing == false then
 		-- fehlende Rezepte sind in den Einstellungen ausgeblendet
-		opt = { only = true, sort = opt.sort, class = opt.class, group = opt.group, bop = opt.bop }
+		opt = { only = true, sort = opt.sort, class = opt.class, group = opt.group, bop = opt.bop, missing = opt.missing }
 	end
 	local rows = recipeRows(ids, filter, idx, opt)
 	local shown = #rows - (filter and 1 or 0)
@@ -1070,6 +1142,7 @@ local function drawSearchTab()
 	if not grouped then parts[#parts + 1] = L.F_S_FLAT end
 	if opt.only then parts[#parts + 1] = L.F_S_ONLY end
 	if opt.bop then parts[#parts + 1] = L.F_S_BOP end
+	if opt.missing then parts[#parts + 1] = L.F_S_MISSING end
 	if opt.class then
 		local cname
 		for _, id in ipairs(ids) do
@@ -1078,7 +1151,7 @@ local function drawSearchTab()
 		end
 		parts[#parts + 1] = cname or "?"
 	end
-	local active = opt.only or opt.class ~= nil or opt.bop == true
+	local active = opt.only or opt.class ~= nil or opt.bop == true or opt.missing == true
 	fbar.t:SetText(L.F_BAR)
 	fbar.r:SetText(table.concat(parts, ", ") .. "  |cff59a6ffv|r")
 	if active then
@@ -1110,6 +1183,7 @@ fmenu:SetFrameStrata("DIALOG")
 fmenu:SetSize(250, 200)
 fmenu:EnableMouse(true)
 skin(fmenu, "menu")
+NS.Popup(fmenu)
 fmenu:Hide()
 local fTitle = fmenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 fTitle:SetPoint("TOPLEFT", 8, -7)
@@ -1156,6 +1230,7 @@ local function drawFilterMenu()
 		{ text = L.F_EXPAND, click = function() setAll(false) end },
 		{ text = L.F_COLLAPSE, click = function() setAll(true) end },
 		{ text = L.F_ONLY, on = opt.only, click = function() opt.only = not opt.only end },
+		{ text = L.F_MISSING, on = opt.missing == true, click = function() opt.missing = not opt.missing end },
 		{ text = L.F_BOP, on = opt.bop == true, click = function() opt.bop = not opt.bop end },
 		{ text = L.F_SORT_GUILD, on = opt.sort == "guild", click = function() opt.sort = "guild" end },
 		{ text = L.F_SORT_NAME, on = opt.sort == "name", click = function() opt.sort = "name" end },
@@ -1165,7 +1240,7 @@ local function drawFilterMenu()
 		rows[#rows + 1] = { text = L.F_TYPE:format(classes[c]), on = opt.class == c, click = function() opt.class = c end }
 	end
 	local function resetFilter()
-		opt.only, opt.class, opt.group, opt.bop = false, nil, true, false
+		opt.only, opt.class, opt.group, opt.bop, opt.missing = false, nil, true, false, false
 		opt.sort = NS.db.opts.defSort == "name" and "name" or "guild"
 		state.filter.search[line] = nil
 		state.collapsed.search[line], state.collapsed.prof[line] = nil, nil
@@ -1198,6 +1273,150 @@ function NS.ToggleFilterMenu()
 	drawFilterMenu()
 end
 
+local CD_STAND_X, CD_LEFT_X, CD_REMIND_X = 4, 122, 236
+------------------------------------------------------------
+-- Erinnern: Warntext mitten im Bild oder ein Fenster, das mit X geschlossen wird
+------------------------------------------------------------
+local rwin = CreateFrame("Frame", "KeineZeitGPRemind", UIParent, "BackdropTemplate")
+rwin:SetFrameStrata("DIALOG")
+rwin:SetSize(360, 100)
+rwin:SetClampedToScreen(true)
+rwin:SetMovable(true)
+rwin:EnableMouse(true)
+rwin:RegisterForDrag("LeftButton")
+rwin:SetScript("OnDragStart", rwin.StartMoving)
+rwin:SetScript("OnDragStop", function(self)
+	self:StopMovingOrSizing()
+	local p, _, rp, x, y = self:GetPoint()
+	NS.db.opts.remindPos = { p, rp, math.floor(x + 0.5), math.floor(y + 0.5) }
+end)
+skin(rwin, "detail")
+rwin:Hide()
+local rTitle = rwin:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+rTitle:SetPoint("TOPLEFT", 12, -10)
+local rClose = NS.MakeClose(rwin)
+rClose:SetPoint("TOPRIGHT", 2, 2)
+local rText = rwin:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+rText:SetPoint("TOPLEFT", 14, -34)
+rText:SetPoint("RIGHT", -14, 0)
+rText:SetJustifyH("LEFT")
+rText:SetSpacing(4)
+
+function NS.ShowReminder(list)
+	local lines = {}
+	for _, e in ipairs(list) do lines[#lines + 1] = L.CD_WARN:format(NS.ProfName(e.line), e.label, e.name) end
+	if NS.db.opts.remindStyle == "window" then
+		rTitle:SetText(L.CD_POPUP)
+		rText:SetText(table.concat(lines, "\n"))
+		rwin:SetHeight(46 + rText:GetStringHeight())
+		rwin:ClearAllPoints()
+		local p = NS.db.opts.remindPos
+		if type(p) == "table" and p[1] then
+			rwin:SetPoint(p[1], UIParent, p[2] or p[1], p[3] or 0, p[4] or 0)
+		else
+			rwin:SetPoint("CENTER", 0, 120)
+		end
+		rwin:Show()
+	else
+		-- wie eine Schlachtzugswarnung, dazu eine Zeile im Chat
+		for _, line in ipairs(lines) do
+			if RaidNotice_AddMessage and RaidWarningFrame then
+				RaidNotice_AddMessage(RaidWarningFrame, line, ChatTypeInfo and ChatTypeInfo["RAID_WARNING"] or { r = 1, g = 0.82, b = 0 })
+			end
+			print(NS.CHAT_PROF .. line)
+		end
+	end
+	if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then pcall(PlaySound, SOUNDKIT.RAID_WARNING) end
+end
+
+-- Menue unter der Ueberschrift Erinnern
+local rmenu = CreateFrame("Frame", "KeineZeitGPRemindMenu", win, "BackdropTemplate")
+rmenu:SetFrameStrata("DIALOG")
+rmenu:SetSize(260, 160)
+rmenu:EnableMouse(true)
+skin(rmenu, "menu")
+NS.Popup(rmenu)
+rmenu:Hide()
+local rmTitle = rmenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+rmTitle:SetPoint("TOPLEFT", 8, -7)
+local rmClose = NS.MakeClose(rmenu)
+rmClose:SetPoint("TOPRIGHT", 2, 2)
+local rmBox = panel(rmenu)
+rmBox:SetPoint("TOPLEFT", 6, -24)
+rmBox:SetPoint("BOTTOMRIGHT", -6, 6)
+local listRemind = makeList(rmBox, 20)
+
+local function myCdKeys()
+	local keys = {}
+	for _, g in ipairs(NS.Cooldowns()) do
+		if NS.db.myChars[g.name] then keys[#keys + 1] = NS.RemindKey(g.name, g.line) end
+	end
+	return keys
+end
+local function drawRemindMenu()
+	if not rmenu:IsShown() then return end
+	local o = NS.db.opts
+	o.remind = o.remind or {}
+	rmTitle:SetText(L.REMIND)
+	local keys, all = myCdKeys(), true
+	for _, k in ipairs(keys) do if not o.remind[k] then all = false break end end
+	local rows = {
+		{ text = all and L.REMIND_NONE or L.REMIND_ALL, click = function()
+			for _, k in ipairs(keys) do o.remind[k] = (not all) or nil end
+		end },
+		{ text = L.REMIND_LIVE, on = o.remindLive ~= false, click = function() o.remindLive = o.remindLive == false end },
+		{ text = L.REMIND_SHOW, head = true },
+		{ text = L.REMIND_WARN, on = o.remindStyle ~= "window", click = function() o.remindStyle = "warn" end },
+		{ text = L.REMIND_WINDOW, on = o.remindStyle == "window", click = function() o.remindStyle = "window" end },
+		{ text = L.REMIND_TEST, test = true, click = function()
+			NS.ShowReminder({ { line = 171, label = L.REMIND_SAMPLE, name = NS.Me() } })
+		end },
+	}
+	rmenu:SetHeight(46 + #rows * 20)
+	listRemind:Set(#rows, function(r, i)
+		local d = rows[i]
+		r.hasIcon = false
+		-- graue Trennzeile, nicht klickbar
+		if d.head then
+			r.text:SetText(d.text)
+			r.text:SetTextColor(0.6, 0.6, 0.6)
+			return
+		end
+		local mark = d.on == nil and "   " or (d.on and "|cff40ff40>|r " or "   ")
+		r.text:SetText(mark .. d.text)
+		if d.test then r.text:SetTextColor(0.5, 0.8, 1) else r.text:SetTextColor(1, 1, 1) end
+		if d.on then r.sel:Show() end
+		r:SetScript("OnClick", function()
+			d.click()
+			refresh()
+			drawRemindMenu()
+		end)
+	end, "")
+end
+function NS.ToggleRemindMenu(anchor)
+	if rmenu:IsShown() then
+		rmenu:Hide()
+		return
+	end
+	rmenu:ClearAllPoints()
+	rmenu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", -CD_REMIND_X + 120, -2)
+	rmenu:Show()
+	drawRemindMenu()
+end
+
+-- Abklingzeiten in festen Spalten von rechts: Stand, Restzeit, Haken Erinnern
+local function colText(r, key, x)
+	if not r[key] then
+		local t = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		t:SetPoint("RIGHT", r, "RIGHT", -x, 0)
+		t:SetJustifyH("RIGHT")
+		r[key] = t
+		r.xb = r.xb or {}
+		r.xb[key] = t
+	end
+	r[key]:Show()
+	return r[key]
+end
 local function drawCooldowns()
 	local cds, now = NS.Cooldowns(), NS.Now()
 	-- ganz oben die eigenen Chars, bereit zuerst, dann was bald frei wird
@@ -1237,7 +1456,20 @@ local function drawCooldowns()
 			r.icon:SetTexture(d.icon or NS.ProfIcon(d.line))
 			r.text:SetText(d.header)
 			r.text:SetTextColor(1, 0.82, 0)
-			if d.remindHead then r.right:SetText("|cff9d9d9d" .. L.REMIND .. "|r") end
+			if d.remindHead then
+				-- mittig ueber den Haken
+				local h = colText(r, "cdHead", 0)
+				h:ClearAllPoints()
+				h:SetPoint("CENTER", r, "RIGHT", -CD_REMIND_X - 10, 0)
+				-- klickbar: Menue fuer alle an oder aus, waehrend dem Spielen, Art der Erinnerung
+				h:SetText("|cff66bbff" .. L.REMIND .. " +|r")
+				r:SetScript("OnClick", function(self) NS.ToggleRemindMenu(self) end)
+				r:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_TOPRIGHT")
+					GameTooltip:AddLine(L.REMIND_MENU_TIP, 0.5, 0.8, 1)
+					GameTooltip:Show()
+				end)
+			end
 			return
 		end
 		-- einzelnes Rezept einer aufgeklappten Gruppe
@@ -1275,7 +1507,7 @@ local function drawCooldowns()
 			if not r.remind then
 				local c = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
 				c:SetSize(20, 20)
-				c:SetPoint("RIGHT", -2, 0)
+				c:SetPoint("RIGHT", -CD_REMIND_X, 0)
 				c:SetScript("OnLeave", function() GameTooltip:Hide() end)
 				r.remind = c
 				r.xb = r.xb or {}
@@ -1293,7 +1525,6 @@ local function drawCooldowns()
 				GameTooltip:Show()
 			end)
 			r.remind:Show()
-			r.rightPad = 24
 		end
 		local _, icon, link = NS.RecipeInfo(d.recipes[1])
 		r.indent = 18
@@ -1305,7 +1536,9 @@ local function drawCooldowns()
 		r.text:SetText(mark .. d.label .. "   " .. dot .. classHex(NS.ClassOf(d.name)) .. d.name .. "|r" .. where)
 		r.text:SetTextColor(1, 1, 1)
 		local st = d.ready and ("|cff4dff4d" .. L.READY .. "|r") or ("|cffff9933" .. L.CD_LEFT:format(duration(d.finish - now)) .. "|r")
-		r.right:SetText(st .. "   |cff808080" .. L.STAND:format(date("%d.%m. %H:%M", d.updated or now)) .. "|r")
+		r.right:SetText("")
+		colText(r, "cdLeft", CD_LEFT_X):SetText(st)
+		colText(r, "cdStand", CD_STAND_X):SetText("|cff808080" .. L.STAND:format(date("%d.%m. %H:%M", d.updated or now)) .. "|r")
 		local target = on or d.name
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
@@ -1351,7 +1584,7 @@ local function profList(name)
 	if c then
 		for line, p in pairs(c.profs or {}) do out[#out + 1] = { line = line, rank = p.rank or 0, max = p.max, count = #(p.recipes or {}) } end
 	else
-		local b = NS.db.opts.showNoAddon ~= false and NS.db.blizz[name]
+		local b = NS.db.opts.showNoAddon ~= false and (NS.Blizz() or {})[name]
 		for line in pairs(b and b.profs or {}) do out[#out + 1] = { line = line } end
 	end
 	-- Platz 1 und 2: Hauptberufe, dann Farmberufe. Danach feste Plaetze fuer Angeln, Erste Hilfe, Kochkunst
@@ -1406,6 +1639,94 @@ end
 
 -- Haken bei den eigenen Chars: Abstand vom rechten Rand, rechts davon bleibt Platz fuer online und offline
 local MEM_GUILD_X, MEM_LINK_X = 100, 180
+
+-- Fenster: fuer welche Gilden ein eigener Char freigegeben ist
+local gpop = CreateFrame("Frame", "KeineZeitGPGuildShare", win, "BackdropTemplate")
+gpop:SetFrameStrata("DIALOG")
+gpop:SetToplevel(true)
+gpop:EnableMouse(true)
+skin(gpop, "menu")
+gpop:Hide()
+NS.Popup(gpop)
+local gpTitle = gpop:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+gpTitle:SetPoint("TOPLEFT", 8, -7)
+local gpClose = NS.MakeClose(gpop)
+gpClose:SetPoint("TOPRIGHT", 2, 2)
+local gpHint = gpop:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+gpHint:SetPoint("BOTTOMLEFT", 8, 8)
+gpHint:SetPoint("RIGHT", -8, 0)
+gpHint:SetJustifyH("LEFT")
+local gpRows = {}
+local gpName, gpMode
+-- Anfluestern pro Gilde: alte Einstellung (ein Haken) einmal uebernehmen
+local function linksOf(my, c)
+	if my.links == nil then
+		my.links = {}
+		if my.link and c and type(c.guild) == "string" then my.links[c.guild] = true end
+		my.link = nil
+	end
+	return my.links
+end
+NS.LinksOf = linksOf
+local function drawGuildPop()
+	if not gpop:IsShown() or not gpName then return end
+	local my, c = NS.db.myChars[gpName], NS.db.chars[gpName]
+	if not my then gpop:Hide() return end
+	my.guilds = my.guilds or {}
+	local links = linksOf(my, c)
+	local linkMode = gpMode == "link"
+	gpTitle:SetText((linkMode and L.MEM_LINK_FOR or L.MEM_GUILDS_FOR):format(gpName))
+	local list = NS.KnownGuilds()
+	for i, g in ipairs(list) do
+		local b = gpRows[i]
+		if not b then
+			b = NS.MakeButton(gpop, 236, 20, true)
+			b:SetPoint("TOPLEFT", 8, -26 - (i - 1) * 22)
+			gpRows[i] = b
+		end
+		local member = c and c.guild == g and not c.noGuild
+		local on, note, can
+		if linkMode then
+			-- geht nur in der Gilde, in der der Char Mitglied ist. Dort freigegeben heisst immer auch erkennbar
+			-- freigegeben heisst immer auch erreichbar. Mitglied: ueber die Gildenliste, sonst ueber den versteckten Kanal
+			if my.guilds[g] then
+				on, note, can = true, L.MEM_LINK_SHARED, false
+			else
+				on, note, can = links[g] == true, member and L.MEM_MEMBER or L.MEM_LINK_CHAN, true
+			end
+		else
+			on, note, can = my.guilds[g] == true, member and L.MEM_MEMBER or nil, true
+		end
+		b:SetText((on and "|cff40ff40>|r " or "   ") .. g .. (note and ("  |cff9d9d9d" .. note .. "|r") or ""))
+		b:SetActive(on)
+		b:SetEnabled(can)
+		b:SetAlpha(can and 1 or 0.6)
+		b:SetScript("OnClick", function()
+			if linkMode then
+				links[g] = (not on) or nil
+			else
+				-- nein heisst nein: die Loeschung ist neuer als alles, was andere noch haben
+				my.guilds[g] = not on
+			end
+			NS.OwnChanged(true)
+			if NS.UpdateChannels then NS.UpdateChannels() end
+			drawGuildPop()
+			refresh()
+		end)
+		b:Show()
+	end
+	for i = #list + 1, #gpRows do gpRows[i]:Hide() end
+	gpHint:SetText(linkMode and L.MEM_LINK_HINT or L.MEM_GUILDS_HINT)
+	gpop:SetSize(252, 26 + #list * 22 + 10 + gpHint:GetStringHeight() + 12)
+end
+function NS.ToggleGuildPop(anchor, name, mode)
+	if gpop:IsShown() and gpName == name and gpMode == mode then gpop:Hide() return end
+	gpName, gpMode = name, mode
+	gpop:ClearAllPoints()
+	gpop:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -2)
+	gpop:Show()
+	drawGuildPop()
+end
 local function drawMembers()
 	local chars = NS.Chars()
 	-- Spieler mit Addon: Chars nach Besitzer zusammenfassen
@@ -1449,7 +1770,7 @@ local function drawMembers()
 		end
 	end
 	if NS.db.opts.showNoAddon ~= false then
-		for name in pairs(NS.db.blizz) do
+		for name in pairs(NS.Blizz() or {}) do
 			if not seen[name] and (not next(NS.roster) or NS.roster[name]) then
 				entries[#entries + 1] = { main = name, names = { name }, addon = false }
 				seen[name] = true
@@ -1517,12 +1838,18 @@ local function drawMembers()
 			r.sel:SetColorTexture(1, 0.82, 0, 0.07)
 			r.sel:Show()
 			local my, c = NS.db.myChars[d.name], NS.db.chars[d.name]
-			inGuild = not next(NS.roster) or NS.roster[d.name] ~= nil
-			shared = my.share ~= false and (inGuild or (c and c.extra == true))
+			my.guilds = my.guilds or {}
+			-- Anfluestern gilt fuer die Gilde, in der der Char selbst ist
+			local home = c and type(c.guild) == "string" and c.guild or nil
+			inGuild = home ~= nil and not (c and c.noGuild)
+			shared = NS.SharedIn(d.name, NS.ViewGuild())
+			local homeShared = home and my.guilds[home] == true
+			local nGuilds = 0
+			for _, on in pairs(my.guilds) do if on then nGuilds = nGuilds + 1 end end
 			if not r.gcheck then
-				local cb = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
-				cb:SetSize(20, 20)
-				cb:SetPoint("RIGHT", -MEM_GUILD_X, 0)
+				-- Knopf statt Haken: oeffnet die Liste der Gilden
+				local cb = NS.MakeButton(r, 80, 18)
+				cb:SetPoint("CENTER", r, "RIGHT", -MEM_GUILD_X - 10, 0)
 				cb:SetScript("OnEnter", function(self)
 					GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 					GameTooltip:AddLine(L.MEM_GUILD_TIP, 1, 1, 1, true)
@@ -1532,39 +1859,33 @@ local function drawMembers()
 				r.gcheck = cb
 				r.xb = r.xb or {}
 				r.xb.gcheck = cb
-				-- zweiter Haken: nicht geteilt, aber zum Anfluestern als Twink erkennbar
-				local lb = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
-				lb:SetSize(20, 20)
-				lb:SetPoint("RIGHT", -MEM_LINK_X, 0)
+				-- zweiter Knopf: nicht geteilt, aber zum Anfluestern als Twink erkennbar, pro Gilde
+				local lb = NS.MakeButton(r, 80, 18)
+				lb:SetPoint("CENTER", r, "RIGHT", -MEM_LINK_X - 10, 0)
 				lb:SetScript("OnEnter", function(self)
 					GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-					GameTooltip:AddLine(self.outside and L.MEM_LINK_OUT or L.MEM_LINK_TIP, 1, 1, 1, true)
+					GameTooltip:AddLine(L.MEM_LINK_TIP, 1, 1, 1, true)
 					GameTooltip:Show()
 				end)
 				lb:SetScript("OnLeave", function() GameTooltip:Hide() end)
 				r.lcheck = lb
 				r.xb.lcheck = lb
 			end
-			-- geteilt heisst immer auch erkennbar, dann ist der zweite Haken nur Anzeige.
-			-- ausserhalb der Gilde sieht keiner, ob der Char online ist, dann geht es gar nicht
-			local fixed = shared or not inGuild
-			r.lcheck:SetChecked(inGuild and (shared or my.link == true))
-			r.lcheck:SetEnabled(not fixed)
-			r.lcheck:SetAlpha(fixed and 0.4 or 1)
-			r.lcheck.outside = not inGuild
-			r.lcheck:SetScript("OnClick", function(self)
-				my.link = self:GetChecked() and true or nil
-				NS.OwnChanged(true)
-			end)
+			-- erreichbar in jeder Gilde, in der er freigegeben ist oder Anfluestern gewaehlt ist
+			local links = linksOf(my, c)
+			local nLink = 0
+			for _, g in ipairs(NS.KnownGuilds()) do
+				if my.guilds[g] or links[g] then nLink = nLink + 1 end
+			end
+			r.lcheck:SetText(nLink == 0 and L.MEM_GUILDS_NONE or L.MEM_GUILDS_N:format(nLink))
+			r.lcheck:SetActive(nLink > 0)
+			local lname = d.name
+			r.lcheck:SetScript("OnClick", function(self) NS.ToggleGuildPop(self, lname, "link") end)
 			r.lcheck:Show()
-			r.gcheck:SetChecked(shared)
-			r.gcheck:SetScript("OnClick", function(self)
-				local on = self:GetChecked() and true or false
-				my.share = on
-				-- Twinks ausserhalb der Gilde brauchen dazu die Freigabe
-				if c and not inGuild then c.extra = on or nil end
-				NS.OwnChanged(true)
-			end)
+			r.gcheck:SetText(nGuilds == 0 and L.MEM_GUILDS_NONE or L.MEM_GUILDS_N:format(nGuilds))
+			r.gcheck:SetActive(nGuilds > 0)
+			local name = d.name
+			r.gcheck:SetScript("OnClick", function(self) NS.ToggleGuildPop(self, name, "share") end)
 			r.gcheck:Show()
 		end
 		if d.notice then
@@ -1635,7 +1956,7 @@ local function drawMembers()
 				end
 				GameTooltip:AddLine(L.CLICK_MEMBER, 0.5, 0.8, 1)
 			else
-				local b = NS.db.blizz[d.name]
+				local b = (NS.Blizz() or {})[d.name]
 				for line in pairs(b and b.profs or {}) do GameTooltip:AddLine(NS.ProfName(line), 1, 1, 1) end
 				GameTooltip:AddLine(L.NO_RECIPES_NOADDON, 0.7, 0.7, 0.7, true)
 			end
@@ -1665,13 +1986,17 @@ local function hideAll()
 	if NS.OptionsPage then NS.OptionsPage:Hide() end
 	if NS.HelpPage then NS.HelpPage:Hide() end
 	detail:Hide()
+	profToggle:Hide()
 end
 
+-- Mitglieder ist ein eigener Teil in der Leiste (und eine eigene Karte in OneForAll), ohne die Reiter der Berufe
+local memMode = false
 local function drawAll()
 	if not NS.db then return end
-	for _, b in pairs(tabs) do b:Show() end
+	profToggle:SetShown(detailOn())
+	for key, b in pairs(tabs) do b:SetShown(not memMode and key ~= "mem") end
 	syncBtn:Show() helpBtn:Show() status:Show() stand:Show()
-	syncBtn:SetText(L.SYNC)
+	syncBtn:SetText(L.SYNC .. ((NS.CommBusy and NS.CommBusy()) and " ..." or ""))
 	helpBtn:SetActive(state.tab == "help")
 	for key, b in pairs(tabs) do
 		local active = state.tab == key
@@ -1745,7 +2070,9 @@ local function drawAll()
 		return
 	end
 
-	headProf:SetText(L.PROFESSIONS)
+	headProf:SetText(profSmall() and "" or L.PROFESSIONS)
+	profToggle:SetShown(detailOn())
+	profToggle:SetText(state.profOpen and "<" or ">")
 	skillLabel:SetText(L.MIN_SKILL)
 	filterLabel:SetText(L.FILTER)
 	drawProfessions()
@@ -1813,13 +2140,40 @@ function NS.ShowTab(tab, line, recipe)
 	state.tab = tab
 	if line then state.line = line end
 	if recipe then state.recipe = recipe end
-	NS.SelectModule("prof")
+	NS.SelectModule(tab == "mem" and "mem" or "prof")
 	refresh()
 end
 
+-- eigener Teil Mitglieder: Main, Twinks, Freigabe pro Gilde, Anfluestern
+NS.AddModule({ key = "mem", order = 2, icon = "Interface\\Icons\\INV_Shirt_GuildTabard_01",
+	name = function() return L.TAB_MEM end,
+	refresh = function()
+		memMode = true
+		if state.tab ~= "opt" and state.tab ~= "help" then state.tab = "mem" end
+		drawAll()
+	end,
+	hide = function()
+		memMode = false
+		hideAll()
+	end,
+	settings = function()
+		if state.tab == "opt" then
+			state.tab = "mem"
+		else
+			state.tab = "opt"
+		end
+	end,
+	settingsOn = function() return state.tab == "opt" end,
+})
+
 NS.AddModule({ key = "prof", order = 1, icon = "Interface\\Icons\\Trade_BlackSmithing",
 	name = function() return L.PROFESSIONS end,
-	refresh = drawAll, hide = hideAll,
+	refresh = function()
+		memMode = false
+		if state.tab == "mem" then state.tab = state.profTab or "prof" end
+		drawAll()
+	end,
+	hide = hideAll,
 	-- Einstellungen der Berufe sind eine Seite im Fenster, nochmal klicken geht zurueck
 	settings = function()
 		if state.tab == "opt" then
@@ -1839,7 +2193,7 @@ local IB_KEY = "keinezeit_cds"
 local function myCooldowns()
 	local list, ready = {}, 0
 	if not NS.db then return list, ready end
-	for _, g in ipairs(NS.Cooldowns()) do
+	for _, g in ipairs(NS.Cooldowns(true)) do
 		if NS.db.myChars[g.name] then
 			list[#list + 1] = g
 			if g.ready then ready = ready + 1 end
@@ -1847,43 +2201,70 @@ local function myCooldowns()
 	end
 	return list, ready
 end
+-- Text und Tooltip fuer Infoleisten (OneForAll und ElvUI und andere ueber LibDataBroker)
+local function ibText()
+	local list, ready = myCooldowns()
+	if #list == 0 then return L.IB_NONE end
+	if ready > 0 then return "|cff4dff4d" .. L.IB_READY:format(ready) .. "|r" end
+	local nxt
+	for _, g in ipairs(list) do
+		if not nxt or g.finish < nxt then nxt = g.finish end
+	end
+	return L.IB_NEXT:format(duration(nxt - NS.Now()))
+end
+local function ibTooltip(tt)
+	tt:AddLine(L.IB_LABEL, 1, 0.82, 0)
+	local list = myCooldowns()
+	if #list == 0 then tt:AddLine(L.IB_NONE, 0.6, 0.6, 0.6) end
+	for _, g in ipairs(list) do
+		local st = g.ready and ("|cff4dff4d" .. L.READY .. "|r") or ("|cffff9933" .. duration(g.finish - NS.Now()) .. "|r")
+		tt:AddDoubleLine(g.label .. "  |cff808080" .. g.name .. "|r", st, 1, 1, 1, 1, 1, 1)
+	end
+	tt:AddLine(L.IB_CLICK, 0.5, 0.8, 1)
+end
+local function ibClick()
+	state.tab = "cd"
+	NS.Open("prof")
+end
 local ibEv = CreateFrame("Frame")
 ibEv:RegisterEvent("PLAYER_LOGIN")
 ibEv:SetScript("OnEvent", function()
+	local updates = {}
+	-- ElvUI, Titan Panel und andere: ein Feld ueber LibDataBroker, Klick oeffnet das eigene Fenster
+	local LDB = LibStub and LibStub("LibDataBroker-1.1", true)
+	if LDB then
+		local obj = LDB:NewDataObject("KeineZeitGuild", {
+			type = "data source", label = L.IB_LABEL, icon = NS.ICON, text = L.IB_LABEL,
+			OnClick = function()
+				state.tab = "cd"
+				NS.SelectModule("prof")
+				if NS.OpenOwn then NS.OpenOwn() else NS.Open("prof") end
+			end,
+			OnTooltipShow = function(tt) pcall(ibTooltip, tt) end,
+		})
+		if obj then
+			updates[#updates + 1] = function()
+				local ok, t = pcall(ibText)
+				if ok then obj.text = t end
+			end
+		end
+	end
 	local api = NS.OneForAll and NS.OneForAll()
-	if not api or type(api.RegisterInfoBarElement) ~= "function" then return end
-	local ok = api.RegisterInfoBarElement({
-		addon = "Keine Zeit Guild",
-		key = IB_KEY,
-		label = L.IB_LABEL,
-		icon = "Interface\\Icons\\Spell_Nature_TimeStop",
-		text = function()
-			local list, ready = myCooldowns()
-			if #list == 0 then return L.IB_NONE end
-			if ready > 0 then return "|cff4dff4d" .. L.IB_READY:format(ready) .. "|r" end
-			local next
-			for _, g in ipairs(list) do
-				if not next or g.finish < next then next = g.finish end
-			end
-			return L.IB_NEXT:format(duration(next - NS.Now()))
-		end,
-		tooltip = function(tt)
-			tt:AddLine(L.IB_LABEL, 1, 0.82, 0)
-			local list = myCooldowns()
-			if #list == 0 then tt:AddLine(L.IB_NONE, 0.6, 0.6, 0.6) end
-			for _, g in ipairs(list) do
-				local st = g.ready and ("|cff4dff4d" .. L.READY .. "|r") or ("|cffff9933" .. duration(g.finish - NS.Now()) .. "|r")
-				tt:AddDoubleLine(g.label .. "  |cff808080" .. g.name .. "|r", st, 1, 1, 1, 1, 1, 1)
-			end
-			tt:AddLine(L.IB_CLICK, 0.5, 0.8, 1)
-		end,
-		onClick = function()
-			state.tab = "cd"
-			NS.Open("prof")
-		end,
-	})
-	if not ok then return end
-	local function update() pcall(api.RefreshInfoBarElement, IB_KEY) end
+	if api and type(api.RegisterInfoBarElement) == "function" then
+		local ok = api.RegisterInfoBarElement({
+			addon = "Keine Zeit Guild",
+			key = IB_KEY,
+			label = L.IB_LABEL,
+			icon = "Interface\\Icons\\Spell_Nature_TimeStop",
+			text = ibText,
+			tooltip = ibTooltip,
+			onClick = ibClick,
+		})
+		if ok then updates[#updates + 1] = function() pcall(api.RefreshInfoBarElement, IB_KEY) end end
+	end
+	if #updates == 0 then return end
+	local function update() for _, fn in ipairs(updates) do fn() end end
+	update()
 	NS.OnChange(update)
 	-- Restzeiten laufen ab, darum jede Minute neu
 	local function every()

@@ -2,9 +2,9 @@
 -- S = Uebersicht (Name und Zeitstempel), R = Anfrage, D = Datensatz eines Chars, B = Gildenliste ohne Addon
 -- Lange Nachrichten gehen in Stuecken raus, eine Nachricht alle 0.35 Sekunden.
 local NS = KeineZeitGuild
+local L = NS.L
 
 local PREFIX, PROTO = "KeineZeitGP", 1
-local CHUNK = 200
 local SYNC_EVERY = 1200     -- Abgleich alle 20 Minuten
 local MANUAL_WAIT = 300     -- Knopf Sync hoechstens alle 5 Minuten
 
@@ -27,88 +27,54 @@ local function split(s, sep)
 	return out
 end
 
-------------------------------------------------------------
--- Senden mit Drossel
-------------------------------------------------------------
-local queue, running, fails, msgCounter = {}, false, 0, math.random(0, 1000)
-
-local function pump()
-	if #queue == 0 then
-		running = false
-		return
-	end
-	local delay = 0.35
-	if not IsInGuild() then
-		wipe(queue)
-		running = false
-		return
-	elseif NS.Call("C_ChatInfo.InChatMessagingLockdown") == true then
-		delay = 5
-	else
-		local res = NS.Call("C_ChatInfo.SendAddonMessage", PREFIX, queue[1], "GUILD")
-		if res == nil or res == 0 or res == true then
-			table.remove(queue, 1)
-			fails = 0
-		else
-			-- gebremst: warten und nochmal, nach zehn Versuchen aufgeben
-			fails = fails + 1
-			delay = 3
-			if fails > 10 then
-				table.remove(queue, 1)
-				fails = 0
-			end
-		end
-	end
-	C_Timer.After(delay, pump)
-end
-
+-- Senden laeuft ueber den gemeinsamen Teil im Grundfenster (Comm.lua dort)
+local comm
+local sendDelta
+local chanSet, sendChanSet   -- weiter unten beim versteckten Kanal
+local SMALL = { W = true, N = true, R = true }
 local function send(kind, payload)
-	if not IsInGuild() then return end
-	-- an Zeichengrenzen teilen, damit Umlaute nicht zerschnitten werden
-	local parts, pos, len = {}, 1, #payload
-	while pos <= len do
-		local stop = math.min(pos + CHUNK - 1, len)
-		while stop < len and stop > pos do
-			local b = payload:byte(stop + 1)
-			if b and b >= 128 and b < 192 then stop = stop - 1 else break end
-		end
-		parts[#parts + 1] = payload:sub(pos, stop)
-		pos = stop + 1
-	end
-	if #parts == 0 then parts[1] = "" end
-	msgCounter = msgCounter + 1
-	local id = to36(msgCounter)
-	for i, p in ipairs(parts) do
-		queue[#queue + 1] = ("%s%s:%d:%d:%s"):format(kind, id, i, #parts, p)
-	end
-	if not running then
-		running = true
-		C_Timer.After(0.1, pump)
-	end
+	if comm then comm.Send(kind, payload, nil, SMALL[kind]) end
 end
 
 ------------------------------------------------------------
 -- Datensatz eines Chars als Text und zurueck
 ------------------------------------------------------------
-local function shared(name)
+-- eigener Char in der aktuellen Gilde: freigegeben, nur zum Anfluestern erkennbar, oder gar nicht
+local function ownState(name, c)
+	local g = NS.CurGuild()
+	local member = NS.MyCharInGuild(name, c)
+	if NS.SharedIn(name, g) then return "shared", member end
 	local my = NS.db.myChars[name]
-	return not my or my.share ~= false
+	-- nur zum Anfluestern erkennbar: pro Gilde gewaehlt (frueher ein Haken fuer die eigene Gilde)
+	if member and my and ((my.links and my.links[g]) or (my.links == nil and my.link == true)) then return "link", member end
+	return "hidden", member
 end
 
 local function encodeChar(name, c)
 	local db = NS.db
 	local mine = db.myChars[name] ~= nil
-	local flags = ""
-	local hide = c.deleted or (mine and not shared(name))
+	local flags, hide, link, member, owner, main = "", false, false, false, c.owner, c.main
+	if mine then
+		local st
+		st, member = ownState(name, c)
+		hide, link = st ~= "shared", st == "link"
+		local g = NS.CurGuild()
+		owner, main = NS.OwnerFor(g), NS.MainFor(g)
+		-- freigegeben, aber nicht Mitglied dieser Gilde: die anderen sollen ihn trotzdem zeigen
+		if st == "shared" and not member then flags = "e" end
+	else
+		hide = c.deleted == true
+		link = hide and c.linkOnly == true
+		member = c.inGuild == true
+		if c.extra then flags = "e" end
+	end
 	-- versteckt, aber zum Anfluestern als Twink erkennbar: Besitzer bleibt drin, ohne Berufe
-	local link = hide and ((mine and db.myChars[name].link == true) or (not mine and c.linkOnly == true))
-	if hide then flags = link and "xh" or "x" end
-	if c.extra then flags = flags .. "e" end
-	local main = mine and db.main or c.main
-	local owner = c.owner
+	if hide then flags = (link and "xh" or "x") .. flags:gsub("e", "") end
+	if (not hide or link) and member then flags = flags .. "g" end
 	-- ganz versteckt: nicht verraten, zu wem der Char gehoert
 	if hide and not link then owner, main = nil, nil end
-	local out = { name, owner or "", main or "", c.class or "", to36(c.updated), flags == "" and "-" or flags }
+	-- V: Version des Formats. Teile, die eine aeltere Version nicht kennt, ueberspringt sie
+	local out = { name, owner or "", main or "", c.class or "", to36(c.updated), flags == "" and "-" or flags, "V1" }
 	if not flags:find("x") then
 		for line, p in pairs(c.profs or {}) do
 			local ids, prev, enc = p.recipes or {}, 0, {}
@@ -129,11 +95,16 @@ end
 
 local function decodeChar(text)
 	local f = split(text, "^")
-	if #f < 6 or f[1] == "" then return nil end
+	if #f < 6 or not NS.ValidName(f[1]) then return nil end
+	-- Kennung nur Hex, Main wie ein Name, Klasse nur Grossbuchstaben
+	if f[2] ~= "" and not f[2]:match("^%x+$") then f[2] = "" end
+	if f[3] ~= "" and not NS.ValidName(f[3]) then f[3] = "" end
+	if f[4] ~= "" and not f[4]:match("^%u+$") then f[4] = "" end
 	local c = { owner = f[2] ~= "" and f[2] or nil, main = f[3] ~= "" and f[3] or nil, class = f[4] ~= "" and f[4] or nil,
 		updated = from36(f[5]), addon = true, profs = {}, cds = {} }
 	if f[6]:find("x") then c.deleted = true end
 	if f[6]:find("h") then c.linkOnly = true end
+	if f[6]:find("g") then c.inGuild = true end
 	if f[6]:find("e") then c.extra = true end
 	for i = 7, #f do
 		local kind, body = f[i]:sub(1, 1), f[i]:sub(2)
@@ -161,21 +132,51 @@ NS.EncodeChar, NS.DecodeChar = encodeChar, decodeChar
 ------------------------------------------------------------
 local pendingData, seenData = {}, {}
 
+-- Daten eines Chars, wie sie an die aktuelle Gilde gehen: eigene oder die der Gilde
+local function charFor(name)
+	if NS.db.myChars[name] then return NS.db.chars[name] end
+	return NS.Others(NS.CurGuild())[name]
+end
+local function ready() return NS.db and NS.db.multiGuild and NS.CurGuild() ~= nil end
+-- fremde Daten nur weitergeben, wenn sie in diese Gilde gehoeren
+local function relayOK(name, c)
+	if NS.db.myChars[name] then return true end
+	if not next(NS.roster) then return true end
+	return NS.roster[name] ~= nil or c.inGuild or c.extra or c.linkOnly or false
+end
+
 local function sendChar(name)
-	local c = NS.db.chars[name]
-	if not c or not c.updated then return end
+	if not ready() then return end
+	local c = charFor(name)
+	-- Test Chars aus dem Test Addon bleiben auf diesem PC
+	if not c or not c.updated or c.test then return end
+	if not relayOK(name, c) then return end
+	local my = NS.db.myChars[name]
+	if my then
+		local g = NS.CurGuild()
+		local st = ownState(name, c)
+		my.sent = my.sent or {}
+		if st == "hidden" then
+			-- nie an diese Gilde gegangen: gar nichts schicken, nicht mal den Namen.
+			-- Frueher geteilt: Loeschung schicken, die ist neuer und gilt darum vor allem, was andere noch haben
+			if not my.sent[g] then return end
+			my.sent[g] = "x"
+		else
+			my.sent[g] = true
+		end
+	end
 	send("D", encodeChar(name, c))
 end
 
 -- Datensatz mit zufaelliger Verzoegerung senden, ausser jemand anderes war schneller
 local function scheduleChar(name, fast)
 	if pendingData[name] then return end
-	local c = NS.db.chars[name]
+	local c = charFor(name)
 	if not c or not c.updated then return end
 	pendingData[name] = true
 	C_Timer.After(fast and (0.5 + math.random() * 1.5) or (1 + math.random() * 11), function()
 		pendingData[name] = nil
-		local cur = NS.db.chars[name]
+		local cur = charFor(name)
 		if not cur or not cur.updated then return end
 		if seenData[name] and seenData[name] >= cur.updated then return end
 		sendChar(name)
@@ -184,17 +185,47 @@ end
 
 local function blizzPairs()
 	local n = 0
-	for _, b in pairs(NS.db.blizz) do
+	for _, b in pairs(NS.Blizz(NS.CurGuild()) or {}) do
 		for _ in pairs(b.profs or {}) do n = n + 1 end
 	end
 	return n
 end
 
-local function sendSummary()
-	local db = NS.db
-	local parts = {}
+-- alle Chars, die diese Gilde angehen, mit Zeitstempel, sortiert (fuer Liste und Pruefsumme)
+local function summaryParts()
+	local db, g, parts = NS.db, NS.CurGuild(), {}
+	-- eigene Chars nur, wenn sie diese Gilde etwas angehen
 	for name, c in pairs(db.chars) do
-		if c.updated then parts[#parts + 1] = name .. "=" .. to36(c.updated) end
+		local my = db.myChars[name]
+		if my and c.updated and not c.test and (ownState(name, c) ~= "hidden" or (my.sent and my.sent[g])) then
+			parts[#parts + 1] = name .. "=" .. to36(c.updated)
+		end
+	end
+	for name, c in pairs(NS.Others(g)) do
+		if c.updated and relayOK(name, c) then parts[#parts + 1] = name .. "=" .. to36(c.updated) end
+	end
+	table.sort(parts)
+	return parts
+end
+-- Pruefsumme nur, wenn seit 25 Minuten keine alte Version (ohne Versionsangabe) mehr gesprochen hat
+local startT, lastOld, heardNew = GetTime(), -100000, false
+local function sumOK()
+	local now = GetTime()
+	return heardNew and now - startT > 1500 and now - lastOld > 1500
+end
+local function sendSummary(full)
+	if not ready() then return end
+	local db = NS.db
+	local parts
+	local g = NS.CurGuild()
+	parts = summaryParts()
+	-- Pruefsumme statt der ganzen Liste, wenn sicher alle in der Gilde 1.2 oder neuer haben.
+	-- Die erste Uebersicht nach dem Login und jede nach einer Bitte (W) geht immer ganz raus
+	local list
+	if not full and sumOK() then
+		list = "#" .. ("%x"):format(NS.Hash(table.concat(parts, ";"))) .. ":" .. #parts
+	else
+		list = table.concat(parts, ";")
 	end
 	local alls = {}
 	for line, ids in pairs(db.all) do
@@ -203,16 +234,17 @@ local function sendSummary()
 		for _ in pairs(db.rcat[line] or {}) do nc = nc + 1 end
 		alls[#alls + 1] = line .. ":" .. #ids .. ":" .. nc
 	end
-	send("S", ("%d^%s^%d^%s^%s^%s"):format(PROTO, db.account or "", blizzPairs(), table.concat(parts, ";"), table.concat(alls, ";"),
-		to36(db.gbank and db.gbank.updated or 0)))
+	send("S", ("%d^%s^%d^%s^%s^%s^%s^%s"):format(PROTO, NS.OwnerFor(g), blizzPairs(), list, table.concat(alls, ";"),
+		to36(db.gbank and db.gbank.updated or 0), NS.VERSION or "0", to36(chanSet(g).ts or 0)))
 	db.lastSync = NS.Now()
 	NS.Changed()
 end
 
 local blizzPending, blizzSeen = false, 0
 local function sendBlizz()
+	if not ready() then return end
 	local parts = {}
-	for name, b in pairs(NS.db.blizz) do
+	for name, b in pairs(NS.Blizz(NS.CurGuild()) or {}) do
 		local lines = {}
 		for line in pairs(b.profs or {}) do lines[#lines + 1] = line end
 		if #lines > 0 then parts[#parts + 1] = name .. ":" .. table.concat(lines, ",") end
@@ -274,7 +306,9 @@ local function sendBank()
 	end
 	send("G", table.concat(parts, "^"))
 end
+-- ab 1.2 schicken die Berufe die Gildenbank nicht mehr, das macht das Addon Gildenbank (nach Rang getrennt)
 function NS.QueueBank(slow)
+	do return end
 	if bankPending then return end
 	bankPending = true
 	C_Timer.After(slow and (3 + math.random() * 12) or 4, function()
@@ -282,6 +316,25 @@ function NS.QueueBank(slow)
 		local gb = NS.db.gbank
 		if gb and gb.updated and bankSeen < gb.updated then sendBank() end
 	end)
+end
+
+-- kurze Nachricht U: Name, alter und neuer Zeitstempel, pro Beruf Skill und neue Rezepte.
+-- Geht nur, wenn die Gilde den Char schon kennt. Wer den alten Stand nicht hat, fragt den ganzen Datensatz an
+function sendDelta(name, c, d)
+	if not ready() or c.test then return false end
+	local my, g = NS.db.myChars[name], NS.CurGuild()
+	if not my or ownState(name, c) ~= "shared" or not (my.sent and my.sent[g] == true) then return false end
+	local parts = {}
+	for line, e in pairs(d.lines) do
+		local p = c.profs[line]
+		if not p then return false end
+		table.sort(e.add)
+		local ids = {}
+		for i, id in ipairs(e.add) do ids[i] = to36(id) end
+		parts[#parts + 1] = ("%d.%d.%d.%s"):format(line, p.rank or 0, p.max or 0, table.concat(ids, ","))
+	end
+	send("U", table.concat({ name, to36(d.prev), to36(d.new), table.concat(parts, ";") }, "^"))
+	return true
 end
 
 -- eigene Aenderung: kurz sammeln, dann senden
@@ -298,7 +351,13 @@ function NS.QueueOwn(all)
 		if mode == "all" then
 			for name in pairs(NS.db.myChars) do sendChar(name) end
 		else
-			sendChar(NS.Me())
+			local me = NS.Me()
+			local d, c = NS.ownDelta, NS.db.chars[me]
+			if d and c and d.name == me and d.new == c.updated and sendDelta(me, c, d) then
+				NS.ownDelta = nil
+				return
+			end
+			sendChar(me)
 		end
 	end)
 end
@@ -311,7 +370,7 @@ function NS.SyncNow()
 	lastManual = GetTime()
 	NS.ScanProfessions()
 	NS.ScanBlizzard()
-	sendSummary()
+	sendSummary(true)
 	for name in pairs(NS.db.myChars) do scheduleChar(name, true) end
 	return true
 end
@@ -328,19 +387,57 @@ end
 ------------------------------------------------------------
 local handlers = {}
 
-handlers.S = function(payload)
+local wantAsked, lastFull = {}, -100
+-- jemand bittet um die ganze Liste (seine Pruefsumme passt nicht): einmal ganz senden
+handlers.W = function(payload)
+	if payload ~= NS.Me() then return end
+	if GetTime() - lastFull < 30 then return end
+	lastFull = GetTime()
+	sendSummary(true)
+end
+handlers.S = function(payload, sender)
 	local f = split(payload, "^")
+	if NS.SeenVersion then NS.SeenVersion(f[7]) end
+	if f[7] then heardNew = true else lastOld = GetTime() end
 	if tonumber(f[1]) ~= PROTO then return end
+	-- nur Pruefsumme: gleich wie bei mir, dann ist alles abgeglichen. Sonst um die ganze Liste bitten
+	local sumHash, sumN = (f[4] or ""):match("^#(%x+):(%d+)$")
+	if sumHash then
+		if not ready() then return end
+		local mine = summaryParts()
+		if ("%x"):format(NS.Hash(table.concat(mine, ";"))) ~= sumHash then
+			local now = GetTime()
+			if now - (wantAsked[sender] or -100) > 60 then
+				wantAsked[sender] = now
+				C_Timer.After(1 + math.random() * 3, function() send("W", sender) end)
+			end
+		end
+	end
+	if NS.db and NS.CurGuild() and f[7] and from36(f[8]) < (chanSet(NS.CurGuild()).ts or 0) then
+		C_Timer.After(2 + math.random() * 8, function() sendChanSet(NS.CurGuild()) end)
+	end
 	local db = NS.db
 	local theirs = {}
-	for name, ts in (f[4] or ""):gmatch("([^;=]+)=(%w+)") do theirs[name] = from36(ts) end
+	local limit = NS.Now() + 300
+	for name, ts in (f[4] or ""):gmatch("([^;=]+)=(%w+)") do
+		local t = from36(ts)
+		if t <= limit then theirs[name] = t end
+	end
+	if not ready() then return end
+	local others = NS.Others(NS.CurGuild())
 	local want = {}
 	for name, ts in pairs(theirs) do
-		local c = db.chars[name]
+		local c = others[name]
 		if not db.myChars[name] and (not c or (c.updated or 0) < ts) then want[#want + 1] = name end
 	end
-	for name, c in pairs(db.chars) do
-		if c.updated and (theirs[name] or 0) < c.updated then scheduleChar(name, db.myChars[name] ~= nil) end
+	-- bei einer Pruefsumme nichts aus der (leeren) Liste schliessen: passt sie nicht, kommt die ganze Liste nach
+	if not sumHash then
+		for name, c in pairs(others) do
+			if c.updated and (theirs[name] or 0) < c.updated then scheduleChar(name, false) end
+		end
+		for name, c in pairs(db.chars) do
+			if db.myChars[name] and c.updated and (theirs[name] or 0) < c.updated then scheduleChar(name, true) end
+		end
 	end
 	if #want > 0 then
 		C_Timer.After(1 + math.random() * 3, function() send("R", table.concat(want, ";")) end)
@@ -385,6 +482,7 @@ end
 handlers.G = function(payload)
 	local f = split(payload, "^")
 	local ts = from36(f[1])
+	if ts > NS.Now() + 300 then return end
 	bankSeen = math.max(bankSeen, ts)
 	local db = NS.db
 	if ts <= 0 or (db.gbank and (db.gbank.updated or 0) >= ts) then return end
@@ -410,6 +508,7 @@ handlers.K = function(payload)
 		local cat, order, name, list = f[i]:match("^(%d+)~(%-?%d+)~(.-)~(.*)$")
 		cat = tonumber(cat)
 		if cat then
+			name = NS.CleanText(name, 60)
 			info[cat] = { n = name ~= "" and name or ("Kategorie " .. cat), o = tonumber(order) or 0 }
 			local prev = 0
 			for d in list:gmatch("[^,]+") do
@@ -422,38 +521,113 @@ handlers.K = function(payload)
 end
 
 handlers.R = function(payload)
+	if not ready() then return end
 	for name in payload:gmatch("[^;]+") do
-		if NS.db.chars[name] then scheduleChar(name, NS.db.myChars[name] ~= nil) end
+		if charFor(name) then scheduleChar(name, NS.db.myChars[name] ~= nil) end
 	end
 end
 
 handlers.D = function(payload)
 	local name, c = decodeChar(payload)
 	if not name then return end
+	-- Zeitstempel aus der Zukunft (falsche Uhr oder Absicht) wuerden echte Daten fuer immer blockieren
+	if c.updated > NS.Now() + 300 then return end
 	local db = NS.db
 	seenData[name] = math.max(seenData[name] or 0, c.updated)
-	-- eigene Chars aendert nur dieser Account selbst
-	if db.myChars[name] then return end
-	local old = db.chars[name]
+	if not ready() then return end
+	-- eigene Chars aendert nur dieser Account selbst. Schickt jemand Neueres fuer einen eigenen Char
+	-- (Fehler oder Faelschung), gleich den echten Stand mit noch neuerem Zeitstempel hinterher
+	if db.myChars[name] then
+		local mc = db.chars[name]
+		if mc and mc.updated and c.updated > mc.updated then
+			mc.updated = math.max(NS.Now(), c.updated + 1)
+			local my = db.myChars[name]
+			local g = NS.CurGuild()
+			my.sent = my.sent or {}
+			-- auch ein nie geteilter Char: sein Name ist durch die Faelschung schon bekannt, also loeschen lassen
+			if not my.sent[g] then my.sent[g] = "x" end
+			scheduleChar(name, true)
+		end
+		return
+	end
+	-- nur Chars speichern, die in diese Gilde gehoeren (Gildenliste oder vom Besitzer so gemeldet)
+	if next(NS.roster) and not NS.roster[name] and not (c.inGuild or c.extra or c.linkOnly) then return end
+	-- alles, was hier ankommt, gehoert zur Gilde, in der man gerade ist
+	local others = NS.Others(NS.CurGuild())
+	local old = others[name]
+	-- Obergrenze, damit niemand den Speicher mit erfundenen Namen fuellen kann
+	if not old then
+		local n = 0
+		for _ in pairs(others) do n = n + 1 end
+		if n >= 1500 then return end
+	end
 	if old and (old.updated or 0) >= c.updated then
 		if (old.updated or 0) > c.updated then scheduleChar(name) end
 		return
 	end
 	c.lastSeen = NS.Now()
-	db.chars[name] = c
+	others[name] = c
 	db.lastSync = NS.Now()
 	NS.QueueOutputs()
+	if NS.Later and NS.CheckWatch then NS.Later("watch", 3, NS.CheckWatch) end
+	NS.Changed()
+end
+
+handlers.U = function(payload)
+	local f = split(payload, "^")
+	local name = f[1]
+	if not NS.ValidName(name) or NS.db.myChars[name] or not ready() then return end
+	local prev, new = from36(f[2]), from36(f[3])
+	if new > NS.Now() + 300 then return end
+	seenData[name] = math.max(seenData[name] or 0, new)
+	local others = NS.Others(NS.CurGuild())
+	local old = others[name]
+	if not old or (old.updated or 0) ~= prev then
+		-- anderer Stand als der, auf dem die Aenderung aufbaut: ganzen Datensatz holen
+		if not old or (old.updated or 0) < new then
+			C_Timer.After(1 + math.random() * 3, function() send("R", name) end)
+		end
+		return
+	end
+	for part in (f[4] or ""):gmatch("[^;]+") do
+		local line, rank, max, list = part:match("^(%d+)%.(%d+)%.(%d+)%.(.*)$")
+		line = tonumber(line)
+		if line then
+			old.profs = old.profs or {}
+			local p = old.profs[line] or { recipes = {} }
+			p.rank, p.max = tonumber(rank), tonumber(max)
+			local have = {}
+			for _, id in ipairs(p.recipes) do have[id] = true end
+			for d in list:gmatch("[^,]+") do
+				local id = from36(d)
+				if id > 0 and not have[id] then
+					have[id] = true
+					p.recipes[#p.recipes + 1] = id
+				end
+			end
+			table.sort(p.recipes)
+			old.profs[line] = p
+		end
+	end
+	old.updated, old.lastSeen = new, NS.Now()
+	NS.db.lastSync = NS.Now()
+	NS.QueueOutputs()
+	if NS.Later and NS.CheckWatch then NS.Later("watch", 3, NS.CheckWatch) end
 	NS.Changed()
 end
 
 handlers.B = function(payload)
 	blizzSeen = GetTime()
-	local db, now, changed = NS.db, NS.Now(), false
-	for name, lines in payload:gmatch("([^;:]+):([%d,]+)") do
-		local b = db.blizz[name]
+	if not ready() then return end
+	local blizz = NS.Blizz(NS.CurGuild())
+	local now, changed = NS.Now(), false
+	for rawName, lines in payload:gmatch("([^;:]+):([%d,]+)") do
+		local name = NS.ValidName(rawName) and rawName or nil
+		local b = name and blizz[name]
+		if name then
 		if not b then
 			b = { profs = {} }
-			db.blizz[name] = b
+			blizz[name] = b
 		end
 		for digits in lines:gmatch("%d+") do
 			local line = tonumber(digits)
@@ -463,58 +637,244 @@ handlers.B = function(payload)
 			end
 		end
 		b.seen = b.seen or now
+		end
 	end
 	if changed then NS.Changed() end
 end
 
--- Stuecke sammeln, bis die Nachricht vollstaendig ist
-local buffers = {}
-local function onMessage(text, sender)
-	local kind, id, i, n, body = text:match("^(%u)(%w+):(%d+):(%d+):(.*)$")
-	if not kind or not handlers[kind] then return end
-	i, n = tonumber(i), tonumber(n)
-	local payload = body
-	if n > 1 then
-		local key = sender .. "|" .. kind .. id
-		local buf = buffers[key]
-		if not buf then
-			buf = { n = n, got = 0, parts = {}, t = GetTime() }
-			buffers[key] = buf
-		end
-		if not buf.parts[i] then
-			buf.parts[i] = body
-			buf.got = buf.got + 1
-		end
-		if buf.got < n then return end
-		buffers[key] = nil
-		payload = table.concat(buf.parts)
-	end
-	local ok, err = pcall(handlers[kind], payload, sender)
-	if not ok then NS.db.lastError = "Comm " .. kind .. ": " .. tostring(err) end
+-- vollstaendige Nachricht an die passende Verarbeitung
+local function dispatch(kind, payload, sender)
+	if handlers[kind] then handlers[kind](payload, sender) end
 end
-NS.OnCommMessage = onMessage
+-- fuer die Testwelt: ein Stueck wie aus dem Gildenkanal
+function NS.OnCommMessage(text, sender)
+	if comm then comm.Receive(text, sender, "GUILD") end
+end
+
+------------------------------------------------------------
+-- Versteckter Kanal pro Gilde: ein Char ausserhalb der Gilde meldet sich dort alle 5 Minuten als online.
+-- Kommt nichts mehr, gilt er als offline. Geschickt wird nur die Kennung (pro Gilde verschieden), sonst nichts
+------------------------------------------------------------
+local PING_EVERY, PING_TIMEOUT = 300, 420
+local pinged = {}     -- Kennung -> { name, t } fuer die Gilde, in der man gerade ist
+local chans = {}      -- Gilde -> Kanalname, in denen man drin ist
+-- Kanalname aus der Gilde, dazu eine Nummer, die ein Offizier im Notfall erhoehen kann (zb wenn jemand
+-- Fremdes den Kanal uebernommen hat). Alle wechseln dann von selbst in den neuen Kanal
+function chanSet(g)
+	NS.db.chanN = NS.db.chanN or {}
+	return NS.db.chanN[g] or { n = 0, ts = 0 }
+end
+local function chanName(g)
+	local n = chanSet(g).n or 0
+	return ("KeineZeitPing%x"):format(NS.Hash(g)) .. (n > 0 and ("x" .. n) or "")
+end
+-- nur vom Gildenmeister oder dem Rang direkt darunter annehmen (laut Gildenliste)
+local function highRank(name)
+	local r = NS.roster[name]
+	return r ~= nil and r.rank ~= nil and r.rank <= 1
+end
+function sendChanSet(g)
+	local c = chanSet(g)
+	if (c.ts or 0) > 0 then send("N", table.concat({ to36(c.n), to36(c.ts), c.by or "" }, "^")) end
+end
+function NS.NewPingChannel()
+	local g = NS.CurGuild()
+	if not g or not NS.CanOfficer() then return end
+	local c = chanSet(g)
+	NS.db.chanN[g] = { n = (c.n or 0) + 1, ts = NS.Now(), by = NS.Me() }
+	sendChanSet(g)
+	NS.UpdateChannels()
+	print(NS.CHAT_PROF .. L.CHAN_NEW:format(NS.db.chanN[g].n))
+end
+handlers.N = function(payload)
+	local f = split(payload, "^")
+	local g = NS.CurGuild()
+	if not g then return end
+	local n, ts, by = from36(f[1]), from36(f[2]), NS.CleanText(f[3], 48)
+	local c = chanSet(g)
+	if ts <= (c.ts or 0) or ts > NS.Now() + 300 or not highRank(by) then return end
+	NS.db.chanN[g] = { n = n, ts = ts, by = by }
+	NS.UpdateChannels()
+end
+local function chanId(name)
+	local id = GetChannelName and GetChannelName(name)
+	if type(id) == "number" and id > 0 then return id end
+end
+local function isOurs(name)
+	return type(name) == "string" and not NS.Secret(name) and name:lower():find("keinezeitping", 1, true) ~= nil
+end
+function NS.PingOnline(owner)
+	local p = owner and pinged[owner]
+	if p and GetTime() - p.t < PING_TIMEOUT then return p.name end
+end
+-- in welche Kanaele: die eigene Gilde zum Zuhoeren, dazu jede Gilde, bei der dieser Char anfluesterbar ist,
+-- ohne dort Mitglied zu sein (dort meldet er sich)
+local function wanted()
+	local out, cur = {}, NS.CurGuild()
+	if cur then out[cur] = "listen" end
+	local my = NS.db.myChars[NS.Me()]
+	if my then
+		for g, on in pairs(my.links or {}) do
+			if on and g ~= cur then out[g] = "announce" end
+		end
+		for g, on in pairs(my.guilds or {}) do
+			if on and g ~= cur then out[g] = "announce" end
+		end
+	end
+	return out
+end
+local function hideChan(name)
+	for i = 1, (NUM_CHAT_WINDOWS or 10) do
+		local f = _G["ChatFrame" .. i]
+		if f and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, name) end
+	end
+end
+-- Wie bei Nauticus und dem Leveling Guide: Addon Nachrichten in einen Kanal lehnt das Spiel ab, darum geht
+-- eine kurze Chat Zeile mit Kennzeichen raus. Die darf das Spiel nur bei einem Tastendruck oder Klick senden,
+-- also wird gesammelt und beim naechsten Tastendruck geschickt (hoechstens eine Zeile, mindestens 3 Sekunden Abstand)
+local TAG = "KeineZeitGP1 "
+local pq, lastSend = {}, 0
+local function sendPing(kind)
+	if not NS.db or not NS.db.multiGuild then return end
+	for g, mode in pairs(wanted()) do
+		local name = chans[g]
+		-- melden nur, wo man nicht Mitglied ist (in der eigenen Gilde sieht man es an der Gildenliste)
+		if name and (mode == "announce" or kind == "Q") then
+			local text = TAG .. kind .. NS.OwnerFor(g)
+			local dup = false
+			for _, e in ipairs(pq) do if e.text == text and e.chan == name then dup = true break end end
+			if not dup then pq[#pq + 1] = { text = text, chan = name, t = GetTime() } end
+		end
+	end
+end
+local function drain()
+	if #pq == 0 then return end
+	local now = GetTime()
+	if now - lastSend < 3 then return end
+	if InCombatLockdown and InCombatLockdown() then return end
+	if NS.Call("C_ChatInfo.InChatMessagingLockdown") == true then return end
+	-- was laenger als 5 Minuten wartet, ist veraltet
+	while pq[1] and now - pq[1].t > 300 do table.remove(pq, 1) end
+	local e = table.remove(pq, 1)
+	if not e then return end
+	local id = chanId(e.chan)
+	if not id then return end
+	lastSend = now
+	local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+	if send then pcall(send, e.text, "CHANNEL", nil, id) end
+end
+-- Tastendruck und Klick in die Welt: dann darf gesendet werden. Tasten gehen dabei ganz normal weiter
+local hw = CreateFrame("Frame", nil, UIParent)
+local function setupKeys()
+	if hw.ready or (InCombatLockdown and InCombatLockdown()) then return end
+	if not (hw.SetPropagateKeyboardInput and hw.EnableKeyboard) then return end
+	local ok = pcall(hw.SetPropagateKeyboardInput, hw, true)
+	if not ok or (hw.GetPropagateKeyboardInput and not hw:GetPropagateKeyboardInput()) then return end
+	hw:SetScript("OnKeyDown", function() pcall(drain) end)
+	pcall(hw.EnableKeyboard, hw, true)
+	hw.ready = true
+end
+if WorldFrame and WorldFrame.HookScript then WorldFrame:HookScript("OnMouseDown", function() pcall(drain) end) end
+function NS.UpdateChannels()
+	if not NS.db or not NS.db.multiGuild then return end
+	local want = wanted()
+	local join = JoinTemporaryChannel or JoinChannelByName
+	for g in pairs(want) do
+		local name = chanName(g)
+		-- neue Nummer: alten Kanal verlassen
+		if chans[g] and chans[g] ~= name and chanId(chans[g]) and LeaveChannelByName then pcall(LeaveChannelByName, chans[g]) end
+		if not chanId(name) and join then pcall(join, name) end
+		chans[g] = name
+		C_Timer.After(3, function()
+			hideChan(name)
+			-- hat der Beitritt nicht geklappt (meist schon 10 Kanaele), einmal sagen warum
+			if not chanId(name) and not NS.chanWarned then
+				NS.chanWarned = true
+				print(NS.CHAT_PROF .. L.CHAN_FULL)
+			end
+		end)
+	end
+	-- Kanaele, die man nicht mehr braucht, verlassen
+	for g, name in pairs(chans) do
+		if not want[g] then
+			if chanId(name) and LeaveChannelByName then pcall(LeaveChannelByName, name) end
+			chans[g] = nil
+		end
+	end
+	-- gleich melden und fragen, wer da ist
+	C_Timer.After(5, function() sendPing("O") sendPing("Q") end)
+end
+local function onPing(text, sender)
+	local kind, owner = text:match("^([OQF])(%w+)$")
+	if not kind then return end
+	-- die Kennung ist pro Gilde verschieden, darum vermischt sich nichts, egal aus welchem Kanal es kommt.
+	-- Online und offline gilt nur von einem Char, den sein Besitzer selbst als seinen Twink gemeldet hat.
+	-- Sonst koennte sich ein Fremder im Kanal als Twink ausgeben und bekaeme die Fluesternachricht
+	if kind ~= "Q" then
+		local c = NS.Others(NS.CurGuild())[sender]
+		if not c or c.owner ~= owner then return end
+	end
+	if kind == "O" then
+		pinged[owner] = { name = sender, t = GetTime() }
+		NS.Changed()
+	elseif kind == "F" then
+		pinged[owner] = nil
+		NS.Changed()
+	elseif kind == "Q" then
+		C_Timer.After(1 + math.random() * 4, function() sendPing("O") end)
+	end
+end
+-- Kanal Meldungen nicht im Chat zeigen
+if ChatFrame_AddMessageEventFilter then
+	local function filter(_, _, _, _, _, chanStr, _, _, _, _, chanBase)
+		return isOurs(chanBase) or isOurs(chanStr)
+	end
+	for _, e in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER",
+		"CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE" }) do
+		pcall(ChatFrame_AddMessageEventFilter, e, filter)
+	end
+end
 
 local ev = CreateFrame("Frame")
-ev:SetScript("OnEvent", function(_, _, prefix, text, channel, sender)
-	if prefix ~= PREFIX or channel ~= "GUILD" then return end
-	if type(text) ~= "string" or type(sender) ~= "string" or NS.Secret(text) or NS.Secret(sender) then return end
-	sender = NS.Short(sender)
-	if sender == NS.Me() then return end
-	onMessage(text, sender)
+ev:SetScript("OnEvent", function(_, event, prefix, text, channel, sender, ...)
+	if event == "CHAT_MSG_CHANNEL" then
+		-- Reihenfolge hier: Text, Absender, Sprache, Kanal, ..., Kanalname (9.)
+		local msg, from, chanBase = prefix, text, select(5, ...)
+		if NS.Secret(chanBase) or not isOurs(chanBase) then return end
+		if type(msg) ~= "string" or type(from) ~= "string" or NS.Secret(msg) or NS.Secret(from) then return end
+		if msg:sub(1, #TAG) ~= TAG then return end
+		from = NS.Short(from)
+		if from == NS.Me() then return end
+		pcall(onPing, msg:sub(#TAG + 1), from)
+		return
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		setupKeys()
+		return
+	end
 end)
 
 function NS.StartComm()
-	NS.Call("C_ChatInfo.RegisterAddonMessagePrefix", PREFIX)
-	pcall(ev.RegisterEvent, ev, "CHAT_MSG_ADDON")
+	comm = comm or NS.NewComm(PREFIX, dispatch)
+	pcall(ev.RegisterEvent, ev, "CHAT_MSG_CHANNEL")
+	pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
+	setupKeys()
+	-- versteckte Kanaele: beitreten, dann alle 5 Minuten melden
+	C_Timer.After(20, function()
+		NS.UpdateChannels()
+		local function ping()
+			C_Timer.After(PING_EVERY, function()
+				pcall(sendPing, "O")
+				ping()
+			end)
+		end
+		ping()
+	end)
 	-- nach dem Einloggen melden, danach regelmaessig, leicht versetzt
 	C_Timer.After(12 + math.random() * 6, sendSummary)
 	local function loop()
 		C_Timer.After(SYNC_EVERY + math.random(0, 120), function()
-			-- halb fertige Nachrichten wegwerfen
-			for key, buf in pairs(buffers) do
-				if GetTime() - buf.t > 120 then buffers[key] = nil end
-			end
-			pcall(sendSummary)
+			-- in Dungeons und Raids pausiert der regelmaessige Abgleich
+			if not (NS.InInstance and NS.InInstance()) then pcall(sendSummary) end
 			loop()
 		end)
 	end

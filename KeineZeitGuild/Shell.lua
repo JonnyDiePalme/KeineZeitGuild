@@ -56,11 +56,13 @@ local function ofaAPI()
 	return type(api) == "table" and (tonumber(api.version) or 0) >= 1 and api or nil
 end
 NS.OneForAll = ofaAPI
+-- in OneForAll anzeigen ist an, solange man es nicht selbst ausschaltet
+local function hostOn() return NS.gdb ~= nil and NS.gdb.host ~= false end
 function NS.Theme()
 	local t = NS.gdb and NS.gdb.theme
 	if t == "classic" or t == "elvui" or t == "ofa" then return t end
 	-- ohne Auswahl: in OneForAll dessen Aussehen, sonst wer ElvUI hat das flache
-	if NS.gdb and NS.gdb.host and ofaAPI() then return "ofa" end
+	if hostOn() and ofaAPI() then return "ofa" end
 	return _G.ElvUI and "elvui" or "classic"
 end
 local function selColor()
@@ -227,100 +229,158 @@ local function makeList(parent, rowH, twoLine)
 	local sf = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
 	sf:SetPoint("TOPLEFT", 4, -4)
 	sf:SetPoint("BOTTOMRIGHT", -26, 4)
+	-- der Balken verschwindet, wenn alles reinpasst
+	sf.scrollBarHideable = true
 	local content = CreateFrame("Frame", nil, sf)
 	content:SetSize(100, 10)
 	sf:SetScrollChild(content)
-	local list = { rows = {}, sf = sf }
+	local list = { rows = {}, sf = sf, h = {}, n = 0 }
 	local empty = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	empty:SetPoint("TOPLEFT", 10, -10)
 	empty:SetPoint("RIGHT", -30, 0)
 	empty:SetJustifyH("LEFT")
-	function list:Set(n, fill, emptyText)
-		local width = math.max(60, (parent:GetWidth() or 100) - 32)
-		content:SetWidth(width)
-		local y = 0
-		for i = 1, n do
-			local r = self.rows[i]
-			if not r then
-				r = CreateFrame("Button", nil, content)
-				r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-				r.sel = r:CreateTexture(nil, "BACKGROUND")
-				r.sel:SetAllPoints()
-				r.sel:SetColorTexture(selColor())
-				local hl = r:CreateTexture(nil, "HIGHLIGHT")
-				hl:SetAllPoints()
-				hl:SetColorTexture(1, 1, 1, 0.08)
-				r.icon = r:CreateTexture(nil, "ARTWORK")
-				r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-				r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-				r.right:SetJustifyH("RIGHT")
-				r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-				r.text:SetJustifyH("LEFT")
-				r.text:SetWordWrap(false)
-				r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-				r.sub:SetJustifyH("LEFT")
-				r.sub:SetWordWrap(false)
-				r.price = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-				r.price:SetJustifyH("RIGHT")
-				r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-				self.rows[i] = r
-			end
-			r.sel:Hide()
-			r.sel:SetColorTexture(selColor())
-			r.right:SetText("")
-			r.sub:SetText("")
-			r.price:SetText("")
-			r.icon:Show()
-			r.icon:SetDesaturated(false)
-			r.icon:SetAlpha(1)
-			r.hasIcon = true
-			r.h, r.two, r.indent, r.rightPad = rowH, twoLine, 0, 0
-			if r.pb then
-				for _, b in ipairs(r.pb) do b:Hide() end
-			end
-			if r.xb then
-				for _, b in pairs(r.xb) do
-					if type(b) == "table" and b.Hide then b:Hide() end
-				end
-			end
-			r:SetScript("OnEnter", nil)
-			r:SetScript("OnClick", nil)
-			fill(r, i)
-			-- Hoehe, Einzug und Text je nach Zeile ausrichten
-			r:ClearAllPoints()
-			r:SetPoint("TOPLEFT", r.indent, -y)
-			r:SetSize(width - r.indent, r.h)
-			y = y + r.h
-			local isz = math.min(r.h - 4, 26)
-			r.icon:ClearAllPoints()
-			r.icon:SetPoint("LEFT", 2, 0)
-			r.icon:SetSize(isz, isz)
-			local left = r.hasIcon and (isz + 7) or 6
-			r.icon:SetShown(r.hasIcon)
-			r.text:ClearAllPoints()
-			r.sub:ClearAllPoints()
-			r.right:ClearAllPoints()
-			r.price:ClearAllPoints()
-			if r.two then
-				-- oben rechts der Bestand, unten rechts der Preis
-				r.right:SetPoint("TOPRIGHT", -4, -3)
-				r.price:SetPoint("BOTTOMRIGHT", -4, 3)
-				r.text:SetPoint("TOPLEFT", left, -3)
-				r.text:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
-				r.sub:SetPoint("BOTTOMLEFT", left, 3)
-				r.sub:SetPoint("RIGHT", r.price, "LEFT", -4, 0)
-			else
-				r.right:SetPoint("RIGHT", -4 - (r.rightPad or 0), 0)
-				r.price:SetPoint("RIGHT", -4, 0)
-				r.text:SetPoint("LEFT", left, 0)
-				r.text:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
-			end
-			r:Show()
-		end
-		for i = n + 1, #self.rows do self.rows[i]:Hide() end
-		content:SetHeight(math.max(1, y))
-		empty:SetText(n == 0 and (emptyText or "") or "")
+	-- nur die Zeilen im sichtbaren Bereich (mit Puffer) bekommen ein Element. Die Hoehe jeder Zeile wird gemerkt,
+	-- unbekannte zaehlen mit der Standardhoehe. So bleibt es auch bei 500 Rezepten fluessig
+	local pool, used = {}, {}
+	local function newRow()
+		local r
+		r = CreateFrame("Button", nil, content)
+		r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		r.sel = r:CreateTexture(nil, "BACKGROUND")
+		r.sel:SetAllPoints()
+		r.sel:SetColorTexture(selColor())
+		local hl = r:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(1, 1, 1, 0.08)
+		r.icon = r:CreateTexture(nil, "ARTWORK")
+		r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		r.right:SetJustifyH("RIGHT")
+		r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		r.text:SetJustifyH("LEFT")
+		r.text:SetWordWrap(false)
+		r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		r.sub:SetJustifyH("LEFT")
+		r.sub:SetWordWrap(false)
+		r.price = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		r.price:SetJustifyH("RIGHT")
+		r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		return r
 	end
+	local BUFFER = 150
+	local width = 100
+	local function render()
+		local n, fill = list.n, list.fill
+		local top = sf:GetVerticalScroll()
+		local viewH = sf:GetHeight()
+		if type(top) ~= "number" then top = 0 end
+		-- Groesse noch unbekannt: lieber alles zeichnen
+		if type(viewH) ~= "number" or viewH < 10 then viewH = 100000 end
+		local lo, hi = top - BUFFER, top + viewH + BUFFER
+		for _, r in pairs(used) do r:Hide() pool[#pool + 1] = r end
+		wipe(used)
+		local y, changed = 0, false
+		for i = 1, n do
+			local hh = list.h[i] or rowH
+			if fill and y + hh >= lo and y <= hi then
+				local r = table.remove(pool) or newRow()
+				r.sel:Hide()
+				r.sel:SetColorTexture(selColor())
+				r.right:SetText("")
+				r.sub:SetText("")
+				r.price:SetText("")
+				r.icon:Show()
+				r.icon:SetDesaturated(false)
+				r.icon:SetAlpha(1)
+				r.hasIcon = true
+				r.h, r.two, r.indent, r.rightPad = rowH, twoLine, 0, 0
+				if r.pb then
+					for _, b in ipairs(r.pb) do b:Hide() end
+				end
+				if r.xb then
+					for _, b in pairs(r.xb) do
+						if type(b) == "table" and b.Hide then b:Hide() end
+					end
+				end
+				r:SetScript("OnEnter", nil)
+				r:SetScript("OnClick", nil)
+				fill(r, i)
+				if r.h ~= hh then
+					list.h[i] = r.h
+					hh = r.h
+					changed = true
+				end
+				r:ClearAllPoints()
+				r:SetPoint("TOPLEFT", r.indent, -y)
+				r:SetSize(width - r.indent, r.h)
+				local isz = math.min(r.h - 4, 26)
+				r.icon:ClearAllPoints()
+				r.icon:SetPoint("LEFT", 2, 0)
+				r.icon:SetSize(isz, isz)
+				local left = r.hasIcon and (isz + 7) or 6
+				r.icon:SetShown(r.hasIcon)
+				r.text:ClearAllPoints()
+				r.sub:ClearAllPoints()
+				r.right:ClearAllPoints()
+				r.price:ClearAllPoints()
+				if r.two then
+					-- oben rechts der Bestand, unten rechts der Preis
+					r.right:SetPoint("TOPRIGHT", -4, -3)
+					r.price:SetPoint("BOTTOMRIGHT", -4, 3)
+					r.text:SetPoint("TOPLEFT", left, -3)
+					r.text:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
+					r.sub:SetPoint("BOTTOMLEFT", left, 3)
+					r.sub:SetPoint("RIGHT", r.price, "LEFT", -4, 0)
+				else
+					r.right:SetPoint("RIGHT", -4 - (r.rightPad or 0), 0)
+					r.price:SetPoint("RIGHT", -4, 0)
+					r.text:SetPoint("LEFT", left, 0)
+					r.text:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
+				end
+				r:Show()
+				-- abgeschnittener Text ohne eigenen Tooltip: ganzer Text beim Drueberfahren
+				if not r:GetScript("OnEnter") and r.text.IsTruncated and r.text:IsTruncated() then
+					r:SetScript("OnEnter", function(self)
+						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+						GameTooltip:AddLine(self.text:GetText() or "", 1, 1, 1, true)
+						local sub = self.sub:GetText()
+						if sub and sub ~= "" then GameTooltip:AddLine(sub, 0.7, 0.7, 0.7, true) end
+						GameTooltip:Show()
+					end)
+				end
+				used[i] = r
+			end
+			y = y + hh
+		end
+		content:SetHeight(math.max(1, y))
+		if sf.UpdateScrollChildRect then sf:UpdateScrollChildRect() end
+		return y, changed
+	end
+	function list:Set(n, fill, emptyText)
+		width = math.max(60, (parent:GetWidth() or 100) - 32)
+		content:SetWidth(width)
+		-- andere Anzahl: gemerkte Hoehen gelten nicht mehr
+		if n ~= self.n then wipe(self.h) end
+		self.n, self.fill = n, fill
+		local y, changed = render()
+		-- hat sich eine Hoehe geaendert, stimmen die Positionen darunter nicht: einmal nachziehen
+		if changed then y = render() end
+		empty:SetText(n == 0 and (emptyText or "") or "")
+		local bar = sf.ScrollBar
+		local h = sf:GetHeight() or 0
+		if bar and h > 0 then
+			local fits = y <= h + 1
+			bar:SetShown(not fits)
+			if fits then sf:SetVerticalScroll(0) end
+		end
+	end
+	-- beim Scrollen die neu sichtbaren Zeilen fuellen
+	sf:HookScript("OnVerticalScroll", function()
+		if list.fill and list.n > 0 then
+			local _, changed = render()
+			if changed then render() end
+		end
+	end)
 	function list:SetTop(off)
 		sf:SetPoint("TOPLEFT", 4, -4 - off)
 		empty:SetPoint("TOPLEFT", 10, -10 - off)
@@ -416,6 +476,103 @@ title:SetPoint("LEFT", logo, "RIGHT", 8, 0)
 
 local close = NS.MakeClose(win)
 close:SetPoint("TOPRIGHT", 2, 2)
+
+-- Klappfenster (Filter, Menues): alle gleich gebaut. Fester dunkler Grund, damit nichts durchscheint,
+-- und immer ueber dem Fenster, auch wenn es in OneForAll liegt
+local popups = {}
+-- ueber allem, auch ueber OneForAll, und nicht mit dem Fenster mitwandern
+local function front(f)
+	f:SetFrameStrata("FULLSCREEN_DIALOG")
+	if f.SetFixedFrameStrata then pcall(f.SetFixedFrameStrata, f, true) end
+	f:SetFrameLevel(50)
+end
+function NS.Popup(f)
+	front(f)
+	f:SetToplevel(true)
+	f:EnableMouse(true)
+	if not f.solidBack then
+		f.solidBack = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+		f.solidBack:SetPoint("TOPLEFT", 2, -2)
+		f.solidBack:SetPoint("BOTTOMRIGHT", -2, 2)
+		f.solidBack:SetColorTexture(0.04, 0.04, 0.05, 1)
+	end
+	f:HookScript("OnShow", function(self)
+		-- gerade durch Klick daneben zu gegangen (zb Klick auf den eigenen Knopf): zu lassen
+		if GetTime() - (self.closedAt or -10) < 0.3 then
+			self:Hide()
+			return
+		end
+		front(self)
+		self:Raise()
+	end)
+	-- Escape schliesst, alle anderen Tasten gehen normal ans Spiel
+	if f.EnableKeyboard and f.SetPropagateKeyboardInput then
+		pcall(f.EnableKeyboard, f, true)
+		f:SetScript("OnKeyDown", function(self, key)
+			if key == "ESCAPE" then
+				pcall(self.SetPropagateKeyboardInput, self, false)
+				self:Hide()
+			else
+				pcall(self.SetPropagateKeyboardInput, self, true)
+			end
+		end)
+	end
+	popups[#popups + 1] = f
+	return f
+end
+-- Klick irgendwo daneben schliesst offene Popups
+local clickEv = CreateFrame("Frame")
+pcall(clickEv.RegisterEvent, clickEv, "GLOBAL_MOUSE_DOWN")
+clickEv:SetScript("OnEvent", function()
+	for _, f in ipairs(popups) do
+		if f:IsShown() and not f:IsMouseOver() then
+			f.closedAt = GetTime()
+			f:Hide()
+		end
+	end
+end)
+local function popupsFront()
+	for _, f in ipairs(popups) do front(f) end
+end
+
+-- Gilden Auswahl rechts vom Titel, nur wenn man Chars in mehreren Gilden hat
+local guildBtn = NS.MakeButton(win, 200, 22)
+guildBtn:SetPoint("LEFT", title, "RIGHT", 24, 0)
+guildBtn:Hide()
+local guildMenu = CreateFrame("Frame", "KeineZeitGuildViewMenu", win, "BackdropTemplate")
+skin(guildMenu, "menu")
+NS.Popup(guildMenu)
+guildMenu:Hide()
+local gmRows = {}
+local function drawGuildMenu()
+	local list, cur, view = NS.KnownGuilds(), NS.CurGuild(), NS.ViewGuild()
+	guildMenu:SetSize(220, 12 + #list * 22)
+	for i, g in ipairs(list) do
+		local b = gmRows[i]
+		if not b then
+			b = NS.MakeButton(guildMenu, 208, 20, true)
+			b:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 22)
+			gmRows[i] = b
+		end
+		b:SetText(g .. (g == cur and ("  " .. L.GUILD_NOW) or ""))
+		b:SetActive(g == view)
+		b:SetScript("OnClick", function()
+			guildMenu:Hide()
+			NS.SetViewGuild(g)
+		end)
+		b:Show()
+	end
+	for i = #list + 1, #gmRows do gmRows[i]:Hide() end
+end
+guildBtn:SetScript("OnClick", function()
+	if guildMenu:IsShown() then guildMenu:Hide() return end
+	guildMenu:ClearAllPoints()
+	guildMenu:SetPoint("TOPLEFT", guildBtn, "BOTTOMLEFT", 0, -2)
+	drawGuildMenu()
+	guildMenu:Show()
+end)
+win:HookScript("OnHide", function() guildMenu:Hide() end)
+tip(guildBtn, function() return L.GUILD_VIEW_TIP end)
 
 local shell = { module = nil, cur = nil }
 local refresh
@@ -566,6 +723,15 @@ refresh = function()
 	end
 	-- der Banner sagt schon, wer wir sind, daneben nur der Teil
 	title:SetText(cur and modName(cur) or L.TITLE)
+	local guilds = NS.KnownGuilds()
+	-- immer da, sobald man eine Gilde kennt
+	guildBtn:SetShown(#guilds > 0)
+	if #guilds > 0 then
+		local v = NS.ViewGuild() or "?"
+		guildBtn:SetText(L.GUILD_VIEW:format(v))
+		-- eine andere Gilde als die aktuelle anschauen: Knopf leuchtet
+		guildBtn:SetActive(v ~= NS.CurGuild())
+	end
 	setBtn:SetText(L.SETTINGS)
 	setBtn:SetShown(cur ~= nil and cur.settings ~= nil)
 	setBtn:SetActive(cur ~= nil and cur.settingsOn ~= nil and cur.settingsOn() or false)
@@ -612,7 +778,7 @@ function NS.MainShown() return win:IsShown() end
 ------------------------------------------------------------
 local cards = {}
 function NS.Hosted()
-	return (NS.gdb and NS.gdb.host and ofaAPI() and next(cards) ~= nil) and true or false
+	return (hostOn() and ofaAPI() and next(cards) ~= nil) and true or false
 end
 function NS.HasCard(key) return key ~= nil and cards[key] == true end
 local function cardKey(key) return "keinezeit_" .. (tostring(key):gsub("[^%w_]", "_")) end
@@ -625,6 +791,7 @@ local function dock(p, key)
 	win:SetPoint("TOPLEFT", p, "TOPLEFT", 8 - LEFT, 8)
 	win:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
 	win:SetFrameStrata(p:GetFrameStrata())
+	popupsFront()
 	win:SetFrameLevel(p:GetFrameLevel() + 2)
 	win:EnableMouse(false)
 	win:SetMovable(false)
@@ -677,6 +844,7 @@ local function undock()
 	win:ClearAllPoints()
 	win:SetPoint("CENTER", 0, 0)
 	win:SetFrameStrata("HIGH")
+	popupsFront()
 	win:EnableMouse(true)
 	win:SetMovable(true)
 	logo:ClearAllPoints()
@@ -704,7 +872,7 @@ function NS.CloseMain()
 end
 local function registerCards()
 	local api = ofaAPI()
-	if not api or not NS.gdb or not NS.gdb.host then return end
+	if not api or not hostOn() then return end
 	for _, m in ipairs(modules) do
 		local key = m.key
 		-- Allgemein (unten in der Leiste) bekommt keine Karte, das gibt es im eigenen Fenster ueber den Minimap Knopf
@@ -805,7 +973,7 @@ ofaCheck:SetPoint("TOPLEFT", 300, -190)
 local ofaText = genBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 ofaText:SetPoint("LEFT", ofaCheck, "RIGHT", 2, 0)
 ofaCheck:SetScript("OnClick", function(self)
-	NS.gdb.host = self:GetChecked() and true or nil
+	NS.gdb.host = self:GetChecked() and true or false
 	StaticPopupDialogs["KEINEZEIT_RELOAD"] = StaticPopupDialogs["KEINEZEIT_RELOAD"] or {
 		text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", OnAccept = function() ReloadUI() end,
 		timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
@@ -836,6 +1004,17 @@ histBtn:SetScript("OnClick", function()
 end)
 histText:SetJustifyV("TOP")
 histText:SetSpacing(3)
+-- letzter Fehler: zum Kopieren in ein Feld, damit man ihn weitergeben kann
+local errLabel = genBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+errLabel:SetPoint("LEFT", histBtn, "RIGHT", 20, 0)
+local errBg, errBox = editBox(genBox, 300, false)
+errBg:SetPoint("LEFT", errLabel, "RIGHT", 6, 0)
+errBg:SetPoint("RIGHT", genBox, "RIGHT", -14, 0)
+errBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+errBox:SetScript("OnTextChanged", function(self, user)
+	-- nur zum Kopieren: Tippen stellt den Text wieder her
+	if user then self:SetText(self.full or "") self:HighlightText() end
+end)
 local function drawGeneral()
 	if not NS.gdb then return end
 	for _, t in ipairs(gTexts) do t:SetText(L[t.key]) end
@@ -849,7 +1028,7 @@ local function drawGeneral()
 	ofaCheck:SetShown(ofaAPI() ~= nil)
 	ofaText:SetShown(ofaAPI() ~= nil)
 	ofaText:SetText(L.OPT_OFA)
-	ofaCheck:SetChecked(NS.gdb.host and true or false)
+	ofaCheck:SetChecked(hostOn())
 	local lang, th = NS.gdb.lang or "auto", NS.gdb.theme or "auto"
 	for key, b in pairs(langBtns) do b:SetActive(key == lang) end
 	for key, b in pairs(themeBtns) do b:SetActive(key == th) end
@@ -860,6 +1039,10 @@ local function drawGeneral()
 	resetBtn:SetText(L.OPT_RESET_WIN)
 	mmText:SetText(L.OPT_MINIMAP)
 	mmCheck:SetChecked(NS.gdb.minimap ~= false)
+	errLabel:SetText(L.LAST_ERROR)
+	local err = NS.gdb.lastError
+	errBox.full = err and (date("%d.%m. %H:%M", NS.gdb.lastErrorT or 0) .. "  " .. err) or L.NO_ERROR
+	if not errBox:HasFocus() then errBox:SetText(errBox.full) end
 	histBtn:SetText((histOpen and "- " or "+ ") .. L.HISTORY)
 	histBtn:SetActive(histOpen)
 	histBox:SetShown(histOpen)

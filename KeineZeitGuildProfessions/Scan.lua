@@ -37,7 +37,13 @@ local function myChar()
 	c.guid = UnitGUID("player")
 	c.class = select(2, UnitClass("player"))
 	c.lastSeen = NS.Now()
+	-- in welcher Gilde der Char ist, merkt er sich selbst. Die Gildenliste kennt offline
+	-- Mitglieder nur, wenn im Gildenfenster "Offline anzeigen" an ist
+	-- kurz nach dem Login kennt das Spiel die Gilde oft noch nicht, darum hier nur setzen, nie loeschen
+	local g = Call("GetGuildInfo", "player")
+	if str(g) then c.guild, c.noGuild = g, nil end
 	db.myChars[me] = db.myChars[me] or {}
+	if str(g) then NS.DefaultShare(me, g) end
 	return c, me
 end
 
@@ -48,7 +54,7 @@ function NS.ScanProfessions()
 	local c = myChar()
 	if not c then return end
 	local idx = { Call("GetProfessions") }
-	local seen, changed = {}, false
+	local seen, changed, ranks = {}, false, {}
 	for i = 1, 6 do
 		local index = idx[i]
 		if index ~= nil then
@@ -61,7 +67,8 @@ function NS.ScanProfessions()
 					c.profs[line] = p
 					changed = true
 				end
-				if p.rank ~= rank or p.max ~= max then changed = true end
+				-- nur der Skill hat sich bewegt: kurze Nachricht reicht
+				if p.rank ~= rank or p.max ~= max then ranks[line] = {} end
 				p.rank, p.max = rank, num(max) and max or p.max
 				if str(name) then NS.db.names[line] = name end
 				if icon and not NS.Secret(icon) then NS.db.icons[line] = icon end
@@ -77,12 +84,38 @@ function NS.ScanProfessions()
 			end
 		end
 	end
-	if changed or not c.updated then NS.OwnChanged() end
+	if changed or not c.updated then
+		NS.OwnChanged()
+	elseif next(ranks) then
+		NS.OwnDelta(ranks)
+	end
+end
+
+-- kleine eigene Aenderung (Skill, neue Rezepte): Zeitstempel setzen und merken, was neu ist,
+-- damit nur das verschickt wird. Mehrere kleine Aenderungen hintereinander werden zusammengefasst
+function NS.OwnDelta(lines)
+	local db, me = NS.db, NS.Me()
+	local c = db.chars[me]
+	if not c then return end
+	local d = NS.ownDelta
+	if not (d and d.name == me and d.new == c.updated) then d = { name = me, prev = c.updated or 0, lines = {} } end
+	for line, x in pairs(lines) do
+		local e = d.lines[line] or { add = {} }
+		for _, id in ipairs(x.add or {}) do e.add[#e.add + 1] = id end
+		d.lines[line] = e
+	end
+	c.updated = math.max(NS.Now(), (d.new or d.prev) + 1)
+	d.new = c.updated
+	NS.ownDelta = d
+	NS.Changed()
+	if NS.QueueOwn then NS.QueueOwn() end
 end
 
 -- eigene Daten haben sich geaendert: Zeitstempel setzen, Fenster und Versand anstossen
 function NS.OwnChanged(all)
 	local db, now = NS.db, NS.Now()
+	-- jetzt geht der ganze Datensatz raus, eine gemerkte kleine Aenderung ist damit erledigt
+	NS.ownDelta = nil
 	if all then
 		for name in pairs(db.myChars) do
 			if db.chars[name] then db.chars[name].updated = now end
@@ -161,11 +194,30 @@ function NS.ScanRecipes()
 	local first = not p.scanned
 	p.scanned = now
 	if type(base.professionName) == "string" then NS.db.names[line] = base.professionName end
-	if not same or first then
+	-- nur neue Rezepte dazu (nichts weg): kurze Nachricht
+	local added
+	if not same and not first and not cdChanged then
+		local had = {}
+		for _, id in ipairs(old) do had[id] = true end
+		added = {}
+		for _, id in ipairs(learned) do
+			if not had[id] then added[#added + 1] = id end
+		end
+		local kept = 0
+		for _, id in ipairs(learned) do if had[id] then kept = kept + 1 end end
+		if kept ~= #old or #added == 0 then added = nil end
+	end
+	if added then
+		p.recipes = learned
+		NS.OwnDelta({ [line] = { add = added } })
+		if NS.db.opts.chatScan ~= false then
+			print(NS.CHAT_PROF .. L.SCANNED:format(NS.ProfName(line), #learned) .. " " .. L.SCANNED_CAT:format(catCount, #all))
+		end
+	elseif not same or first then
 		p.recipes = learned
 		NS.OwnChanged()
 		if NS.db.opts.chatScan ~= false then
-			print(NS.CHAT .. L.SCANNED:format(NS.ProfName(line), #learned) .. " " .. L.SCANNED_CAT:format(catCount, #all))
+			print(NS.CHAT_PROF .. L.SCANNED:format(NS.ProfName(line), #learned) .. " " .. L.SCANNED_CAT:format(catCount, #all))
 		end
 	elseif cdChanged then
 		NS.OwnChanged()
@@ -248,7 +300,7 @@ function NS.QueueOutputs()
 	for _, ids in pairs(db.all) do
 		for _, id in ipairs(ids) do want(id) end
 	end
-	for _, c in pairs(db.chars) do
+	for _, c in pairs(NS.Chars()) do
 		for _, p in pairs(c.profs or {}) do
 			for _, id in ipairs(p.recipes or {}) do want(id) end
 		end
@@ -305,19 +357,21 @@ function NS.RecipeClass(recipeID)
 end
 
 -- Beruf eines Rezepts
+-- einmal eine Nachschlagetabelle Rezept -> Beruf bauen, neu nur wenn sich Daten geaendert haben
+local lineIdx, lineVersion
 function NS.LineOf(recipeID)
-	for line, ids in pairs(NS.db.all) do
-		for _, id in ipairs(ids) do
-			if id == recipeID then return line end
+	if not lineIdx or lineVersion ~= NS.version then
+		lineIdx, lineVersion = {}, NS.version
+		for line, ids in pairs(NS.db.all) do
+			for _, id in ipairs(ids) do lineIdx[id] = lineIdx[id] or line end
 		end
-	end
-	for _, c in pairs(NS.Chars()) do
-		for line, p in pairs(c.profs or {}) do
-			for _, id in ipairs(p.recipes or {}) do
-				if id == recipeID then return line end
+		for _, c in pairs(NS.Chars()) do
+			for line, p in pairs(c.profs or {}) do
+				for _, id in ipairs(p.recipes or {}) do lineIdx[id] = lineIdx[id] or line end
 			end
 		end
 	end
+	return lineIdx[recipeID]
 end
 
 -- Rezept, das ein Item herstellt: bevorzugt eines, das jemand in der Gilde kann. Gibt Rezept und Beruf zurueck
@@ -353,6 +407,8 @@ function NS.ScanBlizzard()
 	local n = Call("GetNumGuildTradeSkill")
 	if not num(n) or n == 0 then return end
 	local db, now, collapsed, changed = NS.db, NS.Now(), {}, false
+	local blizz = NS.Blizz(NS.CurGuild())
+	if not blizz then return end
 	for i = 1, n do
 		local line, isCollapsed, icon, header, _, _, _, player, full = Call("GetGuildTradeSkillInfo", i)
 		if num(line) then
@@ -364,10 +420,10 @@ function NS.ScanBlizzard()
 				local name = str(full) and full or player
 				if str(name) then
 					name = NS.Short(name)
-					local b = db.blizz[name]
+					local b = blizz[name]
 					if not b then
 						b = { profs = {} }
-						db.blizz[name] = b
+						blizz[name] = b
 						changed = true
 					end
 					if not b.profs[line] then changed = true end
@@ -434,12 +490,21 @@ function NS.ScanGuildBank()
 		gb.by = NS.Me()
 		db.gbank = gb
 		NS.Changed()
-		if NS.QueueBank then NS.QueueBank() end
 	end
 end
 
 -- wie viele Stueck liegen in der Gildenbank (nil, wenn noch nie erfasst), dazu der Zeitpunkt
 function NS.GuildStock(itemID)
+	-- ist die Gildenbank geladen, gilt deren Stand (der wird sauber nach Gilde und Offiziersfach getrennt geteilt)
+	local GB = NS.Bank
+	if GB and GB.BankOf then
+		local b = GB.BankOf(guildName())
+		if b and b.guild == guildName() then
+			local n = 0
+			for _, tab in pairs(b.tabs or {}) do n = n + (tab.items and tab.items[itemID] or 0) end
+			return n, b.updated, b.by
+		end
+	end
 	local gb = NS.db.gbank
 	if type(gb) ~= "table" or not gb.updated or gb.guild ~= guildName() then return nil end
 	local n = 0
@@ -456,23 +521,212 @@ function NS.ScanRoster()
 	if not num(n) then return end
 	local r = {}
 	for i = 1, n do
-		local name, _, _, _, _, _, _, _, online, _, class = Call("GetGuildRosterInfo", i)
+		local name, _, rankIndex, _, _, _, _, _, online, _, class = Call("GetGuildRosterInfo", i)
 		if str(name) then
 			name = NS.Short(name)
-			r[name] = { online = online == true, class = class }
-			local c = NS.db.chars[name]
+			r[name] = { online = online == true, class = class, rank = num(rankIndex) and rankIndex or nil }
+			local c = NS.Others(NS.CurGuild())[name]
 			if c then c.lastSeen = NS.Now() end
 		end
 	end
 	if next(r) then
+		-- nur melden, wenn sich wirklich etwas geaendert hat (online, offline, neu, weg, Rang)
+		local old, changed = NS.roster, false
+		for name, e in pairs(r) do
+			local o = old[name]
+			if not o or o.online ~= e.online or o.rank ~= e.rank then changed = true break end
+		end
+		if not changed then
+			for name in pairs(old) do
+				if not r[name] then changed = true break end
+			end
+		end
 		NS.roster = r
-		NS.Changed()
+		-- ist die Liste vollstaendig (auch die offline Mitglieder), fliegt raus, wer nicht in der Gilde ist:
+		-- alte Daten aus der Zeit vor der Trennung nach Gilden und Leute, die die Gilde verlassen haben.
+		-- Twinks, die ihr Besitzer ausdruecklich freigegeben hat, bleiben
+		local count = 0
+		for _ in pairs(r) do count = count + 1 end
+		local cur = NS.CurGuild()
+		if cur and count >= n and n > 1 then
+			local others = NS.Others(cur)
+			for name, c in pairs(others) do
+				if not r[name] and not c.extra and not c.linkOnly then others[name] = nil end
+			end
+			local blizz = NS.Blizz(cur)
+			for name in pairs(blizz or {}) do
+				if not r[name] then blizz[name] = nil end
+			end
+		end
+		if changed then NS.Changed() end
 	end
 end
 
 ------------------------------------------------------------
 -- Abfragen fuer die Fenster
 ------------------------------------------------------------
+-- ist einer der eigenen Chars in der Gilde: der aktuelle fragt das Spiel, die Gildenliste zaehlt,
+-- sonst was der Char beim letzten Login gemeldet hat
+-- "Gilde" heisst immer die Gilde des Chars, auf dem man gerade ist. Ein Twink in einer anderen Gilde zaehlt
+-- hier wie einer ohne Gilde: die Gildies hier sehen nicht, ob er online ist
+function NS.MyCharInGuild(name, c)
+	local cur = Call("GetGuildInfo", "player")
+	if name == NS.Me() then return str(cur) and true or false end
+	if NS.roster[name] then return true end
+	c = c or NS.db.chars[name]
+	if c and c.noGuild then return false end
+	if c and str(c.guild) then return c.guild == cur end
+	-- noch unbekannt: fast alle eigenen Chars sind in der Gilde, beim naechsten Login wird es genau
+	return true
+end
+------------------------------------------------------------
+-- Pro Gilde ein eigener Speicher: Chars der anderen und Daten aus der Gildenliste des Spiels.
+-- Die eigenen Chars liegen in db.chars, pro Char steht in myChars[name].guilds, welche Gilde ihn sieht
+------------------------------------------------------------
+local emptyStore = { chars = {}, blizz = {} }
+function NS.Store(g)
+	if not g or not NS.db then return emptyStore end
+	NS.db.g = NS.db.g or {}
+	local s = NS.db.g[g]
+	if not s then
+		s = { chars = {}, blizz = {} }
+		NS.db.g[g] = s
+	end
+	return s
+end
+function NS.Others(g) return NS.Store(g or NS.ViewGuild()).chars end
+function NS.Blizz(g)
+	if g == nil then g = NS.ViewGuild() end
+	return g and NS.Store(g).blizz or nil
+end
+-- Daten eines Chars mit Addon: eigener oder aus der angeschauten Gilde
+function NS.CharData(name)
+	return NS.db.chars[name] or NS.Others()[name]
+end
+function NS.SharedIn(name, g)
+	local my = NS.db.myChars[name]
+	return my ~= nil and g ~= nil and my.guilds ~= nil and my.guilds[g] == true
+end
+-- ein Char wird in einer Gilde, in der er zum ersten Mal auftaucht, standardmaessig freigegeben
+function NS.DefaultShare(name, g)
+	local my = NS.db.myChars[name]
+	if not my or not g then return end
+	my.guilds = my.guilds or {}
+	my.seenIn = my.seenIn or {}
+	if not my.seenIn[g] then
+		my.seenIn[g] = true
+		if my.guilds[g] == nil then my.guilds[g] = true end
+	end
+end
+-- Kennung des Accounts pro Gilde verschieden, damit niemand Chars ueber Gilden hinweg verknuepfen kann
+local function hash(s)
+	local h = 5381
+	for i = 1, #s do h = (h * 33 + s:byte(i)) % 4294967296 end
+	return h
+end
+NS.Hash = hash
+function NS.OwnerFor(g)
+	return ("%x"):format(hash((NS.db.account or "") .. "|" .. tostring(g)))
+end
+-- Main pro Gilde: der eingestellte Main, wenn er dort freigegeben ist, sonst der erste freigegebene
+function NS.MainFor(g)
+	local db = NS.db
+	if db.main and NS.SharedIn(db.main, g) then return db.main end
+	local names = {}
+	for name in pairs(db.myChars) do
+		if NS.SharedIn(name, g) then names[#names + 1] = name end
+	end
+	table.sort(names)
+	return names[1]
+end
+-- Gilden, die man aus den eigenen Daten kennt, fuer die Auswahl oben im Fenster
+NS.AddGuildSource(function()
+	local out, db = {}, NS.db
+	if not db then return out end
+	for name, my in pairs(db.myChars) do
+		local c = db.chars[name]
+		if c and str(c.guild) then out[#out + 1] = c.guild end
+		for g in pairs(my.guilds or {}) do out[#out + 1] = g end
+	end
+	for g in pairs(db.g or {}) do out[#out + 1] = g end
+	return out
+end)
+-- Gilde vom Main, wenn man auf einem Char ohne Gilde ist
+function NS.HomeGuild()
+	local db = NS.db
+	local c = db and db.main and db.chars[db.main]
+	return c and str(c.guild) and c.guild or nil
+end
+
+-- einmalig: alte Daten der Gilde zuordnen, aus der sie kamen (sonst der Gilde vom Main)
+function NS.MigrateGuilds()
+	local db = NS.db
+	if not db or db.multiGuild then return true end
+	local cur = NS.CurGuild()
+	local mainC = db.main and db.chars[db.main]
+	local home = (mainC and str(mainC.guild)) and mainC.guild or cur
+	-- auf einem Char ohne Gilde geht es auch, solange man die Gilde vom Main kennt
+	if not home then return false end
+	for name, c in pairs(db.chars) do
+		if not db.myChars[name] then
+			local g = str(c.rguild) and c.rguild or home
+			c.rguild = nil
+			NS.Store(g).chars[name] = c
+			db.chars[name] = nil
+		end
+	end
+	for name, b in pairs(db.blizz or {}) do NS.Store(home).blizz[name] = b end
+	db.blizz = nil
+	for name, my in pairs(db.myChars) do
+		local c = db.chars[name]
+		my.guilds = my.guilds or {}
+		my.seenIn = my.seenIn or {}
+		if c and c.guild == false then c.guild = nil end
+		local g = c and str(c.guild) and c.guild or nil
+		if g then my.seenIn[g] = true end
+		if my.share ~= false then
+			if g then my.guilds[g] = true end
+			-- gildenlos und freigegeben, oder Gilde unbekannt: bei der Gilde vom Main
+			if (c and c.extra) or not g then my.guilds[home] = true end
+		end
+		my.share = nil
+		if c then c.extra = nil end
+	end
+	db.multiGuild = true
+	NS.OwnChanged(true)
+	return true
+end
+
+-- Gilde des aktuellen Chars nachfuehren, sobald das Spiel sie kennt. Ohne Gilde erst nach einer Weile als "keine" merken
+local guildEv = CreateFrame("Frame")
+guildEv:RegisterEvent("PLAYER_GUILD_UPDATE")
+guildEv:RegisterEvent("GUILD_ROSTER_UPDATE")
+guildEv:RegisterEvent("PLAYER_LOGIN")
+guildEv:SetScript("OnEvent", function(_, event)
+	if not NS.db then return end
+	local c = NS.db.chars[NS.Me()]
+	if not c then return end
+	local g = Call("GetGuildInfo", "player")
+	if str(g) then
+		NS.MigrateGuilds()
+		if c.guild ~= g or c.noGuild then
+			c.guild, c.noGuild = g, nil
+			NS.Changed()
+		end
+		if NS.db.myChars[NS.Me()] then NS.DefaultShare(NS.Me(), g) end
+	end
+	if event == "PLAYER_LOGIN" then
+		-- alter Fehler: frueher wurde "keine Gilde" zu frueh gespeichert, das gilt nicht mehr
+		for _, mc in pairs(NS.db.chars) do
+			if mc.guild == false then mc.guild = nil end
+		end
+		C_Timer.After(30, function()
+			local cur = NS.db.chars[NS.Me()]
+			if cur and IsInGuild and not IsInGuild() then cur.guild, cur.noGuild = nil, true end
+		end)
+	end
+end)
+
 function NS.Roster(name)
 	return NS.roster[name]
 end
@@ -482,8 +736,12 @@ function NS.Visible(name, c)
 	-- eigene Chars sieht man selbst immer, auch nicht geteilte und Twinks ausserhalb der Gilde
 	if NS.db and NS.db.myChars[name] then return true end
 	if c and c.deleted then return false end
+	-- die Gildenliste gibt es nur fuer die Gilde, in der man gerade ist
+	if NS.ViewGuild() ~= NS.CurGuild() then return true end
 	if not next(NS.roster) then return true end
 	if NS.roster[name] then return true end
+	-- der Besitzer meldet mit, dass der Char in der Gilde ist (auch wenn er offline nicht in der Liste steht)
+	if c and c.inGuild then return true end
 	return c and c.extra == true or false
 end
 
@@ -492,8 +750,12 @@ local charCache, charVersion
 function NS.Chars()
 	if charCache and charVersion == NS.version then return charCache end
 	local out = {}
-	for name, c in pairs(NS.db.chars) do
+	for name, c in pairs(NS.Others()) do
 		if NS.Visible(name, c) then out[name] = c end
+	end
+	-- eigene Chars sieht man selbst immer
+	for name, c in pairs(NS.db.chars) do
+		if NS.db.myChars[name] then out[name] = c end
 	end
 	charCache, charVersion = out, NS.version
 	return out
@@ -512,15 +774,26 @@ function NS.Presence(name)
 	local owner = c and c.owner
 	if owner then
 		-- auch Twinks, die nicht geteilt sind, aber zum Anfluestern erkannt werden duerfen
-		for other, oc in pairs(NS.db.chars) do
-			if other ~= name and oc.owner == owner and (oc.linkOnly or NS.Visible(other, oc)) and NS.IsOnline(other) then
-				return "twink", other
+		if NS.ViewGuild() == NS.CurGuild() then
+			for other, oc in pairs(NS.Others()) do
+				if other ~= name and oc.owner == owner and (oc.linkOnly or NS.Visible(other, oc)) and NS.IsOnline(other) then
+					return "twink", other
+				end
 			end
+			-- Twink ausserhalb der Gilde, der sich ueber den versteckten Kanal als online gemeldet hat
+			local pinged = NS.PingOnline and NS.PingOnline(owner)
+			if pinged and pinged ~= name then return "twink", pinged end
 		end
 		-- eigener Account: man selbst ist immer online
 		if owner == NS.db.account then return "twink", NS.Me() end
 	end
 	return nil
+end
+
+-- Main eines Chars (nur wenn es ein Twink ist), fuer andere Teile wie die Gildenbank
+function NS.MainOf(name)
+	local c = NS.Chars()[name]
+	if c and c.main and c.main ~= name then return c.main end
 end
 
 function NS.ClassOf(name)
@@ -555,6 +828,7 @@ end
 
 local function blizzVisible(name)
 	if NS.db.opts.showNoAddon == false then return false end
+	if NS.ViewGuild() ~= NS.CurGuild() then return true end
 	return not next(NS.roster) or NS.roster[name] ~= nil
 end
 
@@ -576,7 +850,7 @@ function NS.Professions()
 			names[line][name] = true
 		end
 	end
-	for name, b in pairs(NS.db.blizz) do
+	for name, b in pairs(NS.Blizz() or {}) do
 		if blizzVisible(name) then
 			for line in pairs(b.profs or {}) do
 				names[line] = names[line] or {}
@@ -613,8 +887,8 @@ function NS.CharsFor(line, minSkill)
 	end
 	-- ohne Addon kennen wir keinen Skill, darum faellt die Gruppe beim Skill Filter weg
 	if not minSkill then
-		for name, b in pairs(NS.db.blizz) do
-			if b.profs and b.profs[line] and not have[name] and blizzVisible(name) and not NS.db.chars[name] then
+		for name, b in pairs(NS.Blizz() or {}) do
+			if b.profs and b.profs[line] and not have[name] and blizzVisible(name) and not NS.Chars()[name] then
 				out[#out + 1] = { name = name, rank = -1, addon = false, class = NS.ClassOf(name) }
 			end
 		end
@@ -657,9 +931,11 @@ end
 -- Abklingzeiten aller sichtbaren Chars, zusammengefasst: Rezepte eines Chars im selben Beruf,
 -- die zur selben Zeit fertig werden, teilen sich eine Abklingzeit (zb alle Transmutationen).
 -- { { name=, line=, finish=, ready=, updated=, recipes={...}, label= }, ... }
-function NS.Cooldowns()
+function NS.Cooldowns(onlyMine)
 	local out, now = {}, NS.Now()
-	for name, c in pairs(NS.Chars()) do
+	for name, c0 in pairs(NS.Chars()) do
+		local c = c0
+		if onlyMine and not NS.db.myChars[name] then c = { profs = {}, cds = {} } end
 		local lineOf = {}
 		for line, p in pairs(c.profs or {}) do
 			for _, id in ipairs(p.recipes or {}) do lineOf[id] = line end
@@ -706,8 +982,8 @@ end
 function NS.Counts()
 	local a, b = 0, 0
 	for _ in pairs(NS.Chars()) do a = a + 1 end
-	for name in pairs(NS.db.blizz) do
-		if not NS.db.chars[name] and blizzVisible(name) then b = b + 1 end
+	for name in pairs(NS.Blizz() or {}) do
+		if not NS.Chars()[name] and blizzVisible(name) then b = b + 1 end
 	end
 	return a, b
 end
@@ -785,7 +1061,7 @@ local function later(key, delay, fn)
 	C_Timer.After(delay, function()
 		timers[key] = nil
 		local ok, err = pcall(fn)
-		if not ok and NS.db then NS.db.lastError = tostring(err) end
+		if not ok and NS.SetError then NS.SetError("Berufe: " .. tostring(err)) end
 	end)
 end
 NS.Later = later
@@ -818,24 +1094,102 @@ function NS.ScanItemCDs()
 end
 
 -- Popup einmal pro Login, ausserhalb vom Kampf, wenn eine eigene Abklingzeit bereit ist
-local popupDone = false
+-- Erinnern: beim Login alles Bereite, danach (wenn eingeschaltet) jede Abklingzeit, sobald sie bereit wird.
+-- Immer erst ausserhalb vom Kampf. Jede Abklingzeit nur einmal, bis sie wieder neu laeuft
+local remindDone, firstDone = {}, false
 function NS.RemindKey(name, line) return tostring(name) .. ":" .. tostring(line) end
 function NS.CheckReadyPopup()
-	local remind = NS.db and NS.db.opts.remind
-	if popupDone or not remind or not next(remind) then return end
+	if not NS.db then return end
 	if InCombatLockdown and InCombatLockdown() then return end
-	local ready = {}
-	for _, g in ipairs(NS.Cooldowns()) do
-		if g.ready and NS.db.myChars[g.name] and remind[NS.RemindKey(g.name, g.line)] then
-			ready[#ready + 1] = g.label .. " (" .. g.name .. ")"
+	local remind = NS.db.opts.remind or {}
+	local live = NS.db.opts.remindLive ~= false
+	if firstDone and not live then return end
+	local list = {}
+	for _, g in ipairs(NS.Cooldowns(true)) do
+		local key = NS.RemindKey(g.name, g.line)
+		if g.ready and NS.db.myChars[g.name] and remind[key] then
+			local id = key .. ":" .. tostring(g.finish)
+			if not remindDone[id] then
+				remindDone[id] = true
+				list[#list + 1] = { line = g.line, label = (g.label:gsub(" %(%d+%)$", "")), name = g.name }
+			end
 		end
 	end
-	if #ready == 0 then return end
-	popupDone = true
-	StaticPopupDialogs["KeineZeitGP_CDREADY"] = StaticPopupDialogs["KeineZeitGP_CDREADY"] or {
-		text = "%s", button1 = OKAY or "OK", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-	}
-	StaticPopup_Show("KeineZeitGP_CDREADY", L.CD_POPUP .. "\n\n" .. table.concat(ready, "\n"))
+	firstDone = true
+	if #list > 0 and NS.ShowReminder then NS.ShowReminder(list) end
+end
+
+------------------------------------------------------------
+-- Favoriten: Stern bei einem Rezept. Kann es noch keiner in der Gilde, wird es beobachtet:
+-- sobald es jemand lernt, kommt einmal ein Fenster
+------------------------------------------------------------
+function NS.IsFav(id)
+	local f = NS.db and NS.db.opts.fav
+	return f ~= nil and f[id] == true
+end
+local function whoKnows(id)
+	local line = NS.LineOf(id)
+	local who = line and NS.WhoIndex(line)[id]
+	return who or {}
+end
+function NS.ToggleFav(id)
+	local o = NS.db.opts
+	o.fav, o.favWatch = o.fav or {}, o.favWatch or {}
+	if o.fav[id] then
+		o.fav[id], o.favWatch[id] = nil, nil
+	else
+		o.fav[id] = true
+		-- keiner in der Gilde (ausser eigenen Chars) kann es: beobachten
+		local other = false
+		for _, n in ipairs(whoKnows(id)) do if not NS.db.myChars[n] then other = true end end
+		if not other then o.favWatch[id] = true end
+	end
+	NS.Changed()
+	if NS.Refresh then NS.Refresh() end
+end
+function NS.CheckWatch()
+	local o = NS.db and NS.db.opts
+	if not o or not o.favWatch or not next(o.favWatch) then return end
+	if InCombatLockdown and InCombatLockdown() then return end
+	for id in pairs(o.favWatch) do
+		for _, n in ipairs(whoKnows(id)) do
+			if not NS.db.myChars[n] then
+				o.favWatch[id] = nil
+				local name = NS.RecipeInfo(id)
+				StaticPopupDialogs["KeineZeitGP_WATCH"] = StaticPopupDialogs["KeineZeitGP_WATCH"] or {
+					button1 = OKAY or "OK", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+				}
+				StaticPopupDialogs["KeineZeitGP_WATCH"].text = L.WATCH_NOW:format(n, name)
+				StaticPopup_Show("KeineZeitGP_WATCH")
+				return
+			end
+		end
+	end
+end
+
+-- Saison der Entdeckungen gibt es auf Forever nicht, diese Kategorie wird ueberall ausgeblendet
+local SOD = { "saison der entdeckung", "season of discovery", "saison de la d", "temporada de descubrimiento", "temporada da descoberta" }
+local sodCache = {}
+function NS.IsSoD(recipeID)
+	local hit = sodCache[recipeID]
+	if hit ~= nil then return hit end
+	local line = NS.LineOf(recipeID)
+	local _, cname = NS.RecipeCat(line or 0, recipeID)
+	if not cname then
+		-- Kategorie in allen Berufen suchen
+		for l in pairs(NS.db.rcat or {}) do
+			_, cname = NS.RecipeCat(l, recipeID)
+			if cname then break end
+		end
+	end
+	if not cname then return false end
+	local low = cname:lower()
+	hit = false
+	for _, k in ipairs(SOD) do
+		if low:find(k, 1, true) then hit = true break end
+	end
+	sodCache[recipeID] = hit
+	return hit
 end
 
 -- gebunden beim Aufheben: aus dem Ergebnis Item, sobald das Spiel es kennt
@@ -858,13 +1212,19 @@ function NS.Start()
 	local db = NS.db
 	-- alte Eintraege aufraeumen: 90 Tage nicht gesehen
 	local now = NS.Now()
-	local limit = now - (db.opts.purgeDays or 90) * 86400
-	for name, c in pairs(db.chars) do
-		if not db.myChars[name] and (c.lastSeen or c.updated or now) < limit then db.chars[name] = nil end
+	local days = db.opts.purgeDays or 90
+	-- 0 heisst nie aufraeumen
+	local limit = days > 0 and (now - days * 86400) or -1
+	for _, st in pairs(db.g or {}) do
+		for name, c in pairs(st.chars) do
+			if (c.lastSeen or c.updated or now) < limit or (c.updated or 0) > now + 300 then st.chars[name] = nil end
+		end
+		for name, b in pairs(st.blizz) do
+			if (b.seen or now) < limit then st.blizz[name] = nil end
+		end
 	end
-	for name, b in pairs(db.blizz) do
-		if (b.seen or now) < limit then db.blizz[name] = nil end
-	end
+	-- Uebernahme in die Gilden, falls die Gilde schon bekannt ist (sonst spaeter beim Gilden Ereignis)
+	NS.MigrateGuilds()
 	for _, e in ipairs({ "SKILL_LINES_CHANGED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED",
 		"GUILD_TRADESKILL_UPDATE", "GUILD_ROSTER_UPDATE", "GET_ITEM_INFO_RECEIVED",
 		"GUILDBANKFRAME_OPENED", "GUILDBANKBAGSLOTS_CHANGED", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED",
@@ -890,6 +1250,7 @@ function NS.Start()
 	-- Popup erst, wenn die Daten der Gilde da sind, danach jede Minute nochmal pruefen
 	local function every()
 		NS.CheckReadyPopup()
+		pcall(NS.CheckWatch)
 		C_Timer.After(60, every)
 	end
 	C_Timer.After(30, every)

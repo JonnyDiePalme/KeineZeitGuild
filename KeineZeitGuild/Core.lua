@@ -5,6 +5,7 @@ local ADDON, NS = ...
 KeineZeitGuild = NS
 
 NS.CHAT = "|cffc41e3aKeine Zeit:|r "
+NS.CHAT_BASE = NS.CHAT
 NS.ICON = "Interface\\AddOns\\KeineZeitGuild\\Media\\minimap.png"
 
 function NS.Secret(v) return issecretvalue ~= nil and issecretvalue(v) end
@@ -50,9 +51,23 @@ function NS.Changed()
 	pending = true
 	C_Timer.After(0.2, function()
 		pending = false
+		-- im Kampf nicht neu zeichnen, das holt der Kampfende nach
+		if InCombatLockdown and InCombatLockdown() then
+			NS.combatDirty = true
+			return
+		end
 		for _, fn in ipairs(listeners) do pcall(fn) end
 	end)
 end
+local cev = CreateFrame("Frame")
+cev:RegisterEvent("PLAYER_REGEN_ENABLED")
+cev:SetScript("OnEvent", function()
+	if NS.combatDirty then
+		NS.combatDirty = false
+		NS.version = (NS.version or 0) + 1
+		for _, fn in ipairs(listeners) do pcall(fn) end
+	end
+end)
 
 ------------------------------------------------------------
 -- Texte deutsch und englisch. Jeder Teil haengt seine eigenen Texte mit NS.AddTexts an
@@ -76,27 +91,56 @@ NS.AddTexts({
 	MM_LEFT = "Linksklick: Fenster", MM_DRAG = "Ziehen: verschieben",
 	OPT_LANG = "Sprache", OPT_AUTO = "Automatisch", OPT_THEME = "Aussehen", OPT_SCALE = "Grösse",
 	OPT_RESET_WIN = "Fenster zurücksetzen", OPT_MINIMAP = "Minimap Knopf anzeigen",
+	GUILD_VIEW = "Gilde: %s", GUILD_VIEW_TIP = "Welche Gilde du anschaust. Online und offline gibt es nur für die Gilde, in der du gerade bist, bei der anderen siehst du den letzten Stand.", GUILD_NOW = "(hier eingeloggt)",
 	OPT_OFA = "In OneForAll anzeigen",
 	OPT_OFA_TIP = "Alles läuft dann im Fenster von OneForAll, im Reiter Plugins (Puzzle Symbol) gibt es eine Karte pro Teil. Der Minimap Knopf und /keinezeit öffnen weiterhin das eigene Fenster, falls dort mal etwas nicht geht.",
 	OPT_OFA_RELOAD = "Damit das wirkt, muss das Interface neu geladen werden. Jetzt neu laden?",
 	OPT_MINIMAP_TIP = "Ohne Knopf öffnest du das Fenster mit /keinezeit.",
 	GENERAL_HINT = "Diese Einstellungen gelten für alle Teile vom Gilden Addon.",
 	HISTORY = "Versionsverlauf",
+	NEW_VERSION = "Jemand in der Gilde hat schon Version %s, du hast %s. Bitte auf CurseForge aktualisieren, sonst fehlen dir Funktionen.",
+	LAST_ERROR = "Letzter Fehler", NO_ERROR = "keiner",
 }, {
 	TITLE = "Keine Zeit Guild", SETTINGS = "Settings", GENERAL = "General",
 	MM_LEFT = "Left click: window", MM_DRAG = "Drag: move",
 	OPT_LANG = "Language", OPT_AUTO = "Automatic", OPT_THEME = "Look", OPT_SCALE = "Size",
 	OPT_RESET_WIN = "Reset window", OPT_MINIMAP = "Show minimap button",
+	GUILD_VIEW = "Guild: %s", GUILD_VIEW_TIP = "Which guild you look at. Online and offline only exist for the guild you are in right now, for the other one you see the last known state.", GUILD_NOW = "(logged in here)",
 	OPT_OFA = "Show inside OneForAll",
 	OPT_OFA_TIP = "Everything then runs in the OneForAll window, the Plugins tab (jigsaw symbol) gets one card per part. The minimap button and /keinezeit still open the own window, in case something does not work there.",
 	OPT_OFA_RELOAD = "The interface has to be reloaded for this. Reload now?",
 	OPT_MINIMAP_TIP = "Without the button, open the window with /keinezeit.",
 	GENERAL_HINT = "These settings apply to all parts of the guild addon.",
 	HISTORY = "Version history",
+	NEW_VERSION = "Someone in the guild already has version %s, you have %s. Please update on CurseForge, otherwise you miss features.",
+	LAST_ERROR = "Last error", NO_ERROR = "none",
 })
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.2.0",
+		de = {
+			"Neu: Gildenbank. Bestand, Gold, Verlauf mit Diagrammen, auch unterwegs. Offiziere können Fächer nur für Offiziere teilen",
+			"Gildenbank: Items markieren, sie leuchten dann an der Bank. Im Item Tooltip steht überall, wie viel in der Gildenbank liegt",
+			"Mehrere Gilden: jeder Char wird pro Gilde freigegeben, die Daten bleiben sauber getrennt",
+			"Anflüstern: Twinks ausserhalb der Gilde lassen sich pro Gilde erkennbar machen, auch online",
+			"Berufe: Abklingzeiten in festen Spalten, Erinnern als Warntext oder Fenster, Filter für Rezepte, die dir fehlen",
+			"Berufe: Stern bei Rezepten. Kann es noch keiner, kommt ein Fenster, sobald es jemand lernt",
+			"Mitglieder ist ein eigener Teil in der Leiste und in OneForAll. Abklingzeiten auch in der Leiste von ElvUI",
+			"OneForAll ist standardmässig an, wenn es installiert ist",
+			"Hinweis, wenn jemand in der Gilde eine neuere Version hat. Schnellere Listen, sichererer Abgleich",
+		},
+		en = {
+			"New: guild bank. Stock, gold, history with charts, anywhere. Officers can share tabs with officers only",
+			"Guild bank: mark items, they glow at the bank. Item tooltips everywhere show how many are in the guild bank",
+			"Several guilds: each char is shared per guild, the data stays cleanly separated",
+			"Whisper: alts outside the guild can be made recognisable per guild, including online state",
+			"Professions: cooldowns in fixed columns, reminders as warning text or window, filter for recipes you lack",
+			"Professions: star recipes. If nobody knows one yet, a window appears once someone learns it",
+			"Members is its own part in the bar and in OneForAll. Cooldowns also in the ElvUI data bar",
+			"OneForAll is on by default when it is installed",
+			"Notice when someone in the guild has a newer version. Faster lists, safer syncing",
+		} },
 	{ "1.1.1",
 		de = { "Banner der Gilde oben im Fenster, auf der Seite Allgemein und in OneForAll" },
 		en = { "Guild banner at the top of the window, on the General page and in OneForAll" } },
@@ -201,6 +245,7 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		KeineZeitGuildDB = KeineZeitGuildDB or {}
 		NS.gdb = KeineZeitGuildDB
 	elseif event == "PLAYER_LOGIN" then
+		NS.gdb.guilds = NS.gdb.guilds or {}
 		place()
 		NS.ApplyMinimap()
 		-- die Teile haengen ihren Start hier an
@@ -208,6 +253,75 @@ ev:SetScript("OnEvent", function(_, event, arg)
 	end
 end)
 NS.starts = {}
+
+------------------------------------------------------------
+-- Gilden: alle Gilden, in denen man selbst Chars hat. Angeschaut wird eine davon (Standard: die aktuelle)
+------------------------------------------------------------
+function NS.CurGuild()
+	local g = NS.Call("GetGuildInfo", "player")
+	return type(g) == "string" and not NS.Secret(g) and g ~= "" and g or nil
+end
+-- die Teile melden Gilden, die sie aus ihren Daten kennen (zb die Gilde eines Twinks)
+NS.guildSources = {}
+function NS.AddGuildSource(fn) NS.guildSources[#NS.guildSources + 1] = fn end
+local kgCache, kgVersion, kgCur
+function NS.KnownGuilds()
+	local cur0 = NS.CurGuild()
+	if kgCache and kgVersion == NS.version and kgCur == cur0 then return kgCache end
+	local set = {}
+	for g in pairs(NS.gdb and NS.gdb.guilds or {}) do set[g] = true end
+	local cur = NS.CurGuild()
+	if cur then set[cur] = true end
+	for _, fn in ipairs(NS.guildSources) do
+		local ok, list = pcall(fn)
+		if ok and type(list) == "table" then
+			for _, g in ipairs(list) do
+				if type(g) == "string" and g ~= "" then set[g] = true end
+			end
+		end
+	end
+	local out = {}
+	for g in pairs(set) do out[#out + 1] = g end
+	table.sort(out)
+	kgCache, kgVersion, kgCur = out, NS.version, cur0
+	return out
+end
+-- angeschaut wird: die gewaehlte Gilde, sonst die aktuelle. Ohne Gilde (zb Bank Twink) die Gilde vom Main
+function NS.ViewGuild()
+	local v = NS.gdb and NS.gdb.view
+	local list = NS.KnownGuilds()
+	if v then
+		for _, g in ipairs(list) do if g == v then return v end end
+	end
+	local cur = NS.CurGuild()
+	if cur then return cur end
+	if NS.HomeGuild then
+		local h = NS.HomeGuild()
+		if h then return h end
+	end
+	return list[1]
+end
+function NS.SetViewGuild(g)
+	NS.gdb.view = g
+	NS.Changed()
+	if NS.Refresh then NS.Refresh() end
+end
+-- aktuelle Gilde merken, sobald das Spiel sie kennt
+local gev = CreateFrame("Frame")
+gev:RegisterEvent("PLAYER_GUILD_UPDATE")
+gev:RegisterEvent("GUILD_ROSTER_UPDATE")
+gev:RegisterEvent("PLAYER_ENTERING_WORLD")
+gev:SetScript("OnEvent", function(_, event)
+	local g = NS.CurGuild()
+	if g and NS.gdb then
+		NS.gdb.guilds = NS.gdb.guilds or {}
+		if not NS.gdb.guilds[g] then
+			NS.gdb.guilds[g] = true
+			NS.Changed()
+		end
+	end
+	if event == "PLAYER_GUILD_UPDATE" then NS.Changed() end
+end)
 function NS.OnStart(fn) NS.starts[#NS.starts + 1] = fn end
 
 SLASH_KEINEZEITGUILD1 = "/keinezeit"

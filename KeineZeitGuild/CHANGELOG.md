@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0
+- New part: guild bank. Stock, gold and history (with daily charts) for everyone with the addon, anywhere
+- Guild bank: officers can mark tabs as officer tabs, their content and history only go to officers
+- Guild bank: mark items, they glow at the guild bank (also in Baganator) and unmark themselves when taken
+- Guild bank: item tooltips everywhere show how many are in the guild bank, value of the bank from auction prices
+- Several guilds: each char is shared per guild, data stays separated per guild
+- Whisper: alts outside the guild can be made recognisable per guild, online state through a hidden channel
+- Professions: cooldowns in fixed columns, remind as warning text or window, filter for recipes none of your chars knows
+- Professions: star recipes as favourites, watched recipes give a notice once someone learns them
+- Members is its own part in the bar and in OneForAll, guild bank history shows whose alt someone is
+- Cooldowns as a data text for ElvUI, Titan Panel and other LibDataBroker bars
+- Guild bank: random enchant variants listed separately, value of the bank as a line in the statistics
+- OneForAll: on by default when installed
+- Notice when someone in the guild runs a newer version
+- Faster lists, safer syncing (future timestamps rejected, broken messages ignored)
+
 ## 1.1.1
 - Guild banner at the top of the window, on the General page and in OneForAll
 
