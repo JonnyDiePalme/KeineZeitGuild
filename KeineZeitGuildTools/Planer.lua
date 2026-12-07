@@ -161,7 +161,7 @@ local function cdb()
 	cp.use = cp.use or 1
 	cp.raidOff = cp.raidOff or {}
 	cp.fav = cp.fav or {}
-	cp.box = cp.box or { show = true, mode = "all", size = 32, locked = false }
+	cp.box = cp.box or { show = false, mode = "all", size = 32, locked = false }
 	-- wo die Box erscheint: standardmaessig nur im Raid
 	if cp.box.raid == nil then cp.box.raid = true end
 	if cp.box.dungeon == nil then cp.box.dungeon = false end
