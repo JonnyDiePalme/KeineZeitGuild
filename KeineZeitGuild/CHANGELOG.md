@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0
+- New part: Tools, with extra tools that can be switched on and off one by one
+- Raid Consumables: plan flasks, elixirs, food, scrolls and weapon buffs per spec, sorted by your spec with the WowSims defaults on top, own favourites
+- Raid Consumables: stacking rules from WowSims Forever and in game learning (shared with the guild), conflicting items are greyed out with the reason
+- Raid Consumables: movable on screen box with time left, remind mode, click uses the item (out of combat)
+- Consumables: supply list per spec with amounts, bags and bank, colours by how much you carry, own window on screen
+- Consumables: crafting view with all mats, costs (buy finished vs buy mats), who in the guild can craft it, shopping list window
+- Consumables: put the mats for an item into the trade window with one click, send missing mats to Auctionator as a shopping list
+- Raid buffs: tick the buffs you want, a window shows what is missing out of combat, only if someone in the group can give it, click asks in raid chat
+- Raid buffs: debuffs on the boss in combat, what replaces each other shares one field, stacks and time left, totems and shouts checked on you
+- Minimap button: right click for the Consumables window, shopping list and spec
+- The guild bank is now included in the CurseForge package
+- Data from WowSims Forever (MIT) and talent trees from WowSimsExporter (MIT)
+
 ## 1.2.0
 - New part: guild bank. Stock, gold and history (with daily charts) for everyone with the addon, anywhere
 - Guild bank: officers can mark tabs as officer tabs, their content and history only go to officers

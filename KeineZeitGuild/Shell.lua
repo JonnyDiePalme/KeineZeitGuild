@@ -325,8 +325,8 @@ local function makeList(parent, rowH, twoLine)
 				r.price:ClearAllPoints()
 				if r.two then
 					-- oben rechts der Bestand, unten rechts der Preis
-					r.right:SetPoint("TOPRIGHT", -4, -3)
-					r.price:SetPoint("BOTTOMRIGHT", -4, 3)
+					r.right:SetPoint("TOPRIGHT", -4 - (r.rightPad or 0), -3)
+					r.price:SetPoint("BOTTOMRIGHT", -4 - (r.rightPad or 0), 3)
 					r.text:SetPoint("TOPLEFT", left, -3)
 					r.text:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
 					r.sub:SetPoint("BOTTOMLEFT", left, 3)
@@ -1059,3 +1059,99 @@ local function drawGeneral()
 end
 NS.AddModule({ key = "general", bottom = true, icon = "Interface\\Icons\\INV_Misc_Gear_01",
 	name = function() return L.GENERAL end, frame = gen, refresh = drawGeneral })
+
+------------------------------------------------------------
+-- Was ist neu: einmal nach einem Update ein Fenster mit allem seit der zuletzt gesehenen Version
+------------------------------------------------------------
+local function vnum(v)
+	local a, b, c = tostring(v or "0"):match("^(%d+)%.?(%d*)%.?(%d*)")
+	return (tonumber(a) or 0) * 10000 + (tonumber(b) or 0) * 100 + (tonumber(c) or 0)
+end
+local news = CreateFrame("Frame", "KeineZeitGuildNews", UIParent, "BackdropTemplate")
+news:SetSize(460, 380)
+news:SetPoint("CENTER", 0, 60)
+news:SetFrameStrata("DIALOG")
+news:SetClampedToScreen(true)
+news:SetMovable(true)
+news:EnableMouse(true)
+news:RegisterForDrag("LeftButton")
+news:SetScript("OnDragStart", news.StartMoving)
+news:SetScript("OnDragStop", news.StopMovingOrSizing)
+news:Hide()
+tinsert(UISpecialFrames, "KeineZeitGuildNews")
+if news.SetBackdrop then
+	news:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+	news:SetBackdropColor(0.04, 0.04, 0.05, 0.97)
+	news:SetBackdropBorderColor(0.77, 0.12, 0.23, 0.9)
+end
+local newsTitle = news:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+newsTitle:SetPoint("TOPLEFT", 14, -12)
+newsTitle:SetPoint("RIGHT", -14, 0)
+newsTitle:SetJustifyH("LEFT")
+local newsScroll = CreateFrame("ScrollFrame", nil, news, "UIPanelScrollFrameTemplate")
+newsScroll:SetPoint("TOPLEFT", 10, -40)
+newsScroll:SetPoint("BOTTOMRIGHT", -30, 44)
+newsScroll.scrollBarHideable = true
+local newsChild = CreateFrame("Frame", nil, newsScroll)
+newsChild:SetSize(400, 10)
+newsScroll:SetScrollChild(newsChild)
+local newsText = newsChild:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+newsText:SetPoint("TOPLEFT", 4, -4)
+newsText:SetJustifyH("LEFT")
+newsText:SetSpacing(3)
+local newsOk = NS.MakeButton(news, 120, 24)
+newsOk:SetPoint("BOTTOMRIGHT", -12, 12)
+newsOk:SetScript("OnClick", function() news:Hide() end)
+local newsOpen = NS.MakeButton(news, 160, 24)
+newsOpen:SetPoint("RIGHT", newsOk, "LEFT", -8, 0)
+newsOpen:SetScript("OnClick", function()
+	news:Hide()
+	if NS.ToggleOwn then NS.ToggleOwn() end
+end)
+news:SetScript("OnHide", function()
+	if NS.gdb then NS.gdb.newsSeen = NS.VERSION end
+end)
+
+-- seen: zuletzt gesehene Version. Ohne (neu installiert) nur die aktuelle Version zeigen
+function NS.ShowNews(seen)
+	local cur = vnum(NS.VERSION)
+	local from = seen and vnum(seen) or (cur - 1)
+	local out = {}
+	for _, v in ipairs(NS.History or {}) do
+		local n = vnum(v[1])
+		if n > from and n <= cur then
+			if #out > 0 then out[#out + 1] = " " end
+			out[#out + 1] = "|cffffd100" .. v[1] .. "|r"
+			for _, line in ipairs(v[NS.Lang()] or v.en or {}) do out[#out + 1] = "- " .. line end
+		end
+	end
+	if #out == 0 then return false end
+	newsTitle:SetText(L.NEWS_TITLE:format(NS.VERSION))
+	newsOk:SetText(L.NEWS_OK)
+	newsOpen:SetText(L.NEWS_OPEN)
+	local w = 400
+	newsChild:SetWidth(w)
+	newsText:SetWidth(w - 8)
+	newsText:SetText(table.concat(out, "\n"))
+	newsChild:SetHeight(math.max(10, (newsText:GetStringHeight() or 10) + 12))
+	news:Show()
+	return true
+end
+
+NS.OnStart(function()
+	local seen = NS.gdb and NS.gdb.newsSeen
+	if seen and vnum(seen) >= vnum(NS.VERSION) then return end
+	-- etwas warten, nicht im Kampf
+	local function show()
+		if InCombatLockdown and InCombatLockdown() then
+			C_Timer.After(10, show)
+			return
+		end
+		-- wer schon eine Version vor 1.3.0 hatte (alte Daten da), bekommt alles seit 1.2.0 zu sehen:
+		-- die Gildenbank war bei CurseForge bis 1.3.0 nicht dabei
+		local from = seen
+		if not from and NS.gdb and NS.gdb.guilds and next(NS.gdb.guilds) then from = "1.1.1" end
+		if not NS.ShowNews(from) and NS.gdb then NS.gdb.newsSeen = NS.VERSION end
+	end
+	C_Timer.After(6, show)
+end)

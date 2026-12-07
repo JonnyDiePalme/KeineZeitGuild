@@ -89,6 +89,7 @@ local L = NS.L
 NS.AddTexts({
 	TITLE = "Keine Zeit Gilde", SETTINGS = "Einstellungen", GENERAL = "Allgemein",
 	MM_LEFT = "Linksklick: Fenster", MM_DRAG = "Ziehen: verschieben",
+	NEWS_TITLE = "Keine Zeit Guild %s: Was ist neu", NEWS_OK = "Alles klar", NEWS_OPEN = "Fenster öffnen",
 	OPT_LANG = "Sprache", OPT_AUTO = "Automatisch", OPT_THEME = "Aussehen", OPT_SCALE = "Grösse",
 	OPT_RESET_WIN = "Fenster zurücksetzen", OPT_MINIMAP = "Minimap Knopf anzeigen",
 	GUILD_VIEW = "Gilde: %s", GUILD_VIEW_TIP = "Welche Gilde du anschaust. Online und offline gibt es nur für die Gilde, in der du gerade bist, bei der anderen siehst du den letzten Stand.", GUILD_NOW = "(hier eingeloggt)",
@@ -103,6 +104,7 @@ NS.AddTexts({
 }, {
 	TITLE = "Keine Zeit Guild", SETTINGS = "Settings", GENERAL = "General",
 	MM_LEFT = "Left click: window", MM_DRAG = "Drag: move",
+	NEWS_TITLE = "Keine Zeit Guild %s: what is new", NEWS_OK = "Got it", NEWS_OPEN = "Open window",
 	OPT_LANG = "Language", OPT_AUTO = "Automatic", OPT_THEME = "Look", OPT_SCALE = "Size",
 	OPT_RESET_WIN = "Reset window", OPT_MINIMAP = "Show minimap button",
 	GUILD_VIEW = "Guild: %s", GUILD_VIEW_TIP = "Which guild you look at. Online and offline only exist for the guild you are in right now, for the other one you see the last known state.", GUILD_NOW = "(logged in here)",
@@ -118,6 +120,23 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.3.0",
+		de = {
+			"Neu: Tools. Ein eigener Teil mit Zusatz Tools, jedes einzeln ein und aus schaltbar",
+			"Raid Consumables: Flasks, Elixiere, Essen, Rollen und Waffenbuffs pro Spec planen wie bei WowSims, mit Stapelregeln. Box auf dem Bildschirm mit Restzeit, Klick benutzt das Item",
+			"Consumables: Vorrat pro Spec, was du dabei hast, was fehlt. Herstellen mit Mats, Kosten und wer es kann, Einkaufsliste, Mats im Handel einlegen, Liste an Auctionator",
+			"Raidbuffs: fehlende Buffs vor dem Kampf, Klick fragt im Raid Chat danach. Debuffs auf dem Boss im Kampf",
+			"Gildenbank ist jetzt im CurseForge Paket dabei (stand schon bei 1.2.0, fehlte aber im Paket)",
+			"Minimap Knopf: Rechtsklick für das Consumables Fenster und die Spec",
+		},
+		en = {
+			"New: Tools. Its own part with extra tools, each can be switched on and off",
+			"Raid Consumables: plan flasks, elixirs, food, scrolls and weapon buffs per spec like in WowSims, with stacking rules. On screen box with time left, click uses the item",
+			"Consumables: supply per spec, what you carry, what is missing. Crafting with mats, costs and who can make it, shopping list, put mats into trades, list to Auctionator",
+			"Raid buffs: missing buffs before the pull, click asks for them in raid chat. Debuffs on the boss in combat",
+			"Guild bank is now part of the CurseForge package (listed under 1.2.0, but it was missing from the package)",
+			"Minimap button: right click for the Consumables window and spec",
+		} },
 	{ "1.2.0",
 		de = {
 			"Neu: Gildenbank. Bestand, Gold, Verlauf mit Diagrammen, auch unterwegs. Offiziere können Fächer nur für Offiziere teilen",
@@ -185,7 +204,7 @@ local mb = CreateFrame("Button", "KeineZeitGPMinimapButton", Minimap)
 mb:SetSize(31, 31)
 mb:SetFrameStrata("MEDIUM")
 mb:SetFrameLevel(8)
-mb:RegisterForClicks("LeftButtonUp")
+mb:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 mb:RegisterForDrag("LeftButton")
 mb:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 local mbIcon = mb:CreateTexture(nil, "BACKGROUND")
@@ -213,7 +232,16 @@ mb:SetScript("OnDragStart", function(self)
 	end)
 end)
 mb:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-mb:SetScript("OnClick", function()
+-- Rechtsklick: Teile koennen sich hier anhaengen (zb Tools: Fenster ein und aus)
+NS.mmRight = {}
+function NS.AddMinimapRight(label, fn)
+	NS.mmRight[#NS.mmRight + 1] = { label = label, fn = fn }
+end
+mb:SetScript("OnClick", function(_, button)
+	if button == "RightButton" then
+		for _, r in ipairs(NS.mmRight) do pcall(r.fn) end
+		return
+	end
 	-- immer das eigene Fenster, auch wenn OneForAll eingestellt ist
 	if NS.ToggleOwn then NS.ToggleOwn() end
 end)
@@ -225,6 +253,10 @@ mb:SetScript("OnEnter", function(self)
 		GameTooltip:AddLine(L.STATUS:format(a, b), 1, 1, 1)
 	end
 	GameTooltip:AddLine(L.MM_LEFT, 0.7, 0.7, 0.7)
+	for _, r in ipairs(NS.mmRight or {}) do
+		local t = type(r.label) == "function" and r.label() or r.label
+		if t then GameTooltip:AddLine(t, 0.7, 0.7, 0.7) end
+	end
 	GameTooltip:AddLine(L.MM_DRAG, 0.7, 0.7, 0.7)
 	GameTooltip:Show()
 end)

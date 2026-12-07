@@ -3,6 +3,8 @@ package-as: KeineZeitGuild
 move-folders:
   KeineZeitGuild/KeineZeitGuild: KeineZeitGuild
   KeineZeitGuild/KeineZeitGuildProfessions: KeineZeitGuildProfessions
+  KeineZeitGuild/KeineZeitGuildbank: KeineZeitGuildbank
+  KeineZeitGuild/KeineZeitGuildTools: KeineZeitGuildTools
 
 manual-changelog:
   filename: KeineZeitGuild/CHANGELOG.md
@@ -11,8 +13,14 @@ manual-changelog:
 ignore:
   - README.md
   - .github
-  - KeineZeitGuildbank
   - KeineZeitGuildbankTest
+  - "KeineZeitGuildbank Ticket"
+  - Alternative Ticket
+  - Abfall
+  - Aufraeumen.bat
+  - Abfall_Liste.txt
+  - "zusatz tools"
+  - "Keine Zeit Guild Prüfbericht.docx"
   - KeineZeitGuildProfessions/Media/help_suche.png
   - KeineZeitGuildProfessions/Media/help_detail.png
   - KeineZeitGuildProfessions/Media/help_cd.png

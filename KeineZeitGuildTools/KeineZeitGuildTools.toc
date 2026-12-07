@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: Keine Zeit Guild Tools
+## Notes: Zusatz Tools im Fenster von Keine Zeit Guild: Raid Consumables, Consumables, Raidbuffs
+## Notes-enUS: Extra tools inside the Keine Zeit Guild window: raid consumables planner, consumables supply, raid buffs
+## Author: JonnyDiePalme
+## Version: 1.3.0
+## Dependencies: KeineZeitGuild
+## OptionalDeps: OneForAll, KeineZeitGuildProfessions, Auctionator
+## SavedVariables: KeineZeitGuildToolsDB
+## SavedVariablesPerCharacter: KeineZeitGuildToolsCharDB
+
+Locale.lua
+VerbrauchDaten.lua
+RaidbuffDaten.lua
+Talente.lua
+Core.lua
+Planer.lua
+Box.lua
+UI.lua
+Consumables.lua
+Raidbuffs.lua

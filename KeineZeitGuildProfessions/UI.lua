@@ -2153,6 +2153,9 @@ NS.AddModule({ key = "mem", order = 2, icon = "Interface\\Icons\\INV_Shirt_Guild
 		drawAll()
 	end,
 	hide = function()
+		-- nur aufraeumen, wenn Mitglieder wirklich offen war. Sonst versteckt das bei jedem Neuzeichnen
+		-- auch das Suchfeld der Berufe, und das verliert nach jedem Buchstaben den Cursor
+		if not memMode then return end
 		memMode = false
 		hideAll()
 	end,
