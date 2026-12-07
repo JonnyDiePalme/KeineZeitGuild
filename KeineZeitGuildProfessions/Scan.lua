@@ -942,6 +942,8 @@ function NS.Cooldowns(onlyMine)
 		end
 		local groups = {}
 		for id, finish in pairs(c.cds or {}) do
+			-- keine Berufs Abklingzeit dauert ueber 30 Tage: alter Wert mit uebergelaufenem Start (49,7 Tage zu viel)
+			if finish - now > 30 * 86400 then finish = finish - 4294967 end
 			local _, itemLine = NS.ItemCD(id)
 			local line = itemLine or lineOf[id] or NS.LineOf(id) or 0
 			local key = line .. ":" .. math.floor(finish / 120)
@@ -1082,7 +1084,12 @@ function NS.ScanItemCDs()
 			local finish = now
 			-- unter 2 Sekunden ist nur die globale Abklingzeit
 			if num(start) and num(duration) and duration > 2 and start > 0 then
-				finish = math.floor(now + start + duration - GetTime())
+				local left = start + duration - GetTime()
+				-- lange Abklingzeiten (Salzstreuer 3 Tage): nach einem Neustart vom PC kommt der Start
+				-- uebergelaufen zurueck, 2^32 Millisekunden (49,7 Tage) zu gross. Dann zurueckrechnen
+				if left > duration then left = left - 4294967.296 end
+				left = math.max(0, math.min(duration, left))
+				finish = math.floor(now + left)
 			end
 			if not c.cds[key] or math.abs(c.cds[key] - finish) > 90 and (finish > now or c.cds[key] > now) then
 				c.cds[key] = finish

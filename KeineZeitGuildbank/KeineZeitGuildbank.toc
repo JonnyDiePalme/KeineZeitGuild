@@ -3,7 +3,7 @@
 ## Notes: Mobile Gildenbank im Fenster von Keine Zeit Guild: Bestand für alle, überall
 ## Notes-enUS: Mobile guild bank inside the Keine Zeit Guild window: stock for everyone, anywhere
 ## Author: JonnyDiePalme
-## Version: 1.3.2
+## Version: 1.3.3
 ## Dependencies: KeineZeitGuild
 ## OptionalDeps: KeineZeitGuildProfessions, Baganator, OneForAll
 ## SavedVariables: KeineZeitGuildbankDB

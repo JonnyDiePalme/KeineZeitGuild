@@ -120,6 +120,13 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.3.3",
+		de = {
+			"Berufe: der Salzstreuer zeigte manchmal rund 50 Tage Abklingzeit statt der richtigen Zeit",
+		},
+		en = {
+			"Professions: the Salt Shaker sometimes showed about 50 days of cooldown instead of the real time",
+		} },
 	{ "1.3.2",
 		de = {
 			"Raid Consumables: Austausch mit WowSims. Ein Set dort exportieren und hier importieren oder umgekehrt, Knopf WowSims oben rechts",

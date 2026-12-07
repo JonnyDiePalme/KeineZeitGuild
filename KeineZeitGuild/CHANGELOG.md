@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.3
+- Professions: fixed the Salt Shaker cooldown sometimes showing about 50 days (item cooldown start wrapped after a PC restart)
+
 ## 1.3.2
 - Raid Consumables: exchange a set with WowSims (JSON export and import of the consumables), WowSims button at the top right
 - Raid Consumables: elixirs granting the same amount of a stat follow the WowSims rule, the one with fewer stats is marked as giving nothing (eg Greater Agility next to Mongoose)
