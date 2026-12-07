@@ -326,30 +326,67 @@ local function rowName(key)
 end
 
 -- field: { g = Gruppe } oder { idx = Stelle in der Liste } fuer ein freies Feld
-local function openPicker(anchor, set, row, field, spec)
+-- altFor: Alternativen zu diesem Item waehlen (Oder Feld). Klick nimmt dazu oder wieder raus
+local function openPicker(anchor, set, row, field, spec, altFor)
 	-- war die Auswahl gerade offen (Klick auf ein anderes Feld), gleich wieder auf
 	picker.closedAt = nil
 	picker:ClearAllPoints()
 	picker:SetAllPoints(side)
 	picker:SetFrameLevel((side:GetFrameLevel() or 1) + 20)
 	pickBack:SetText(L.CP_BACK)
-	picker.title:SetText(L.CP_PICK:format(field.g and P.GroupLabel(field.g) or rowName(row)))
+	if altFor then
+		picker.title:SetText(L.CP_ALT_HEAD:format(P.Name(altFor)))
+	else
+		picker.title:SetText(L.CP_PICK:format(field.g and P.GroupLabel(field.g) or rowName(row)))
+	end
+	local mainQ = altFor and P.Data.items[altFor] and P.Data.items[altFor].q
 	pickSearch:SetText("")
 	pickAll.text:SetText(L.CP_SHOW_ALL)
 	pickAll:SetChecked(state.pickAll and true or false)
 	picker.draw = function()
 		local filter = (pickSearch:GetText() or ""):lower()
 		local rows, hidden = {}, 0
+		local alts = {}
+		for _, a in ipairs(altFor and P.Alts(set, altFor) or {}) do alts[a] = true end
 		for _, id in ipairs(P.Candidates(row, field.g, spec)) do
 			local rel = P.Relevant(id, spec) or P.IsFav(id)
-			if not rel and not state.pickAll then
+			local it = P.Data.items[id]
+			local same = mainQ and it and it.q == mainQ or false
+			if id == altFor then
+				-- das Item selbst nicht als Alternative
+			elseif not rel and not state.pickAll and not same and not alts[id] then
 				hidden = hidden + 1
 			else
 				local name = P.Name(id)
-				if filter == "" or name:lower():find(filter, 1, true) then rows[#rows + 1] = { id = id, name = name, rel = rel } end
+				if filter == "" or name:lower():find(filter, 1, true) then rows[#rows + 1] = { id = id, name = name, rel = rel, same = same, isAlt = alts[id] } end
 			end
 		end
+		if altFor then
+			-- schon gewaehlte und gleichwertige laut WowSims zuerst
+			local a, b, c = {}, {}, {}
+			for _, d in ipairs(rows) do
+				if d.isAlt then a[#a + 1] = d elseif d.same then b[#b + 1] = d else c[#c + 1] = d end
+			end
+			rows = a
+			for _, d in ipairs(b) do rows[#rows + 1] = d end
+			for _, d in ipairs(c) do rows[#rows + 1] = d end
+		end
 		local list = set.rows[row]
+		-- was im Feld steht: dazu kann man Alternativen waehlen (Knopf neben dem Stern)
+		local fieldId = altFor
+		if not fieldId then
+			if field.g then
+				for _, v in ipairs(list) do
+					local o = P.Data.items[v]
+					if o and o.g == field.g then fieldId = v end
+				end
+			elseif field.idx then
+				fieldId = list[field.idx]
+			end
+		end
+		if P.ROW[row].weapon then fieldId = nil end
+		local fieldAlts = {}
+		for _, a in ipairs(fieldId and P.Alts(set, fieldId) or {}) do fieldAlts[a] = true end
 		pickList:Set(#rows, function(r, i)
 			local d = rows[i]
 			-- gegen das Set ohne das, was jetzt im Feld steht, pruefen
@@ -384,7 +421,14 @@ local function openPicker(anchor, set, row, field, spec)
 			end
 			local it = P.Item(d.id)
 			local star = P.Star(d.id, spec)
-			r.right:SetText((star and STAR .. " " or "") .. (lvl == "warn" and "|cffffd100!|r  " or "") .. (it.lvl and it.lvl > 0 and it.lvl or ""))
+			if altFor and (d.isAlt or d.same) then
+				r.right:SetText(d.isAlt and ("|cff40ff40" .. L.CP_ALT_IN .. "|r") or ("|cff40ff40" .. L.CP_SAME .. "|r"))
+				r.text:SetTextColor(q[1], q[2], q[3])
+				r.icon:SetDesaturated(false)
+				r.icon:SetAlpha(1)
+			else
+				r.right:SetText((star and STAR .. " " or "") .. (lvl == "warn" and "|cffffd100!|r  " or "") .. (it.lvl and it.lvl > 0 and it.lvl or ""))
+			end
 			r.right:SetTextColor(0.6, 0.6, 0.6)
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -401,6 +445,12 @@ local function openPicker(anchor, set, row, field, spec)
 				GameTooltip:Show()
 			end)
 			r:SetScript("OnClick", function()
+				if altFor then
+					-- Alternative dazu oder wieder raus, die Auswahl bleibt offen
+					P.ToggleAlt(set, altFor, d.id)
+					picker.draw()
+					return
+				end
 				if lvl == "block" then return end
 				P.Pick(set, row, d.id, field.idx)
 				picker:Hide()
@@ -433,6 +483,32 @@ local function openPicker(anchor, set, row, field, spec)
 			end)
 			sb:Show()
 			r.rightPad = 20
+			-- Oder: als Alternative zum Item im Feld dazu (eins davon reicht)
+			if fieldId and d.id ~= fieldId then
+				local ab = r.xb.alt
+				if not ab then
+					ab = CreateFrame("Button", nil, r)
+					ab:SetSize(16, 16)
+					ab:SetPoint("RIGHT", sb, "LEFT", -3, 0)
+					ab.txt = ab:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+					ab.txt:SetPoint("CENTER", 0, 1)
+					ab:SetScript("OnLeave", function() GameTooltip:Hide() end)
+					r.xb.alt = ab
+				end
+				local isAlt = fieldAlts[d.id]
+				ab.txt:SetText(isAlt and "|cff40ff40+|r" or "|cff808080+|r")
+				ab:SetScript("OnClick", function()
+					P.ToggleAlt(set, fieldId, d.id)
+					picker.draw()
+				end)
+				ab:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					GameTooltip:AddLine(isAlt and L.CP_ALT_OFF:format(P.Name(fieldId)) or L.CP_ALT_ON:format(P.Name(fieldId)), 1, 1, 1, true)
+					GameTooltip:Show()
+				end)
+				ab:Show()
+				r.rightPad = 40
+			end
 		end, hidden > 0 and L.CP_ONLY_OTHER or (P.ROW[row].weapon and L.CP_NO_WEAPON or L.CP_NONE))
 		pickAll:SetShown(hidden > 0 or state.pickAll)
 	end
@@ -515,15 +591,23 @@ local function paintSlot(b, set, r, field, id, spec, slot, step)
 	b:SetSize(slot, slot)
 	b.id = id
 	b.cap:Hide()
+	if b.alt then b.alt:SetText("") end
 	if id then
 		b.icon:SetTexture(P.Icon(id))
 		b.icon:SetDesaturated(false)
 		b.icon:SetAlpha(1)
 		b.icon:Show()
 		local lvl, why = P.Check(set, id, r.key)
-		local rem = P.Remaining(id, r.key)
+		local rem = P.RemainingAny(set, id, r.key)
+		local alts = P.Alts(set, id)
 		b.warn:SetShown(lvl ~= nil)
 		b.time:SetText(rem and P.FormatTime(rem) or "")
+		-- Oder Feld: kleine Zahl unten links, wie viele Alternativen
+		if not b.alt then
+			b.alt = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+			b.alt:SetPoint("TOPLEFT", 3, -2)
+		end
+		b.alt:SetText(alts and ("|cff40ff40+" .. #alts .. "|r") or "")
 		if lvl == "block" then edgeColor(b, 1, 0.2, 0.2, 1) else edgeColor(b, 0.25, 0.9, 0.3, 1) end
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -532,8 +616,14 @@ local function paintSlot(b, set, r, field, id, spec, slot, step)
 				GameTooltip:AddLine(" ")
 				GameTooltip:AddLine(why, 1, 0.82, 0, true)
 			end
+			if alts then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine(L.CP_ALT_LIST, 1, 0.82, 0)
+				for _, a in ipairs(alts) do GameTooltip:AddLine("  " .. P.Name(a), 1, 1, 1) end
+			end
 			GameTooltip:AddLine(" ")
 			GameTooltip:AddLine(L.CP_PICK_EMPTY .. "   " .. L.CP_PICK_CLEAR, 0.5, 0.8, 1)
+			if not r.weapon then GameTooltip:AddLine(L.CP_ALT_CLICK, 0.5, 0.8, 1) end
 			GameTooltip:Show()
 		end)
 	else
@@ -583,6 +673,11 @@ local function paintSlot(b, set, r, field, id, spec, slot, step)
 					end
 				end
 			end
+			return
+		end
+		-- Shift+Klick auf ein volles Feld: Alternativen (Oder Feld)
+		if id and IsShiftKeyDown() and not r.weapon then
+			openPicker(self, set, r.key, field, spec, id)
 			return
 		end
 		if not r.own then openPicker(self, set, r.key, field, spec) end
@@ -851,6 +946,51 @@ end)
 ------------------------------------------------------------
 local pages = { cp = cpPage }
 local draws = {}
+
+------------------------------------------------------------
+-- Hilfe: "?" oben rechts wie bei Berufe und Gildenbank, zeigt die Hilfe zum gewaehlten Tool
+------------------------------------------------------------
+local helpBtn = G.MakeButton(page, 24, 22)
+helpBtn:SetPoint("TOPRIGHT", G.MainWin, "TOPRIGHT", -4, -30)
+helpBtn:SetText("?")
+helpBtn:SetScript("OnClick", function()
+	state.help = not state.help
+	G.Refresh()
+end)
+helpBtn:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+	GameTooltip:AddLine(L.KT_HELP_TIP, 1, 1, 1)
+	GameTooltip:Show()
+end)
+helpBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+local helpBox = G.Panel(content)
+helpBox:SetAllPoints()
+helpBox:Hide()
+local helpScroll = CreateFrame("ScrollFrame", nil, helpBox, "UIPanelScrollFrameTemplate")
+helpScroll:SetPoint("TOPLEFT", 6, -8)
+helpScroll:SetPoint("BOTTOMRIGHT", -26, 8)
+local helpInner = CreateFrame("Frame", nil, helpScroll)
+helpInner:SetSize(100, 10)
+helpScroll:SetScrollChild(helpInner)
+-- Bilder der Hilfe (Media\help_cp_elvui.png usw.): Groesse des Inhalts und wie viel der Datei er fuellt
+local HELP_IMG = {}
+for _, k in ipairs({ "cp", "cs", "cscraft", "rb" }) do
+	for _, look in ipairs({ "elvui", "classic" }) do HELP_IMG[k .. "_" .. look] = { w = 1024, h = 623, u = 1, v = 0.6084 } end
+end
+local function drawHelp()
+	local all = L.KT_HELP
+	local secs = type(all) == "table" and (all[state.sel] or all.__set) or {}
+	local function lay()
+		local w = math.max(200, (helpScroll:GetWidth() or 400) - 20)
+		helpInner:SetWidth(w + 10)
+		local h = G.RenderHelp and G.RenderHelp(helpInner, w, secs, HELP_IMG, "Interface\\AddOns\\KeineZeitGuildTools\\Media\\") or 100
+		helpInner:SetHeight(math.max(100, h + 10))
+		if helpScroll.UpdateScrollChildRect then helpScroll:UpdateScrollChildRect() end
+	end
+	lay()
+	C_Timer.After(0.05, function() if helpBox:IsShown() then lay() end end)
+end
+helpBox:SetScript("OnSizeChanged", function(self) if self:IsVisible() then drawHelp() end end)
 -- weitere Tools haengen ihre Seite hier ein: Frame liegt rechts neben der Tool Liste
 T.UI = { content = content, check = check, QUALITY = QUALITY, SIDE_W = SIDE_W, STAR_TEX = STAR_TEX }
 function T.AddPage(key, frame, fn)
@@ -888,6 +1028,16 @@ local function draw()
 			G.Refresh()
 		end)
 	end, L.KT_OFF_ALL)
+	helpBtn:SetActive(state.help and true or false)
+	if state.help then
+		-- Hilfe statt der Seite, links bleibt die Liste: Klick auf ein Tool zeigt dessen Hilfe
+		setPage:Hide()
+		for _, f in pairs(pages) do f:Hide() end
+		helpBox:Show()
+		drawHelp()
+		return
+	end
+	helpBox:Hide()
 	setPage:SetShown(state.sel == "__set")
 	for key, f in pairs(pages) do f:SetShown(state.sel == key) end
 	if state.sel == "__set" then
@@ -908,6 +1058,7 @@ G.AddModule({
 	frame = page,
 	refresh = draw,
 	settings = function()
+		state.help = false
 		if state.sel == "__set" then state.sel = state.last else state.sel = "__set" end
 	end,
 	settingsOn = function() return state.sel == "__set" end,

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.4
+- Consumables: counts the stock of your alts too (bags, bank, mail, same realm and faction) and subtracts it, with a line per alt below each item
+- Consumables: own mail shows in the item line, mats show "need 20/20" with bags, bank and mail
+- Consumables: alternatives per entry (+ button), stock counts together, only the cheapest alternative (AH or crafting) is planned
+- Consumables: entries that are green (bags and bank above "Yellow below") are not planned any more, below that it fills up to the full amount
+- Consumables: vendor prices are learned at vendors, known vendor items (vials, spices, thread, flux) are not sent to Auctionator
+- Raid Consumables: or fields, add alternatives with the + next to the star in the picker (or shift click a slot), one of them is enough
+- Shopping list: item names that were not loaded yet ("Item 8846") now refresh
+- Help: "?" button for the tools too, help pages of all parts with pictures (ElvUI and Classic look)
+- What's new window: bigger, with pictures per version
+- OneForAll: addon version shown at the bottom right next to the OneForAll version
+
 ## 1.3.3
 - Professions: fixed the Salt Shaker cooldown sometimes showing about 50 days (item cooldown start wrapped after a PC restart)
 

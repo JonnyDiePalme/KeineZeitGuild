@@ -320,20 +320,26 @@ local helpBox = G.Panel(page)
 helpBox:SetPoint("TOPLEFT", 0, 0)
 helpBox:SetPoint("BOTTOMRIGHT", 0, FOOT)
 helpBox:Hide()
-local helpText = helpBox:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-helpText:SetPoint("TOPLEFT", 16, -14)
-helpText:SetPoint("RIGHT", -16, 0)
-helpText:SetJustifyH("LEFT")
-helpText:SetJustifyV("TOP")
-helpText:SetSpacing(4)
+-- mit Bildern (Media\help_bank_elvui.png usw.), darum zum Scrollen
+local helpScroll = CreateFrame("ScrollFrame", nil, helpBox, "UIPanelScrollFrameTemplate")
+helpScroll:SetPoint("TOPLEFT", 12, -10)
+helpScroll:SetPoint("BOTTOMRIGHT", -28, 8)
+local helpInner = CreateFrame("Frame", nil, helpScroll)
+helpInner:SetSize(100, 100)
+helpScroll:SetScrollChild(helpInner)
+local HELP_IMG = {
+	bank_elvui = { w = 1024, h = 623, u = 1, v = 0.6084 }, bank_classic = { w = 1024, h = 623, u = 1, v = 0.6084 },
+	bankstat_elvui = { w = 1024, h = 623, u = 1, v = 0.6084 }, bankstat_classic = { w = 1024, h = 623, u = 1, v = 0.6084 },
+}
 local function fillHelp()
-	local out = {}
-	for _, sec in ipairs(L.GB_HELP or {}) do
-		out[#out + 1] = "|cffffd100" .. sec[1] .. "|r"
-		for i = 2, #sec do out[#out + 1] = (sec[i]:gsub("%[(.-)%]", "|cff66bbff%1|r")) end
-		out[#out + 1] = " "
+	local function lay()
+		local w = math.max(200, (helpBox:GetWidth() or 600) - 50)
+		helpInner:SetWidth(w)
+		local h = G.RenderHelp and G.RenderHelp(helpInner, w, L.GB_HELP, HELP_IMG, "Interface\\AddOns\\KeineZeitGuildbank\\Media\\") or 100
+		helpInner:SetHeight(math.max(100, h))
 	end
-	helpText:SetText(table.concat(out, "\n"))
+	lay()
+	C_Timer.After(0.05, function() if helpBox:IsShown() then lay() end end)
 end
 
 ------------------------------------------------------------

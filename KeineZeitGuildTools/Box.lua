@@ -183,7 +183,7 @@ local function entries()
 	if not set then return out end
 	local o = opts()
 	for _, p in ipairs(P.Picks(set)) do
-		local rem = P.Remaining(p.id, p.row)
+		local rem = P.RemainingAny(set, p.id, p.row)
 		local want = true
 		if o.mode == "remind" then want = rem == nil or (rem > 0 and rem < 300) end
 		if want then out[#out + 1] = p end
@@ -230,8 +230,10 @@ local function layout()
 		v:ClearAllPoints()
 		local col, row = (i - 1) % per, math.floor((i - 1) / per)
 		v:SetPoint("TOPLEFT", 4 + col * (size + GAP), -4 - top - row * rowH)
-		v.id, v.row = p.id, p.row
-		v.icon:SetTexture(P.Icon(p.id))
+		-- Oder Feld: zeigt und benutzt das, was wirkt oder in den Taschen ist
+		local use = P.UseId(set, p.id, p.row)
+		v.id, v.row, v.main, v.set = use, p.row, p.id, set
+		v.icon:SetTexture(P.Icon(use))
 		v.hand:SetText(p.row == "mh" and L.CP_BOX_MH or p.row == "oh" and L.CP_BOX_OH or "")
 		local lvl, why = P.Check(set, p.id, p.row)
 		v.reason = why
@@ -269,9 +271,19 @@ function P.UpdateTimers(noLayout)
 			return
 		end
 	end
+	-- Oder Feld: ist jetzt ein anderes Item dran (getrunken, in die Taschen gekommen), neu aufbauen.
+	-- Nur ausserhalb vom Kampf, die Klickknoepfe sind im Kampf gesperrt
+	if not noLayout and not inCombat() then
+		for _, v in ipairs(shown) do
+			if v.id and v.main and v.set and P.Alts(v.set, v.main) and P.UseId(v.set, v.main, v.row) ~= v.id then
+				layout()
+				return
+			end
+		end
+	end
 	for _, v in ipairs(shown) do
 		if v.id then
-			local rem = P.Remaining(v.id, v.row)
+			local rem = v.main and v.set and P.RemainingAny(v.set, v.main, v.row) or P.Remaining(v.id, v.row)
 			v.rem = rem
 			local on = rem ~= nil
 			v.icon:SetDesaturated(not on)

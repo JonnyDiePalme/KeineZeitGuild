@@ -85,6 +85,81 @@ function C.Remove(id)
 		G.Changed()
 	end
 end
+-- Alternativen: ein Eintrag kann mehrere gleichwertige Items haben, gezaehlt wird zusammen
+function C.Ids(e)
+	local out = { e.id }
+	for _, a in ipairs(e.alts or {}) do out[#out + 1] = a end
+	return out
+end
+-- steht das Item schon irgendwo in der Liste (als Eintrag oder als Alternative)?
+function C.InList(id, spec)
+	for _, e in ipairs(C.List(spec)) do
+		if e.id == id then return e end
+		for _, a in ipairs(e.alts or {}) do
+			if a == id then return e end
+		end
+	end
+end
+function C.AddAlt(mainId, id, spec)
+	local e = nil
+	for _, x in ipairs(C.List(spec)) do
+		if x.id == mainId then e = x end
+	end
+	if not e or type(id) ~= "number" or C.InList(id, spec) then return false end
+	e.alts = e.alts or {}
+	e.alts[#e.alts + 1] = id
+	G.Changed()
+	return true
+end
+function C.RemoveAlt(mainId, id)
+	local e = find(mainId)
+	if not e or not e.alts then return end
+	for i = #e.alts, 1, -1 do
+		if e.alts[i] == id then table.remove(e.alts, i) end
+	end
+	if #e.alts == 0 then e.alts = nil end
+	G.Changed()
+end
+-- Bestand eines Eintrags: alle Alternativen zusammen
+function C.HaveAll(e)
+	local b, k, o, m = 0, 0, 0, 0
+	for _, id in ipairs(C.Ids(e)) do
+		local b1, k1, o1, m1 = C.Have(id)
+		b, k, o, m = b + b1, k + k1, o + o1, m + m1
+	end
+	return b, k, o, m
+end
+-- Preis pro Stueck: fertig im AH oder ueber die Mats, das Billigere. nil, wenn nichts bekannt
+function C.UnitCost(id)
+	local best, how = C.Price(id), "buy"
+	local rec = C.Recipe(id)
+	if rec and #rec.mats > 0 then
+		local sum = 0
+		for _, m in ipairs(rec.mats) do
+			local p = C.Price(m.id)
+			if not p then
+				sum = nil
+				break
+			end
+			sum = sum + p * m.count
+		end
+		if sum then
+			sum = sum / rec.per
+			if not best or sum < best then best, how = sum, "craft" end
+		end
+	end
+	return best, how
+end
+-- die guenstigste Alternative (ohne bekannte Preise die erste)
+function C.Cheapest(e)
+	if not e.alts or #e.alts == 0 then return e.id end
+	local bestId, bestCost = e.id, nil
+	for _, id in ipairs(C.Ids(e)) do
+		local c = C.UnitCost(id)
+		if c and (not bestCost or c < bestCost) then bestId, bestCost = id, c end
+	end
+	return bestId
+end
 -- quiet: nur speichern, ohne alles neu zu zeichnen (beim Tippen, sonst klemmt das naechste Feld kurz)
 function C.SetWant(id, n, quiet)
 	local e = find(id)
@@ -101,7 +176,11 @@ end
 function C.Receive(picks, spec)
 	local n = 0
 	for _, p in ipairs(picks or {}) do
-		if C.Add(p.id, 1, spec) then n = n + 1 end
+		if not C.InList(p.id, spec) and C.Add(p.id, 1, spec) then
+			n = n + 1
+			-- Oder Feld aus dem Planer: die anderen kommen als Alternativen dazu
+			for _, a in ipairs(p.alts or {}) do C.AddAlt(p.id, a, spec) end
+		end
 	end
 	return n
 end
@@ -115,29 +194,45 @@ local function count(id, bank)
 	if type(n) ~= "number" then n = G.Call("C_Item.GetItemCount", id, bank) end
 	return type(n) == "number" and n or 0
 end
+-- Rueckgabe: Taschen, Bank, woanders (andere Chars), Post (dieser Char)
 function C.Have(id)
 	local bags = count(id, false)
 	local d = db()
 	local bank = 0
+	local mine = C.MyInv and C.MyInv()
 	if bankOpen then
 		bank = math.max(0, count(id, true) - bags)
+	elseif mine and mine.bankT then
+		-- ganze Bank beim letzten Besuch gemerkt
+		bank = mine.bank[id] or 0
 	elseif d then
 		bank = d.bank[id] or math.max(0, count(id, true) - bags)
 	end
-	return bags, bank
+	local other = C.Elsewhere and C.Elsewhere(id) or 0
+	local mail = mine and mine.mail and mine.mail[id] or 0
+	return bags, bank, other, mail
+end
+-- eigene Bank und Post, nur was da ist: "   Bank 5   Post 40"
+function C.OwnText(bank, mail, bags)
+	local t = ""
+	if (bags or 0) > 0 then t = t .. "   " .. L.CS_AT_BAGS .. " " .. bags end
+	if (bank or 0) > 0 then t = t .. "   " .. L.CS_AT_BANK .. " " .. bank end
+	if (mail or 0) > 0 then t = t .. "   " .. L.CS_AT_MAIL .. " " .. mail end
+	return t ~= "" and ("|cff999999" .. t .. "|r") or ""
+end
+-- hinter "fehlen": eigene Post, nur wenn was da ist
+function C.ExtraText(it)
+	local t = ""
+	if it.nAlt then t = t .. "   |cff40ff40" .. L.CS_CHEAPEST_OF:format(it.nAlt) .. "|r" end
+	if (it.mail or 0) > 0 then t = t .. "   " .. L.CS_AT_MAIL .. " " .. it.mail end
+	return t
+end
+-- "Taschen 8   Bank 0", Post nur wenn was drin ist
+function C.HaveText(bags, bank, mail)
+	return L.CS_HAVE:format(bags, bank) .. ((mail or 0) > 0 and ("   " .. L.CS_AT_MAIL .. " " .. mail) or "")
 end
 local function rememberBank()
-	local d = db()
-	if not d or not bankOpen then return end
-	for s = 1, 2 do
-		for _, e in ipairs(d.lists[s]) do
-			d.bank[e.id] = math.max(0, count(e.id, true) - count(e.id, false))
-		end
-	end
-	-- Mats auch merken, die braucht die Herstellen Ansicht
-	for id in pairs(C.matIds or {}) do
-		d.bank[id] = math.max(0, count(id, true) - count(id, false))
-	end
+	if bankOpen and C.ScanBank then C.ScanBank() end
 end
 -- Farbe nach Anteil Taschen zu Soll
 function C.Color(have, want)
@@ -162,17 +257,71 @@ function C.Price(id)
 	priceCache[id] = { t = now, p = p }
 	return p
 end
+-- Haendler: was es beim Haendler gibt, kauft man dort. Preise lernt das Addon beim Haendler (Account weit),
+-- dazu eine Liste mit bekannten Haendler Sachen (Phiolen, Gewuerze, Faden, Flussmittel ...)
+local VENDOR_ITEMS = {
+	[3371] = true, [3372] = true, [8925] = true, [18256] = true,                     -- Phiolen
+	[2678] = true, [2692] = true, [3713] = true, [159] = true, [1179] = true, [4289] = true, -- Gewuerze, Wasser, Milch, Salz
+	[2320] = true, [2321] = true, [4291] = true, [8343] = true, [14341] = true,        -- Faden
+	[2324] = true, [2604] = true, [4340] = true,                                       -- Bleiche, Farben
+	[2880] = true, [3466] = true, [18567] = true, [3857] = true,                       -- Flussmittel, Kohle
+	[4399] = true, [4400] = true, [4470] = true, [11291] = true, [6217] = true,         -- Schaefte, Holz, Kupferrute
+}
+local function vendorDB()
+	local a = KeineZeitGuildToolsDB
+	if not a then return nil end
+	a.vendor = a.vendor or {}
+	return a.vendor
+end
+function C.VendorPrice(id)
+	local v = vendorDB()
+	return v and v[id] or nil
+end
+-- gibt es das beim Haendler (gelernt oder aus der Liste)?
+function C.IsVendor(id)
+	return C.VendorPrice(id) ~= nil or VENDOR_ITEMS[id] == true
+end
+function C.ScanMerchant()
+	local v = vendorDB()
+	local n = G.Call("GetMerchantNumItems")
+	if not v or type(n) ~= "number" then return end
+	for i = 1, n do
+		local _, _, price, qty, avail, _, _, ext = G.Call("GetMerchantItemInfo", i)
+		local id = G.Call("GetMerchantItemID", i)
+		if type(id) ~= "number" then
+			local link = G.Call("GetMerchantItemLink", i)
+			id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+		end
+		-- nur normale Ware ohne Begrenzung (keine Abzeichen, keine begrenzten Rezepte)
+		if id and type(price) == "number" and price > 0 and not ext and (avail == -1 or avail == nil) then
+			v[id] = price / math.max(1, type(qty) == "number" and qty or 1)
+		end
+	end
+	wipe(priceCache)
+end
 function C.PriceRaw(id)
-	if G.Price then
-		local p = G.Price(id)
-		if p then return p end
+	local ah
+	if G.Price then ah = G.Price(id) end
+	if not ah then
+		local api = Auctionator and Auctionator.API and Auctionator.API.v1
+		if api and api.GetAuctionPriceByItemID then
+			local ok, p = pcall(api.GetAuctionPriceByItemID, "KeineZeitGuildTools", id)
+			if ok and type(p) == "number" then ah = p end
+		end
 	end
-	local api = Auctionator and Auctionator.API and Auctionator.API.v1
-	if api and api.GetAuctionPriceByItemID then
-		local ok, p = pcall(api.GetAuctionPriceByItemID, "KeineZeitGuildTools", id)
-		if ok and type(p) == "number" then return p end
+	-- beim Haendler: dessen Preis, ausser das AH ist billiger
+	local v = C.VendorPrice(id)
+	if v and (not ah or v <= ah) then return v end
+	return ah
+end
+-- wird das beim Haendler gekauft (und nicht im AH)?
+function C.FromVendor(id)
+	local v = C.VendorPrice(id)
+	if v then
+		local p = C.Price(id)
+		return p == v
 	end
-	return nil
+	return VENDOR_ITEMS[id] == true
 end
 function C.Money(c)
 	if G.Money then return G.Money(c) end
@@ -211,11 +360,15 @@ function C.Plan()
 	local out = { items = {}, mats = {}, matOrder = {}, buyAll = 0, buyMats = 0, noPrice = false }
 	C.matIds = {}
 	for _, e in ipairs(d and C.List() or {}) do
-		local bags, bank = C.Have(e.id)
-		local miss = math.max(0, (e.want or 0) - bags - bank)
-		if miss > 0 then
-			local rec = C.Recipe(e.id)
-			local it = { id = e.id, miss = miss, rec = rec, price = C.Price(e.id) }
+		local bags, bank, other, mail = C.HaveAll(e)
+		local miss = math.max(0, (e.want or 0) - bags - bank - other - mail)
+		-- gruen (Taschen und Bank ueber "Gelb unter"): wird nicht nachgekauft. Darunter bis zur vollen Menge
+		local green = (e.want or 0) > 0 and (bags + bank) * 100 / e.want >= (d.yellow or 70)
+		if miss > 0 and not green then
+			-- bei Alternativen kommt der Rest komplett auf die guenstigste
+			local cid = C.Cheapest(e)
+			local rec = C.Recipe(cid)
+			local it = { id = cid, miss = miss, rec = rec, price = C.Price(cid), other = other, mail = mail, nAlt = e.alts and (#e.alts + 1) or nil }
 			if rec and #rec.mats > 0 then
 				it.crafts = math.ceil(miss / rec.per)
 				it.matCost = 0
@@ -229,7 +382,7 @@ function C.Plan()
 						out.matOrder[#out.matOrder + 1] = m.id
 					end
 					t.need = t.need + need
-					t.uses[#t.uses + 1] = { id = e.id, n = need }
+					t.uses[#t.uses + 1] = { id = cid, n = need }
 					local mp = C.Price(m.id)
 					if mp then it.matCost = it.matCost + mp * need else it.matNoPrice = true end
 				end
@@ -241,8 +394,9 @@ function C.Plan()
 	-- Mats: was ich schon habe, was noch zu kaufen ist
 	for _, id in ipairs(out.matOrder) do
 		local t = out.mats[id]
-		local bags, bank = C.Have(id)
-		t.have = bags + bank
+		local bags, bank, other, mail = C.Have(id)
+		t.have = bags + bank + other + mail
+		t.bags, t.bank, t.mail = bags, bank, mail
 		t.buy = math.max(0, t.need - t.have)
 		local p = C.Price(id)
 		if p then out.buyMats = out.buyMats + p * t.buy elseif t.buy > 0 then out.noPrice = true end
@@ -266,7 +420,8 @@ function C.ToAuctionator()
 	local plan = C.Plan()
 	local terms = {}
 	local function add(id, n)
-		if n <= 0 then return end
+		-- Haendler Ware kauft man nicht im AH
+		if n <= 0 or C.FromVendor(id) then return end
 		local name = P.Name(id)
 		local ok, s = pcall(api.ConvertToSearchString, "KeineZeitGuildTools", { searchString = name, isExact = true, quantity = n })
 		if ok and type(s) == "string" then terms[#terms + 1] = s end
@@ -302,6 +457,213 @@ end
 local function numSlots(bag)
 	if C_Container and C_Container.GetContainerNumSlots then return C_Container.GetContainerNumSlots(bag) or 0 end
 	return GetContainerNumSlots and GetContainerNumSlots(bag) or 0
+end
+
+------------------------------------------------------------
+-- Bestand aller eigenen Chars (gleicher Realm, gleiche Fraktion): Taschen, Bank, Post.
+-- Account weit gespeichert. Taschen beim Einloggen und wenn sich was aendert, Bank beim Besuch,
+-- Post beim Oeffnen vom Briefkasten
+------------------------------------------------------------
+-- alte Eintraege nur mit Vorname ("Bank"): ganzen Namen aus den bekannten eigenen Chars holen
+-- (Berufe kennt alle eigenen Chars mit Vor und Nachname) und umbenennen. Einmal pro Sitzung
+local elseCache = {}
+local fullDone, fullTried = false, -100
+local function fullNames(root)
+	local db = G.db
+	local known = {}
+	for _, t in ipairs({ db and db.myChars or {}, db and db.chars or {} }) do
+		for n in pairs(t) do
+			if type(n) == "string" then
+				local full = G.Short and G.Short(n) or n
+				local first = full:match("^(%S+) ")
+				if first then
+					-- gibt es zwei Chars mit dem gleichen Vornamen, lieber nichts raten
+					if known[first] and known[first] ~= full then known[first] = false else known[first] = full end
+				end
+			end
+		end
+	end
+	local done = true
+	for name, c in pairs(root) do
+		if type(name) == "string" and not name:find(" ") then
+			local full = known[name]
+			if full and not root[full] then
+				root[full] = c
+				root[name] = nil
+			elseif not full then
+				done = false
+			end
+		end
+	end
+	wipe(elseCache)
+	return done
+end
+local function invRoot()
+	local a = KeineZeitGuildToolsDB
+	if not a then return nil end
+	local realm = G.Call("GetRealmName")
+	local fac = G.Call("UnitFactionGroup", "player")
+	if type(realm) ~= "string" or type(fac) ~= "string" then return nil end
+	a.inv = a.inv or {}
+	local key = realm .. "|" .. fac
+	a.inv[key] = a.inv[key] or {}
+	local root = a.inv[key]
+	-- alle 10 Sekunden schauen, bis alle Namen ganz sind (Berufe laden die Chars evtl. spaeter)
+	if not fullDone and GetTime() - fullTried > 10 then
+		fullTried = GetTime()
+		fullDone = fullNames(root)
+	end
+	return root
+end
+-- ganzer Name (auf Forever Vor und Nachname, zb "Bank Samanoske"), ohne Realm
+local function myName()
+	local n = G.Me and G.Me()
+	if type(n) ~= "string" or n == "" then n = G.Call("UnitName", "player") end
+	if type(n) ~= "string" then return nil end
+	return G.Short and G.Short(n) or n
+end
+function C.MyInv()
+	local r, me = invRoot(), myName()
+	if not r or not me then return nil end
+	if not r[me] then
+		-- frueher nur mit Vorname gespeichert: uebernehmen
+		local first = G.Call("UnitName", "player")
+		if type(first) == "string" and first ~= me and r[first] then
+			r[me] = r[first]
+			r[first] = nil
+			wipe(elseCache)
+		end
+	end
+	r[me] = r[me] or { bags = {}, bank = {}, mail = {} }
+	return r[me], me
+end
+local function scan(bags)
+	local out = {}
+	for _, bag in ipairs(bags) do
+		for slot = 1, numSlots(bag) do
+			local id, cnt = bagInfo(bag, slot)
+			if id and cnt and cnt > 0 then out[id] = (out[id] or 0) + cnt end
+		end
+	end
+	return out
+end
+local function bagList()
+	local t = {}
+	for b = 0, NUM_BAG_SLOTS or 4 do t[#t + 1] = b end
+	return t
+end
+local function bankList()
+	local t = { BANK_CONTAINER or -1 }
+	local first = (NUM_BAG_SLOTS or 4) + 1
+	for b = first, first + (NUM_BANKBAGSLOTS or 6) - 1 do t[#t + 1] = b end
+	return t
+end
+function C.ScanBags()
+	local m = C.MyInv()
+	if not m then return end
+	m.bags = scan(bagList())
+	m.t = time()
+	wipe(elseCache)
+end
+function C.ScanBank()
+	local m = C.MyInv()
+	if not m then return end
+	m.bank = scan(bankList())
+	m.bankT = time()
+	wipe(elseCache)
+end
+function C.ScanMail()
+	local m = C.MyInv()
+	if not m then return end
+	local n = G.Call("GetInboxNumItems")
+	if type(n) ~= "number" then return end
+	local out = {}
+	for i = 1, n do
+		for a = 1, ATTACHMENTS_MAX_RECEIVE or 12 do
+			local link = G.Call("GetInboxItemLink", i, a)
+			local id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+			if id then
+				local r = { G.Call("GetInboxItem", i, a) }
+				-- neu: Name, ItemID, Icon, Anzahl. Alt: Name, Icon, Anzahl
+				local cnt = type(r[2]) == "number" and r[4] or r[3]
+				cnt = type(cnt) == "number" and cnt or 1
+				out[id] = (out[id] or 0) + cnt
+			end
+		end
+	end
+	m.mail = out
+	m.mailT = time()
+	wipe(elseCache)
+end
+-- Summe woanders: alles von den anderen Chars (Taschen, Bank, Post)
+function C.Elsewhere(id)
+	if elseCache[id] then return elseCache[id] end
+	local r, me = invRoot(), myName()
+	local n = 0
+	for name, c in pairs(r or {}) do
+		if name ~= me then
+			n = n + ((c.bags or {})[id] or 0) + ((c.bank or {})[id] or 0) + ((c.mail or {})[id] or 0)
+		end
+	end
+	elseCache[id] = n
+	return n
+end
+-- Wo liegt was: { { who, where, n }, ... }, dieser Char zuerst
+function C.Where(id)
+	local out = {}
+	local bags, bank = C.Have(id)
+	local me = myName()
+	if bags > 0 then out[#out + 1] = { me, L.CS_AT_BAGS, bags, true } end
+	if bank > 0 then out[#out + 1] = { me, L.CS_AT_BANK, bank, true } end
+	local r = invRoot() or {}
+	local mine = r[me or ""]
+	if mine and (mine.mail or {})[id] then out[#out + 1] = { me, L.CS_AT_MAIL, mine.mail[id], true } end
+	local names = {}
+	for name in pairs(r) do
+		if name ~= me then names[#names + 1] = name end
+	end
+	table.sort(names)
+	for _, name in ipairs(names) do
+		local c = r[name]
+		for _, w in ipairs({ { "bags", L.CS_AT_BAGS }, { "bank", L.CS_AT_BANK }, { "mail", L.CS_AT_MAIL } }) do
+			local v = (c[w[1]] or {})[id]
+			if v and v > 0 then out[#out + 1] = { name, w[2], v } end
+		end
+	end
+	return out
+end
+-- Zeilen unter einem Item: pro Char "Name   Taschen 6   Bank 3   Post 2".
+-- nur Twinks, der eigene Char steht schon in der Zeile darueber
+function C.WhereRows(id)
+	local by, order = {}, {}
+	for _, w in ipairs(C.Where(id)) do
+		-- nur Twinks: was der eigene Char hat (Taschen, Bank, Post), steht schon in der Zeile darueber
+		local skip = w[4]
+		if not skip then
+			if not by[w[1]] then
+				by[w[1]] = {}
+				order[#order + 1] = w[1]
+			end
+			table.insert(by[w[1]], w[2] .. " " .. w[3])
+		end
+	end
+	local out = {}
+	for _, n in ipairs(order) do out[#out + 1] = n .. ":   " .. table.concat(by[n], "   ") end
+	return out
+end
+-- Tooltip Zeilen: wo liegt was
+function C.AddWhere(tt, id)
+	local list = C.Where(id)
+	if #list == 0 then return end
+	tt:AddLine(" ")
+	tt:AddLine(L.CS_WHERE, 1, 0.82, 0)
+	for _, w in ipairs(list) do
+		if w[4] then
+			tt:AddDoubleLine(w[1] .. " (" .. w[2] .. ")", tostring(w[3]), 0.4, 1, 0.4, 1, 1, 1)
+		else
+			tt:AddDoubleLine(w[1] .. " (" .. w[2] .. ")", tostring(w[3]), 0.55, 0.75, 1, 1, 1, 1)
+		end
+	end
 end
 local function pickup(bag, slot)
 	if C_Container and C_Container.PickupContainerItem then return C_Container.PickupContainerItem(bag, slot) end
@@ -405,9 +767,11 @@ function C.Enable(on)
 	if on and not running then
 		running = true
 		for _, e in ipairs({ "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
-			"TRADE_SHOW", "TRADE_CLOSED", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_ACCEPT_UPDATE" }) do
+			"TRADE_SHOW", "TRADE_CLOSED", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_ACCEPT_UPDATE", "GET_ITEM_INFO_RECEIVED",
+			"MAIL_INBOX_UPDATE", "MAIL_SHOW", "MERCHANT_SHOW", "MERCHANT_UPDATE" }) do
 			pcall(ev.RegisterEvent, ev, e)
 		end
+		C_Timer.After(3, function() if C.ScanBags then C.ScanBags() end end)
 		C_Timer.After(2, function() if C.LayoutWin then C.LayoutWin() end end)
 	elseif not on and running then
 		running = false
@@ -416,7 +780,7 @@ function C.Enable(on)
 		if C.Win then C.Win:Hide() end
 	end
 end
-local redrawQueued = false
+local redrawQueued, bagsQueued = false, false
 local function redraw()
 	if redrawQueued then return end
 	redrawQueued = true
@@ -432,7 +796,7 @@ ev:SetScript("OnEvent", function(_, event, a, b)
 		bankOpen = true
 		rememberBank()
 	elseif event == "BANKFRAME_CLOSED" then
-		rememberBank()
+		-- beim Schliessen nicht mehr lesen: dann ist die Bank oft schon leer. Aenderungen kamen vorher schon
 		bankOpen = false
 	elseif event == "TRADE_SHOW" then
 		-- "Handel abgeschlossen" kommt als Info Meldung: nur waehrend dem Handel zuhoeren, die kommen sonst sehr oft
@@ -465,6 +829,23 @@ ev:SetScript("OnEvent", function(_, event, a, b)
 		end
 		return
 	end
+	if event == "MAIL_INBOX_UPDATE" or event == "MAIL_SHOW" then
+		C.ScanMail()
+	elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
+		-- Haendler Preise merken
+		C.ScanMerchant()
+	elseif event == "BAG_UPDATE_DELAYED" then
+		-- Taschen merken, gebuendelt (kommt beim Looten oft)
+		if not bagsQueued then
+			bagsQueued = true
+			C_Timer.After(2, function()
+				bagsQueued = false
+				C.ScanBags()
+			end)
+		end
+	end
+	-- Namen nachgeladen (sonst steht "Item 8846"): nur neu zeichnen, wenn Liste oder Seite offen ist
+	if event == "GET_ITEM_INFO_RECEIVED" and not ((C.Shop and C.Shop:IsShown()) or (C.page and C.page:IsVisible())) then return end
 	if bankOpen and (event == "BAG_UPDATE_DELAYED" or event == "PLAYERBANKSLOTS_CHANGED") then rememberBank() end
 	redraw()
 end)
@@ -537,9 +918,11 @@ local function makeIcon(i)
 		if not self.id then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:SetItemByID(self.id)
-		local bags, bank = C.Have(self.id)
+		local bags, bank, _, mail
+		if self.e then bags, bank, _, mail = C.HaveAll(self.e) else bags, bank, _, mail = C.Have(self.id) end
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine(L.CS_HAVE:format(bags, bank) .. "   " .. L.CS_WANT:format(self.want or 0), 1, 1, 1)
+		GameTooltip:AddLine(C.HaveText(bags, bank, mail) .. "   " .. L.CS_WANT:format(self.want or 0), 1, 1, 1)
+		C.AddWhere(GameTooltip, self.id)
 		GameTooltip:AddLine(L.CS_WIN_TIP, 0.5, 0.8, 1, true)
 		GameTooltip:Show()
 	end)
@@ -566,7 +949,13 @@ function C.LayoutWin()
 	local n = 0
 	-- das Fenster zeigt die gewaehlte Spec (ohne Wahl die aktive)
 	for _, e in ipairs(C.List()) do
-		local bags = C.Have(e.id)
+		local bags = C.HaveAll(e)
+		-- Bild: die Alternative, von der man am meisten dabei hat, sonst die guenstigste
+		local showId, most = C.Cheapest(e), 0
+		for _, id in ipairs(C.Ids(e)) do
+			local b = C.Have(id)
+			if b > most then showId, most = id, b end
+		end
 		-- nur was fehlt: genug in den Taschen faellt raus
 		if not (o.missing and bags >= (e.want or 0)) then
 			n = n + 1
@@ -575,8 +964,8 @@ function C.LayoutWin()
 			v:ClearAllPoints()
 			local col, row = (n - 1) % per, math.floor((n - 1) / per)
 			v:SetPoint("TOPLEFT", 4 + col * (size + 4), -4 - row * (size + 18))
-			v.id, v.want = e.id, e.want
-			v.icon:SetTexture(P.Icon(e.id))
+			v.id, v.want, v.e = showId, e.want, e
+			v.icon:SetTexture(P.Icon(showId))
 			local r, g, b = C.Color(bags, e.want)
 			v.num:SetText(("%d/%d"):format(bags, e.want or 0))
 			v.num:SetTextColor(r, g, b)
@@ -788,24 +1177,35 @@ function C.DrawShop()
 	local rows = {}
 	for _, it in ipairs(plan.items) do
 		rows[#rows + 1] = { kind = "item", it = it }
+		for _, w in ipairs(C.WhereRows(it.id)) do rows[#rows + 1] = { kind = "where", text = w, indent = 27 } end
 		if it.crafts then
 			for _, m in ipairs(it.rec.mats) do
-				local bags = C.Have(m.id)
-				rows[#rows + 1] = { kind = "mat", id = m.id, n = m.count * it.crafts, bags = bags }
+				local bags, bank, other, mail = C.Have(m.id)
+				rows[#rows + 1] = { kind = "mat", id = m.id, n = m.count * it.crafts, bags = bags, bank = bank, mail = mail }
+				for _, w in ipairs(C.WhereRows(m.id)) do rows[#rows + 1] = { kind = "where", text = w, indent = 47 } end
 			end
 		end
 	end
 	shopList:Set(#rows, function(r, i)
 		local d = rows[i]
-		if d.kind == "item" then
+		if d.kind == "where" then
+			r.hasIcon = false
+			r.two = false
+			r.indent = d.indent
+			r.h = 16
+			r.text:SetText(d.text)
+			r.text:SetTextColor(0.55, 0.75, 1)
+		elseif d.kind == "item" then
 			local it = d.it
 			r.icon:SetTexture(P.Icon(it.id))
 			r.text:SetText(P.Name(it.id))
 			r.text:SetTextColor(1, 0.82, 0)
-			r.sub:SetText(it.crafts and L.CS_MISS_CRAFT:format(it.miss, it.crafts) or L.CS_MISS_BUY:format(it.miss))
+			r.sub:SetText((it.crafts and L.CS_MISS_CRAFT:format(it.miss, it.crafts) or L.CS_MISS_BUY:format(it.miss)) ..
+				C.ExtraText(it))
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 				GameTooltip:SetItemByID(it.id)
+				C.AddWhere(GameTooltip, it.id)
 				GameTooltip:Show()
 			end)
 			if it.crafts then
@@ -833,7 +1233,9 @@ function C.DrawShop()
 			r.indent = 20
 			r.two = false
 			r.icon:SetTexture(P.Icon(d.id))
-			r.text:SetText(P.Name(d.id))
+			-- eigene Bank und Post grau dahinter (muessen noch in die Taschen), Twinks in den Zeilen darunter
+			r.text:SetText(P.Name(d.id) .. (C.FromVendor(d.id) and ("  |cffd0b070" .. L.CS_VENDOR .. "|r") or "") ..
+				C.OwnText(d.bank, d.mail))
 			r.text:SetTextColor(0.85, 0.85, 0.85)
 			r.right:SetText(("x%d"):format(d.n))
 			if d.bags >= d.n then r.right:SetTextColor(0.3, 1, 0.3) else r.right:SetTextColor(1, 0.3, 0.3) end
@@ -841,6 +1243,7 @@ function C.DrawShop()
 				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 				GameTooltip:SetItemByID(d.id)
 				GameTooltip:AddLine(L.CS_IN_BAGS:format(d.bags), 1, 1, 1)
+				C.AddWhere(GameTooltip, d.id)
 				GameTooltip:Show()
 			end)
 		end
@@ -923,7 +1326,8 @@ local function takeCursor()
 	local kind, itemID = GetCursorInfo()
 	if kind == "item" and type(itemID) == "number" then
 		ClearCursor()
-		C.Add(itemID, 1)
+		-- Auswahl fuer eine Alternative offen: als Alternative dazu
+		if state.altFor and C.PickerOpen and C.PickerOpen() then C.AddAlt(state.altFor, itemID) else C.Add(itemID, 1) end
 		return true
 	end
 end
@@ -1046,9 +1450,11 @@ setWidgets[#setWidgets + 1] = clearBtn
 ------------------------------------------------------------
 -- rechts: Auswahl zum Hinzufuegen (liegt ueber den Einstellungen)
 ------------------------------------------------------------
+local openPicker
 local picker = CreateFrame("Frame", nil, page, "BackdropTemplate")
 picker:Hide()
 G.Popup(picker)
+C.PickerOpen = function() return picker:IsShown() end
 picker.title = picker:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 picker.title:SetPoint("TOPLEFT", 10, -12)
 local pickBack = G.MakeButton(picker, 70, 20)
@@ -1081,7 +1487,10 @@ local function candidates()
 	return out
 end
 local function drawPicker()
-	picker.title:SetText(L.CS_ADD)
+	-- Alternative zu einem Eintrag: gleichwertige laut WowSims zuerst und markiert
+	local altFor = state.altFor
+	local mainIt = altFor and D.items[altFor]
+	picker.title:SetText(altFor and L.CS_ALT_HEAD:format(P.Name(altFor)) or L.CS_ADD)
 	pickBack:SetText(L.CP_BACK)
 	local f = (search:GetText() or ""):lower()
 	local rows = {}
@@ -1089,26 +1498,38 @@ local function drawPicker()
 		local name = P.Name(c.id)
 		if f == "" or name:lower():find(f, 1, true) then
 			c.name = name
-			rows[#rows + 1] = c
+			local it = D.items[c.id]
+			c.same = mainIt and mainIt.q and it and it.q == mainIt.q and c.id ~= altFor or nil
+			-- Alternative: nur gleiche Art (Essen zu Essen)
+			if not (mainIt and (not it or it.t ~= mainIt.t or c.id == altFor)) then rows[#rows + 1] = c end
 		end
+	end
+	if altFor then
+		local first, rest = {}, {}
+		for _, c in ipairs(rows) do
+			if c.same then first[#first + 1] = c else rest[#rest + 1] = c end
+		end
+		for _, c in ipairs(rest) do first[#first + 1] = c end
+		rows = first
 	end
 	pickList:Set(#rows, function(r, i)
 		local d = rows[i]
-		local inList = find(d.id) ~= nil
+		local inList = C.InList(d.id) ~= nil
 		r.icon:SetTexture(P.Icon(d.id))
 		r.icon:SetDesaturated(inList)
 		r.text:SetText(d.name)
 		local q = U.QUALITY[P.Quality(d.id)] or U.QUALITY[1]
 		if inList then r.text:SetTextColor(0.45, 0.45, 0.45) else r.text:SetTextColor(q[1], q[2], q[3]) end
-		r.right:SetText(inList and L.CS_IN_LIST or (d.reagent and L.CS_REAGENT or ""))
-		r.right:SetTextColor(0.6, 0.6, 0.6)
+		r.right:SetText(inList and L.CS_IN_LIST or (d.same and L.CS_SAME) or (d.reagent and L.CS_REAGENT or ""))
+		if d.same and not inList then r.right:SetTextColor(0.3, 1, 0.3) else r.right:SetTextColor(0.6, 0.6, 0.6) end
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 			GameTooltip:SetItemByID(d.id)
 			GameTooltip:Show()
 		end)
 		r:SetScript("OnClick", function()
-			if not inList then C.Add(d.id, 1) end
+			if inList then return end
+			if altFor then C.AddAlt(altFor, d.id) else C.Add(d.id, 1) end
 		end)
 	end, L.CP_NONE)
 end
@@ -1116,8 +1537,9 @@ search:SetScript("OnTextChanged", function(self)
 	self.clear:SetShown((self:GetText() or "") ~= "")
 	if picker:IsShown() then drawPicker() end
 end)
-addBtn:SetScript("OnClick", function()
+openPicker = function(altFor)
 	-- aus der Herstellen Ansicht zurueck zur Liste, dann die Auswahl rechts
+	state.altFor = altFor
 	if state.craft then
 		state.craft = false
 		G.Refresh()
@@ -1129,7 +1551,10 @@ addBtn:SetScript("OnClick", function()
 	search:SetText("")
 	picker:Show()
 	drawPicker()
-end)
+end
+addBtn:SetScript("OnClick", function() openPicker(nil) end)
+C.OpenPicker = function(altFor) openPicker(altFor) end
+C.PickerTitle = function() return picker.title:GetText() end
 
 ------------------------------------------------------------
 -- rechts in der Herstellen Ansicht: wer kann das gewaehlte Item herstellen
@@ -1260,9 +1685,14 @@ local function rowButtons(r)
 		del:SetText("x")
 		del:SetPoint("RIGHT", -4, 0)
 		r.xb.del = del
+		-- +: Alternative dazu
+		local plus = G.MakeButton(r, 20, 18)
+		plus:SetText("+")
+		plus:SetPoint("RIGHT", del, "LEFT", -3, 0)
+		r.xb.plus = plus
 		-- Menge direkt eintippen
 		local bg, box = G.EditBox(r, 44, false)
-		bg:SetPoint("RIGHT", del, "LEFT", -6, 0)
+		bg:SetPoint("RIGHT", plus, "LEFT", -6, 0)
 		box:SetNumeric(true)
 		box:SetMaxLetters(4)
 		box:SetJustifyH("CENTER")
@@ -1291,19 +1721,102 @@ local function rowButtons(r)
 	end
 	return r.xb
 end
+-- kleines x fuer Zeilen von Alternativen
+local function altDel(r)
+	r.xb = r.xb or {}
+	if not r.xb.altDel then
+		local b = G.MakeButton(r, 20, 18)
+		b:SetText("x")
+		b:SetPoint("RIGHT", -4, 0)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		r.xb.altDel = b
+	end
+	return r.xb.altDel
+end
 local function drawList()
-	local d = db()
 	local cur = C.List()
-	list:Set(#cur, function(r, i)
-		local e = cur[i]
-		local bags, bank = C.Have(e.id)
-		r.icon:SetTexture(P.Icon(e.id))
-		r.text:SetText(P.Name(e.id))
-		local q = U.QUALITY[P.Quality(e.id)] or U.QUALITY[1]
+	-- unter jedem Eintrag: die Alternativen (mit eigenem Bestand) und wo noch was liegt (Twinks)
+	local rows = {}
+	for i, e in ipairs(cur) do
+		rows[#rows + 1] = { e = e, i = i }
+		if e.alts and #e.alts > 0 then
+			local cheap = C.Cheapest(e)
+			for _, id in ipairs(C.Ids(e)) do
+				rows[#rows + 1] = { alt = id, e = e, cheap = id == cheap }
+				for _, t in ipairs(C.WhereRows(id)) do rows[#rows + 1] = { where = t, indent = 43 } end
+			end
+		else
+			-- faengt genau dort an, wo "Taschen" steht
+			for _, t in ipairs(C.WhereRows(e.id)) do rows[#rows + 1] = { where = t, indent = 27 } end
+		end
+	end
+	list:Set(#rows, function(r, ri)
+		local row = rows[ri]
+		if row.where then
+			r.hasIcon = false
+			r.two = false
+			r.indent = row.indent
+			r.h = 16
+			r.text:SetText(row.where)
+			r.text:SetTextColor(0.55, 0.75, 1)
+			return
+		end
+		if row.alt then
+			-- eine Alternative: kleiner, eingerueckt, mit eigenem Bestand
+			local id, e = row.alt, row.e
+			local b, k, _, m = C.Have(id)
+			r.two = false
+			r.indent = 24
+			r.h = 22
+			r.icon:SetTexture(P.Icon(id))
+			r.text:SetText(P.Name(id) .. "   |cff999999" .. C.HaveText(b, k, m) .. "|r")
+			local q = U.QUALITY[P.Quality(id)] or U.QUALITY[1]
+			r.text:SetTextColor(q[1], q[2], q[3])
+			if row.cheap then
+				r.right:SetText(L.CS_CHEAPEST)
+				r.right:SetTextColor(0.3, 1, 0.3)
+			end
+			local x = altDel(r)
+			x:SetScript("OnClick", function()
+				if id == e.id then
+					-- die erste raus: die naechste Alternative wird zum Eintrag
+					local nxt = table.remove(e.alts, 1)
+					e.id = nxt
+					if #e.alts == 0 then e.alts = nil end
+					G.Changed()
+				else
+					C.RemoveAlt(e.id, id)
+				end
+			end)
+			x:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine(L.CS_ALT_REMOVE, 1, 1, 1)
+				GameTooltip:Show()
+			end)
+			x:Show()
+			r.rightPad = 26
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetItemByID(id)
+				local c, how = C.UnitCost(id)
+				if c then GameTooltip:AddLine(L.CS_UNIT_COST:format(C.Money(math.floor(c + 0.5)), how == "craft" and L.CS_HOW_CRAFT or L.CS_HOW_BUY), 1, 1, 1) end
+				C.AddWhere(GameTooltip, id)
+				GameTooltip:Show()
+			end)
+			return
+		end
+		local e, i = row.e, row.i
+		local group = e.alts and #e.alts > 0
+		local showId = group and C.Cheapest(e) or e.id
+		local bags, bank, other, mail = C.HaveAll(e)
+		r.icon:SetTexture(P.Icon(showId))
+		r.text:SetText(P.Name(showId) .. (group and ("  |cff999999" .. L.CS_ALTS:format(#e.alts + 1) .. "|r") or ""))
+		local q = U.QUALITY[P.Quality(showId)] or U.QUALITY[1]
 		r.text:SetTextColor(q[1], q[2], q[3])
-		r.sub:SetText(L.CS_HAVE:format(bags, bank))
-		local cr, cg, cb = C.Color(bags, e.want)
-		r.right:SetText(("%d/%d"):format(bags, e.want))
+		r.sub:SetText(C.HaveText(bags, bank, mail))
+		-- Farbe und Zahl: Taschen und Bank von diesem Char
+		local cr, cg, cb = C.Color(bags + bank, e.want)
+		r.right:SetText(("%d/%d"):format(bags + bank, e.want))
 		r.right:SetTextColor(cr, cg, cb)
 		local xb = rowButtons(r)
 		local box = xb.wantBox
@@ -1312,10 +1825,10 @@ local function drawList()
 		C.boxes[i] = box
 		-- nach dem Tippen nur diese Zeile auffrischen
 		box.update = function()
-			local b2 = C.Have(e.id)
+			local b2, k2 = C.HaveAll(e)
 			box.want = e.want
-			local cr2, cg2, cb2 = C.Color(b2, e.want)
-			r.right:SetText(("%d/%d"):format(b2, e.want))
+			local cr2, cg2, cb2 = C.Color(b2 + k2, e.want)
+			r.right:SetText(("%d/%d"):format(b2 + k2, e.want))
 			r.right:SetTextColor(cr2, cg2, cb2)
 		end
 		if not box:HasFocus() then box:SetText(tostring(e.want)) end
@@ -1329,10 +1842,19 @@ local function drawList()
 		end)
 		xb.del:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		xb.del:Show()
-		r.rightPad = 80
+		xb.plus:SetScript("OnClick", function() openPicker(e.id) end)
+		xb.plus:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(L.CS_ALT_ADD, 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		xb.plus:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		xb.plus:Show()
+		r.rightPad = 104
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetItemByID(e.id)
+			GameTooltip:SetItemByID(showId)
+			if not group then C.AddWhere(GameTooltip, e.id) else GameTooltip:AddLine(L.CS_ALT_TIP, 0.5, 0.8, 1, true) end
 			GameTooltip:Show()
 		end)
 	end, L.CS_EMPTY)
@@ -1353,8 +1875,11 @@ local function drawCraft()
 			for _, id in ipairs(plan.matOrder) do
 				local t = plan.mats[id]
 				local p = C.Price(id)
-				rows[#rows + 1] = { kind = "mat", id = id, text = P.Name(id), sub = L.CS_MAT_HAVE:format(t.need, t.have),
-					right = t.buy > 0 and L.CS_BUY:format(t.buy, p and C.Money(p * t.buy) or L.CS_NO_PRICE) or L.CS_ENOUGH, ok = t.buy == 0 }
+				-- "brauchst 20/20   Taschen 20   Post 20": wie viel gedeckt ist, dann wo es bei dir liegt
+				rows[#rows + 1] = { kind = "mat", id = id, text = P.Name(id), sub = L.CS_MAT_HAVE:format(math.min(t.have, t.need), t.need) ..
+					C.OwnText(t.bank, t.mail, t.bags),
+					right = t.buy > 0 and (C.FromVendor(id) and L.CS_BUY_VENDOR or L.CS_BUY):format(t.buy, p and C.Money(p * t.buy) or L.CS_NO_PRICE) or L.CS_ENOUGH, ok = t.buy == 0 }
+				for _, w in ipairs(C.WhereRows(id)) do rows[#rows + 1] = { kind = "where", text = w } end
 			end
 		end
 	end
@@ -1369,7 +1894,9 @@ local function drawCraft()
 				if it.crafts then
 					local cheapMats = it.price and not it.matNoPrice and (it.matCost or 0) < it.price * it.miss
 					local cheapBuy = it.price and not it.matNoPrice and not cheapMats
-					rows[#rows + 1] = { kind = "item", id = it.id, text = pre .. P.Name(it.id), sub = L.CS_MISS_CRAFT:format(it.miss, it.crafts) }
+					rows[#rows + 1] = { kind = "item", id = it.id, text = pre .. P.Name(it.id), sub = L.CS_MISS_CRAFT:format(it.miss, it.crafts) ..
+						C.ExtraText(it) }
+					for _, w in ipairs(C.WhereRows(it.id)) do rows[#rows + 1] = { kind = "where", text = w } end
 					if itOpen then
 						rows[#rows + 1] = { kind = "info", text = L.CS_COST_BUY:format(buy) .. (cheapBuy and ("  " .. L.CS_CHEAPER) or "") }
 						rows[#rows + 1] = { kind = "info", text = L.CS_COST_MATS:format(it.matNoPrice and L.CS_NO_PRICE or C.Money(it.matCost or 0)) ..
@@ -1379,7 +1906,9 @@ local function drawCraft()
 						end
 					end
 				else
-					rows[#rows + 1] = { kind = "item", id = it.id, text = pre .. P.Name(it.id), sub = L.CS_MISS_BUY:format(it.miss) }
+					rows[#rows + 1] = { kind = "item", id = it.id, text = pre .. P.Name(it.id), sub = L.CS_MISS_BUY:format(it.miss) ..
+						C.ExtraText(it) }
+					for _, w in ipairs(C.WhereRows(it.id)) do rows[#rows + 1] = { kind = "where", text = w } end
 					if itOpen then rows[#rows + 1] = { kind = "info", text = L.CS_COST_AH:format(buy) } end
 				end
 			end
@@ -1400,6 +1929,10 @@ local function drawCraft()
 		elseif d.kind == "info" then
 			r.indent = 24
 			r.text:SetTextColor(0.75, 0.75, 0.75)
+		elseif d.kind == "where" then
+			r.indent = 27
+			r.h = 16
+			r.text:SetTextColor(0.55, 0.75, 1)
 		else
 			r.text:SetTextColor(1, 1, 1)
 		end
@@ -1407,6 +1940,7 @@ local function drawCraft()
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:SetItemByID(d.id)
+				C.AddWhere(GameTooltip, d.id)
 				GameTooltip:Show()
 			end)
 		end
@@ -1450,7 +1984,7 @@ local function draw()
 	dropLabel:SetText("")
 	drop.plus:SetText(L.CS_DROP_SHORT)
 	sideHead:SetText(L.CP_OPT)
-	sideTip:SetText(L.CS_SET_TIP)
+	sideTip:SetText(L.CS_SET_TIP:format(db().yellow or 70))
 	clearBtn:SetText(L.CS_CLEAR)
 	drawRed()
 	drawYellow()

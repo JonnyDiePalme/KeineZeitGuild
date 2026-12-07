@@ -1,7 +1,7 @@
 -- Automatisch erstellt von zusatz tools\wowsims_verbrauch.py, nicht von Hand aendern.
 -- Quelle: WowSims Forever, https://github.com/wowsims/forever (MIT Lizenz). Danke an das WowSims Team.
 KeineZeitRaidbuff_Daten = {
-	stand = "07.12.2026 18:38",
+	stand = "07.12.2026 20:52",
 	-- Buffs: Name (englisch), Zauber, Klasse die ihn gibt, raid oder party, andere Zauber mit gleicher Wirkung
 	buffs = {
 		{ n = "Blood Pact", spell = 11767, class = "WARLOCK", scope = "party", alts = {  } },

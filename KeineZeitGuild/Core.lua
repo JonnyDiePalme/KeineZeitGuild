@@ -120,6 +120,27 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.3.4", img = "news_134",
+		de = {
+			"Consumables: zählt auch deine Twinks (Taschen, Bank, Post) auf dem gleichen Realm und der gleichen Fraktion, darunter steht, wer was hat",
+			"Consumables: Alternativen mit dem + Knopf, zb mehrere Sorten Buff Food. Gezählt wird alles zusammen, nachgekauft nur die günstigste",
+			"Consumables: was grün ist (Taschen und Bank über \"Gelb unter\"), wird nicht mehr nachgekauft. Darunter wird bis zur vollen Menge aufgefüllt",
+			"Consumables: Händlerpreise. Das Addon merkt sich die Preise beim Händler, Phiolen und Co. kommen nicht mehr auf die Auctionator Liste",
+			"Raid Consumables: Oder Felder. In der Auswahl mit dem + neben dem Stern Alternativen dazu nehmen, eins davon reicht",
+			"Einkaufsliste: Namen wie \"Item 8846\" werden jetzt nachgeladen",
+			"Hilfe: das \"?\" gibt es jetzt auch bei den Tools, überall mit Bildern. Dieses Fenster zeigt jetzt auch Bilder",
+			"In OneForAll steht die Version unten rechts",
+		},
+		en = {
+			"Consumables: also counts your alts (bags, bank, mail) on the same realm and faction, with who has what below",
+			"Consumables: alternatives with the + button, eg several kinds of buff food. Everything counts together, only the cheapest is bought",
+			"Consumables: green items (bags and bank above \"Yellow below\") are no longer bought. Below that it fills up to the full amount",
+			"Consumables: vendor prices. The addon remembers prices at vendors, vials and the like no longer go to the Auctionator list",
+			"Raid Consumables: or fields. Add alternatives with the + next to the star in the list, one of them is enough",
+			"Shopping list: names like \"Item 8846\" now load properly",
+			"Help: the \"?\" is now also in the tools, with pictures everywhere. This window now shows pictures too",
+			"In OneForAll the version shows at the bottom right",
+		} },
 	{ "1.3.3",
 		de = {
 			"Berufe: der Salzstreuer zeigte manchmal rund 50 Tage Abklingzeit statt der richtigen Zeit",
@@ -127,7 +148,7 @@ NS.History = {
 		en = {
 			"Professions: the Salt Shaker sometimes showed about 50 days of cooldown instead of the real time",
 		} },
-	{ "1.3.2",
+	{ "1.3.2", img = "news_132",
 		de = {
 			"Raid Consumables: Austausch mit WowSims. Ein Set dort exportieren und hier importieren oder umgekehrt, Knopf WowSims oben rechts",
 			"Raid Consumables: Elixiere mit gleich viel vom selben Wert wie bei WowSims, das mit weniger Werten bringt nichts (zb Grosse Beweglichkeit neben Mungo)",

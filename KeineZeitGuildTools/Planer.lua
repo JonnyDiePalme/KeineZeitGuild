@@ -438,9 +438,54 @@ end
 function P.Picks(set)
 	local out = {}
 	for _, r in ipairs(P.ROWS) do
-		for _, id in ipairs(set and set.rows[r.key] or {}) do out[#out + 1] = { id = id, row = r.key } end
+		for _, id in ipairs(set and set.rows[r.key] or {}) do
+			local alts = set.alts and set.alts[id]
+			out[#out + 1] = { id = id, row = r.key, alts = (alts and #alts > 0) and alts or nil }
+		end
 	end
 	return out
+end
+-- Oder Feld: zu einem gewaehlten Item gleichwertige Alternativen. Aktiv ist das Feld, wenn eins davon wirkt
+function P.Alts(set, id)
+	return set and set.alts and set.alts[id] or nil
+end
+function P.ToggleAlt(set, id, alt)
+	if not set or id == alt then return end
+	set.alts = set.alts or {}
+	local list = set.alts[id] or {}
+	for i, v in ipairs(list) do
+		if v == alt then
+			table.remove(list, i)
+			if #list == 0 then set.alts[id] = nil end
+			G.Changed()
+			return false
+		end
+	end
+	list[#list + 1] = alt
+	set.alts[id] = list
+	G.Changed()
+	return true
+end
+-- Restzeit eines Feldes mit Alternativen: das, was am laengsten laeuft. Dazu welches Item
+function P.RemainingAny(set, id, row)
+	local best, which = P.Remaining(id, row), id
+	for _, a in ipairs(P.Alts(set, id) or {}) do
+		local r = P.Remaining(a, row)
+		if r and (not best or (best > 0 and (r == 0 or r > best))) then best, which = r, a end
+	end
+	return best, which
+end
+-- welches Item die Box zeigt und benutzt: was gerade wirkt, sonst was in den Taschen ist, sonst das erste
+function P.UseId(set, id, row)
+	local alts = P.Alts(set, id)
+	if not alts then return id end
+	local rem, which = P.RemainingAny(set, id, row)
+	if rem then return which end
+	for _, x in ipairs({ id, unpack(alts) }) do
+		local n = G.Call("GetItemCount", x)
+		if type(n) == "number" and n > 0 then return x end
+	end
+	return id
 end
 
 ------------------------------------------------------------
@@ -681,7 +726,8 @@ function P.Pick(set, row, id, slot)
 	G.Changed()
 end
 function P.Unpick(set, row, idx)
-	table.remove(set.rows[row], idx)
+	local id = table.remove(set.rows[row], idx)
+	if id and set.alts then set.alts[id] = nil end
 	G.Changed()
 end
 
@@ -805,6 +851,7 @@ function P.ImportWS(set, text)
 		end
 	end
 	if #found == 0 then return nil end
+	set.alts = nil
 	for _, r in ipairs(P.ROWS) do
 		local list = set.rows[r.key]
 		-- bei Eigene bleibt, was WowSims nicht kennt (selbst reingezogen)

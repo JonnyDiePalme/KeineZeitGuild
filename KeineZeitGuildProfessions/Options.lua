@@ -319,14 +319,14 @@ hContent:SetSize(100, 100)
 hScroll:SetScrollChild(hContent)
 -- Bilder der Hilfe, je eins pro Aussehen: Breite und Hoehe des Inhalts, der Rest der Datei ist schwarzer Rand
 local HELP_IMG = {
-	berufe_elvui = { w = 1490, h = 771, u = 0.7275, v = 0.7529 },
-	berufe_classic = { w = 1505, h = 780, u = 0.7349, v = 0.7617 },
-	suche_elvui = { w = 1509, h = 776, u = 0.7368, v = 0.7578 },
-	suche_classic = { w = 1516, h = 781, u = 0.7402, v = 0.7627 },
-	cd_elvui = { w = 1506, h = 255, u = 0.7354, v = 0.249 },
-	cd_classic = { w = 1566, h = 255, u = 0.7646, v = 0.249 },
-	mitglieder_elvui = { w = 1530, h = 480, u = 0.7471, v = 0.4688 },
-	mitglieder_classic = { w = 1557, h = 480, u = 0.7603, v = 0.4688 },
+	berufe_elvui = { w = 1024, h = 623, u = 1, v = 0.6084 },
+	berufe_classic = { w = 1024, h = 623, u = 1, v = 0.6084 },
+	suche_elvui = { w = 1024, h = 623, u = 1, v = 0.6084 },
+	suche_classic = { w = 1024, h = 623, u = 1, v = 0.6084 },
+	cd_elvui = { w = 1024, h = 366, u = 1, v = 0.7148 },
+	cd_classic = { w = 1024, h = 366, u = 1, v = 0.7148 },
+	mitglieder_elvui = { w = 1024, h = 326, u = 1, v = 0.6367 },
+	mitglieder_classic = { w = 1024, h = 326, u = 1, v = 0.6367 },
 }
 local hTexts, hImages = {}, {}
 

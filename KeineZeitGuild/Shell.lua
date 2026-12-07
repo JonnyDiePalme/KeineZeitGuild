@@ -777,6 +777,15 @@ function NS.MainShown() return win:IsShown() end
 -- OneForAll: auf Wunsch laeuft alles im Fenster von OneForAll, eine Karte pro Teil im Reiter Plugins
 ------------------------------------------------------------
 local cards = {}
+-- in OneForAll: unsere Version unten rechts neben der Version von OneForAll (ausserhalb vom eigenen Bereich)
+local verText = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+verText:Hide()
+local function showVersion(on)
+	verText:ClearAllPoints()
+	verText:SetPoint("TOPRIGHT", win, "BOTTOMRIGHT", -140, -10)
+	verText:SetText("Keine Zeit Guild " .. tostring(NS.VERSION or ""))
+	verText:SetShown(on)
+end
 function NS.Hosted()
 	return (hostOn() and ofaAPI() and next(cards) ~= nil) and true or false
 end
@@ -805,6 +814,7 @@ local function dock(p, key)
 	end
 	shell.module = key
 	applyTheme()
+	showVersion(true)
 	win:Show()
 	refresh()
 end
@@ -851,6 +861,7 @@ local function undock()
 	logo:SetPoint("TOPLEFT", 8, -2)
 	close:Show()
 	grip:Show()
+	showVersion(false)
 	tinsert(UISpecialFrames, "KeineZeitGPMain")
 	applyTheme()
 end
@@ -1061,6 +1072,61 @@ NS.AddModule({ key = "general", bottom = true, icon = "Interface\\Icons\\INV_Mis
 	name = function() return L.GENERAL end, frame = gen, refresh = drawGeneral })
 
 ------------------------------------------------------------
+-- Hilfe mit Bildern, fuer alle Teile gleich: Abschnitte { "Titel", "Text", ..., img = "name" }.
+-- Bilder liegen als help_<name>_<elvui|classic>.png im Media Ordner (OneForAll Look nimmt die dunklen von ElvUI).
+-- imgs = { ["name_elvui"] = { w =, h =, u =, v = } }: Groesse des Inhalts und wie viel der Datei er fuellt.
+-- Gibt die Hoehe zurueck
+------------------------------------------------------------
+function NS.RenderHelp(parent, w, secs, imgs, dir)
+	parent.kzTexts = parent.kzTexts or {}
+	parent.kzImgs = parent.kzImgs or {}
+	local th = NS.Theme() == "ofa" and "elvui" or NS.Theme()
+	local y, ti, ii = 0, 0, 0
+	for _, sec in ipairs(secs or {}) do
+		ti = ti + 1
+		local fs = parent.kzTexts[ti]
+		if not fs then
+			fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			fs:SetJustifyH("LEFT")
+			fs:SetJustifyV("TOP")
+			fs:SetSpacing(3)
+			parent.kzTexts[ti] = fs
+		end
+		local out = { "|cffffd100" .. sec[1] .. "|r" }
+		for i = 2, #sec do out[#out + 1] = (sec[i]:gsub("%[(.-)%]", "|cff7fc8ff%1|r")) end
+		fs:SetWidth(w)
+		fs:SetText(table.concat(out, "\n"))
+		fs:ClearAllPoints()
+		fs:SetPoint("TOPLEFT", 0, -y)
+		fs:Show()
+		y = y + (fs:GetStringHeight() or 60) + 8
+		local key = sec.img and (sec.img .. "_" .. th)
+		local im = key and imgs and imgs[key]
+		if im then
+			ii = ii + 1
+			local tex = parent.kzImgs[ii]
+			if not tex then
+				tex = parent:CreateTexture(nil, "ARTWORK")
+				parent.kzImgs[ii] = tex
+			end
+			local dw = math.min(w - 12, im.w)
+			local dh = dw * im.h / im.w
+			tex:SetTexture(dir .. "help_" .. key .. ".png")
+			tex:SetTexCoord(0, im.u, 0, im.v)
+			tex:SetSize(dw, dh)
+			tex:ClearAllPoints()
+			tex:SetPoint("TOPLEFT", 12, -y)
+			tex:Show()
+			y = y + dh + 8
+		end
+		y = y + 10
+	end
+	for i = ti + 1, #parent.kzTexts do parent.kzTexts[i]:Hide() end
+	for i = ii + 1, #parent.kzImgs do parent.kzImgs[i]:Hide() end
+	return y
+end
+
+------------------------------------------------------------
 -- Was ist neu: einmal nach einem Update ein Fenster mit allem seit der zuletzt gesehenen Version
 ------------------------------------------------------------
 local function vnum(v)
@@ -1068,7 +1134,7 @@ local function vnum(v)
 	return (tonumber(a) or 0) * 10000 + (tonumber(b) or 0) * 100 + (tonumber(c) or 0)
 end
 local news = CreateFrame("Frame", "KeineZeitGuildNews", UIParent, "BackdropTemplate")
-news:SetSize(460, 380)
+news:SetSize(700, 540)
 news:SetPoint("CENTER", 0, 60)
 news:SetFrameStrata("DIALOG")
 news:SetClampedToScreen(true)
@@ -1095,10 +1161,12 @@ newsScroll.scrollBarHideable = true
 local newsChild = CreateFrame("Frame", nil, newsScroll)
 newsChild:SetSize(400, 10)
 newsScroll:SetScrollChild(newsChild)
-local newsText = newsChild:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-newsText:SetPoint("TOPLEFT", 4, -4)
-newsText:SetJustifyH("LEFT")
-newsText:SetSpacing(3)
+-- pro Version ein Text und darunter evtl. ein Bild (Media\news_<name>.png)
+local NEWS_IMG = {
+	news_134 = { w = 620, h = 407, u = 0.6055, v = 0.7949 },
+	news_132 = { w = 620, h = 453, u = 0.6055, v = 0.8848 },
+}
+local newsTexts, newsImgs = {}, {}
 local newsOk = NS.MakeButton(news, 120, 24)
 newsOk:SetPoint("BOTTOMRIGHT", -12, 12)
 newsOk:SetScript("OnClick", function() news:Hide() end)
@@ -1116,25 +1184,65 @@ end)
 function NS.ShowNews(seen)
 	local cur = vnum(NS.VERSION)
 	local from = seen and vnum(seen) or (cur - 1)
-	local out = {}
+	local blocks = {}
 	for _, v in ipairs(NS.History or {}) do
 		local n = vnum(v[1])
 		if n > from and n <= cur then
-			if #out > 0 then out[#out + 1] = " " end
-			out[#out + 1] = "|cffffd100" .. v[1] .. "|r"
+			local out = { "|cffffd100" .. v[1] .. "|r" }
 			for _, line in ipairs(v[NS.Lang()] or v.en or {}) do out[#out + 1] = "- " .. line end
+			blocks[#blocks + 1] = { text = table.concat(out, "\n"), img = v.img }
 		end
 	end
-	if #out == 0 then return false end
+	if #blocks == 0 then return false end
 	newsTitle:SetText(L.NEWS_TITLE:format(NS.VERSION))
 	newsOk:SetText(L.NEWS_OK)
 	newsOpen:SetText(L.NEWS_OPEN)
-	local w = 400
+	local w = 640
 	newsChild:SetWidth(w)
-	newsText:SetWidth(w - 8)
-	newsText:SetText(table.concat(out, "\n"))
-	newsChild:SetHeight(math.max(10, (newsText:GetStringHeight() or 10) + 12))
 	news:Show()
+	local function layout()
+		local y, ii = 4, 0
+		for i, b in ipairs(blocks) do
+			local fs = newsTexts[i]
+			if not fs then
+				fs = newsChild:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+				fs:SetJustifyH("LEFT")
+				fs:SetSpacing(3)
+				newsTexts[i] = fs
+			end
+			fs:SetWidth(w - 8)
+			fs:SetText(b.text)
+			fs:ClearAllPoints()
+			fs:SetPoint("TOPLEFT", 4, -y)
+			fs:Show()
+			y = y + (fs:GetStringHeight() or 20) + 8
+			local im = b.img and NEWS_IMG[b.img]
+			if im then
+				ii = ii + 1
+				local tex = newsImgs[ii]
+				if not tex then
+					tex = newsChild:CreateTexture(nil, "ARTWORK")
+					newsImgs[ii] = tex
+				end
+				local dw = math.min(w - 12, im.w)
+				local dh = dw * im.h / im.w
+				tex:SetTexture("Interface\\AddOns\\KeineZeitGuild\\Media\\" .. b.img .. ".png")
+				tex:SetTexCoord(0, im.u, 0, im.v)
+				tex:SetSize(dw, dh)
+				tex:ClearAllPoints()
+				tex:SetPoint("TOPLEFT", 8, -y)
+				tex:Show()
+				y = y + dh + 8
+			end
+			y = y + 12
+		end
+		for i = #blocks + 1, #newsTexts do newsTexts[i]:Hide() end
+		for i = ii + 1, #newsImgs do newsImgs[i]:Hide() end
+		newsChild:SetHeight(math.max(10, y))
+	end
+	layout()
+	-- Texthoehe steht erst nach dem ersten Zeichnen fest
+	C_Timer.After(0.05, function() if news:IsShown() then layout() end end)
 	return true
 end
 
