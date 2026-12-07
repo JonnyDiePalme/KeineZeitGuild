@@ -120,6 +120,17 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.3.2",
+		de = {
+			"Raid Consumables: Austausch mit WowSims. Ein Set dort exportieren und hier importieren oder umgekehrt, Knopf WowSims oben rechts",
+			"Raid Consumables: Elixiere mit gleich viel vom selben Wert wie bei WowSims, das mit weniger Werten bringt nichts (zb Grosse Beweglichkeit neben Mungo)",
+			"Raid Consumables: die Box ist am Anfang aus und erscheint erst, wenn du sie einschaltest",
+		},
+		en = {
+			"Raid Consumables: exchange with WowSims. Export a set there and import it here or the other way round, WowSims button at the top right",
+			"Raid Consumables: elixirs with the same amount of a stat work like in WowSims, the one with fewer stats gives nothing (eg Greater Agility next to Mongoose)",
+			"Raid Consumables: the box starts switched off and only shows once you turn it on",
+		} },
 	{ "1.3.0",
 		de = {
 			"Neu: Tools. Ein eigener Teil mit Zusatz Tools, jedes einzeln ein und aus schaltbar",

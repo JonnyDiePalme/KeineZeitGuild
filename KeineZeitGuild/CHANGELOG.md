@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+- Raid Consumables: exchange a set with WowSims (JSON export and import of the consumables), WowSims button at the top right
+- Raid Consumables: elixirs granting the same amount of a stat follow the WowSims rule, the one with fewer stats is marked as giving nothing (eg Greater Agility next to Mongoose)
+- Raid Consumables: the on screen box starts switched off
+
 ## 1.3.0
 - New part: Tools, with extra tools that can be switched on and off one by one
 - Raid Consumables: plan flasks, elixirs, food, scrolls and weapon buffs per spec, sorted by your spec with the WowSims defaults on top, own favourites

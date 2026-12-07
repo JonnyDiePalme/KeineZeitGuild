@@ -509,6 +509,13 @@ local function raidName(rb)
 	return (type(n) == "string" and not G.Secret(n)) and n or rb.name
 end
 
+-- Gleichstand bei einem Wert (Regel von WowSims): wer mehr Werte gibt, gewinnt. Bei gleich vielen das, was zuerst steht
+local function tieWin(o, oi, it, ii)
+	local a, b = o.fx and #o.fx or 0, it.fx and #it.fx or 0
+	if a ~= b then return a > b end
+	return oi < ii
+end
+
 -- Prueft ein Item gegen die anderen im Set (ohne sich selbst).
 -- Rueckgabe: "block" oder "warn" oder nil, dazu der Grund als Text
 function P.Check(set, id, row)
@@ -543,6 +550,11 @@ function P.Check(set, id, row)
 		if guess then return "warn", L.CP_LEARN_GUESS:format(guess) end
 		return nil
 	end
+	-- Stelle im Set (noch nicht gewaehlt: kommt hinten dran)
+	local myIdx = #picks + 1
+	for i, p in ipairs(picks) do
+		if p.id == id then myIdx = i break end
+	end
 	local over, reasons = 0, {}
 	for _, b in ipairs(my) do
 		local by
@@ -554,10 +566,12 @@ function P.Check(set, id, row)
 			end
 		end
 		if not by then
-			for _, p in ipairs(picks) do
+			for i, p in ipairs(picks) do
 				if p.id ~= id then
-					for _, ob in ipairs(bids(P.Item(p.id))) do
-						if ob.key == b.key and ob.v > b.v then by = P.Name(p.id) end
+					local o = P.Item(p.id)
+					for _, ob in ipairs(bids(o)) do
+						-- gleich viel: wie bei WowSims verliert das mit weniger Werten, bei gleich vielen das spaetere
+						if ob.key == b.key and (ob.v > b.v or (ob.v == b.v and tieWin(o, i, it, myIdx))) then by = P.Name(p.id) end
 					end
 				end
 			end
@@ -669,6 +683,155 @@ end
 function P.Unpick(set, row, idx)
 	table.remove(set.rows[row], idx)
 	G.Changed()
+end
+
+------------------------------------------------------------
+-- Austausch mit WowSims: JSON wie bei WowSims Export/Import (nur der Teil mit den Verbrauchsguetern)
+------------------------------------------------------------
+-- Felder von WowSims, ein Item pro Feld
+local WS_ONE = { "flaskId", "foodId", "mhImbueId", "ohImbueId", "mhWeaponImbueId", "ohWeaponImbueId",
+	"explosiveId", "conjuredId", "offensivePotId", "defensivePotId", "resourcePotId" }
+local WS_LIST = { "elixirIds", "extraIds" }
+local POT_FIELD = { [3] = "offensivePotId", [2] = "defensivePotId", [1] = "resourcePotId" }
+local function potField(it, c)
+	-- Angriff zuerst, dann Verteidigung, dann Ressource, je nachdem was der Trank kann und was noch frei ist
+	local has = {}
+	for _, x in ipairs(it.pc or {}) do has[x] = true end
+	for _, k in ipairs({ 3, 2, 1 }) do
+		if has[k] and not c[POT_FIELD[k]] then return POT_FIELD[k] end
+	end
+	if not it.pc and not c.offensivePotId then return "offensivePotId" end
+	return nil
+end
+function P.ExportWS(set)
+	local c = { elixirIds = {}, extraIds = {} }
+	local seen = {}
+	local function list(k, id)
+		if seen[id] then return end
+		seen[id] = true
+		table.insert(c[k], id)
+	end
+	local function one(k, id)
+		if seen[id] then return end
+		if c[k] then return false end
+		seen[id] = true
+		c[k] = id
+		return true
+	end
+	for _, p in ipairs(P.Picks(set)) do
+		local id, it = p.id, D.items[p.id]
+		if it then
+			if p.row == "mh" or p.row == "oh" then
+				local k = p.row .. (it.t == "weaponimbue" and "WeaponImbueId" or "ImbueId")
+				one(k, id)
+			elseif it.t == "flask" then
+				if one("flaskId", id) == false then list("extraIds", id) end
+			elseif it.t == "food" and p.row == "food" then
+				if one("foodId", id) == false then list("extraIds", id) end
+			elseif it.t == "elixir" then
+				list("elixirIds", id)
+			elseif it.t == "potion" then
+				local k = potField(it, c)
+				if k then one(k, id) end
+			elseif it.t == "explosive" then
+				if one("explosiveId", id) == false then list("extraIds", id) end
+			elseif it.t == "conjured" then
+				if one("conjuredId", id) == false then list("extraIds", id) end
+			else
+				list("extraIds", id)
+			end
+		end
+	end
+	local parts = {}
+	for _, k in ipairs(WS_ONE) do
+		if c[k] then parts[#parts + 1] = ('      "%s": %d'):format(k, c[k]) end
+	end
+	for _, k in ipairs(WS_LIST) do
+		if #c[k] > 0 then
+			local ids = {}
+			for i, v in ipairs(c[k]) do ids[i] = tostring(v) end
+			parts[#parts + 1] = ('      "%s": [%s]'):format(k, table.concat(ids, ", "))
+		end
+	end
+	return '{\n  "player": {\n    "consumables": {\n' .. table.concat(parts, ",\n") .. '\n    }\n  }\n}', #parts
+end
+
+-- WowSims schreibt die Felder in camelCase, aeltere Staende auch mit Unterstrich
+local function snake(k)
+	return (k:gsub("(%u)", function(x) return "_" .. x:lower() end))
+end
+local function wsBlock(text)
+	-- nur der Teil "consumables": { ... }, sonst alles (wenn nur der Teil eingefuegt wurde)
+	local _, e = text:find('"consumables"%s*:%s*{')
+	if e then
+		local close = text:find("}", e, true)
+		return text:sub(e, close or #text)
+	end
+	return text
+end
+local function wsNum(block, k)
+	local v = block:match('"' .. k .. '"%s*:%s*(%d+)')
+	if not v and k ~= snake(k) then v = block:match('"' .. snake(k) .. '"%s*:%s*(%d+)') end
+	v = tonumber(v)
+	return (v and v > 0) and v or nil
+end
+local function wsList(block, k)
+	local s = block:match('"' .. k .. '"%s*:%s*(%b[])')
+	if not s and k ~= snake(k) then s = block:match('"' .. snake(k) .. '"%s*:%s*(%b[])') end
+	local out = {}
+	for n in (s or ""):gmatch("%d+") do out[#out + 1] = tonumber(n) end
+	return out
+end
+-- Uebernimmt die Verbrauchsgueter aus einem WowSims Export in das Set. Die Reihen mit WowSims Feldern
+-- werden ersetzt. Bei Eigene bleibt nur, was WowSims nicht kennt; Traenke, Sprengstoff und Beschworenes kommen dort rein.
+-- Rueckgabe: Anzahl uebernommen, Anzahl nicht uebernommen (unbekannt oder kein Platz; nil, wenn nichts Lesbares drin war)
+function P.ImportWS(set, text)
+	if type(text) ~= "string" then return nil end
+	local block = wsBlock(text)
+	local found, seen = {}, {}
+	for _, k in ipairs(WS_ONE) do
+		local v = wsNum(block, k)
+		if v and not seen[v] then
+			seen[v] = true
+			found[#found + 1] = { k = k, id = v }
+		end
+	end
+	for _, k in ipairs(WS_LIST) do
+		for _, v in ipairs(wsList(block, k)) do
+			if not seen[v] then
+				seen[v] = true
+				found[#found + 1] = { k = k, id = v }
+			end
+		end
+	end
+	if #found == 0 then return nil end
+	for _, r in ipairs(P.ROWS) do
+		local list = set.rows[r.key]
+		-- bei Eigene bleibt, was WowSims nicht kennt (selbst reingezogen)
+		for i = #list, 1, -1 do
+			if not r.own or D.items[list[i]] then table.remove(list, i) end
+		end
+	end
+	local ok, unknown = 0, 0
+	for _, f in ipairs(found) do
+		local it = D.items[f.id]
+		if not it then
+			unknown = unknown + 1
+		else
+			local row
+			if f.k == "mhImbueId" or f.k == "mhWeaponImbueId" then row = "mh"
+			elseif f.k == "ohImbueId" or f.k == "ohWeaponImbueId" then row = "oh"
+			else row = P.RowOf(f.id) or "own" end
+			P.Pick(set, row, f.id)
+			local inside = false
+			for _, v in ipairs(set.rows[row]) do
+				if v == f.id then inside = true end
+			end
+			if inside then ok = ok + 1 else unknown = unknown + 1 end
+		end
+	end
+	G.Changed()
+	return ok, unknown
 end
 
 ------------------------------------------------------------
