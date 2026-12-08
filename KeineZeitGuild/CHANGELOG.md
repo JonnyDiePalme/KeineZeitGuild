@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.5
+- Consumables: items that are cheaper finished in the AH than their mats go to the Auctionator list instead of the mats, marked in the shopping list
+- Everywhere: shift click on anything with an item tooltip links it in chat or puts it into the AH search, ctrl click opens the dressing room
+- Members: right click a guildie for a small menu to whisper, invite or view recipes (own chars: view recipes only)
+- Members: view recipes opens the professions tab limited to that player: main professions first, then what only alts have, "All chars" combines the recipes, same categories, filter and detail as usual, plus a button in the detail to whisper the player (the char that is online)
+- Members: profession icons in the list jump to that profession again, left click on a name does nothing now
+- Raid buffs: Flametongue Totem sits in its own part "Must not be on" and is marked with a red X, it shows in red in the debuff window when it is on you (it overwrites Windfury), Windfury is then not counted
+- Raid buffs: greater blessings show name and icon (single blessing as fallback while the game has not loaded the spell)
+- Version: in OneForAll on the same height as the OneForAll version, in the own window small at the bottom left below the bar
+- Tools: spec buttons show "1: Beast Mastery" with a green dot for the active spec, long names are cut with "..." (full text in the tooltip)
+- Professions: the "Search" label is hidden when the column is too narrow, it no longer covers the "Recipes (n)" heading
+- Professions: the yellow "Only <player>" bar has a red X, the Professions button at the bottom also goes back to the normal view
+
 ## 1.3.4
 - Consumables: counts the stock of your alts too (bags, bank, mail, same realm and faction) and subtracts it, with a line per alt below each item
 - Consumables: own mail shows in the item line, mats show "need 20/20" with bags, bank and mail

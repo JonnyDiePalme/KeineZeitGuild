@@ -63,8 +63,32 @@ local function spellIcon(id)
 	if not i then i = G.Call("C_Spell.GetSpellTexture", id) end
 	return i or 134400
 end
+-- kennt das Spiel den Zauber (noch) nicht, zb die grossen Segen: nachladen und solange die andere Version nehmen
+local asked = {}
+local function ask(id)
+	if not id or asked[id] then return end
+	asked[id] = true
+	G.Call("C_Spell.RequestLoadSpellData", id)
+end
+function R.Icon(e)
+	local i = G.Call("GetSpellTexture", e.spell) or G.Call("C_Spell.GetSpellTexture", e.spell)
+	if i then return i end
+	ask(e.spell)
+	for _, a in ipairs(e.alts or {}) do
+		i = G.Call("GetSpellTexture", a) or G.Call("C_Spell.GetSpellTexture", a)
+		if i then return i end
+	end
+	return 134400
+end
 function R.Label(e)
-	return spellName(e.spell) or e.n:gsub("^Combat ", "")
+	local n = spellName(e.spell)
+	if n then return n end
+	ask(e.spell)
+	for _, a in ipairs(e.alts or {}) do
+		n = spellName(a)
+		if n then return n end
+	end
+	return (e.n:gsub("^Combat ", ""))
 end
 -- Einzel und Gruppenversion zusammen, zb "Machtwort: Seelenstärke / Gebet der Seelenstärke"
 function R.FullLabel(e)
@@ -93,6 +117,7 @@ local REL = {
 	["Combat Windfury Totem"] = { 14 }, ["Combat Strength of Earth Totem"] = { 0 }, ["Combat Grace of Air Totem"] = { 1 },
 	["Combat Mana Spring Totem"] = { 31, 3 }, ["Combat Battle Shout"] = { 14 }, ["Combat Trueshot Aura"] = PHYS,
 	["Combat Leader of the Pack"] = { 18, 5, p14 = true, p15 = true },
+	["Combat Flametongue Totem"] = { 14 },
 }
 function R.Relevant(e, spec)
 	if not spec then return true end
@@ -199,8 +224,20 @@ local function hasBuff(e)
 	return nil
 end
 R.HasBuff = hasBuff
+-- Totem der Flammenzunge: gibt auch eine kurze Verzauberung auf die Waffe und ueberschreibt damit Windzorn
+local FLAMETONGUE = { 8227, 8249, 10526, 16387 }
+local function flametongueOn()
+	for _, id in ipairs(FLAMETONGUE) do
+		if myIds[id] then return myIds[id] end
+		local n = spellName(id)
+		if n and myNames[n] then return myNames[n] end
+	end
+	return nil
+end
 -- Windzorn liegt als Verzauberung auf der Waffe: kurze Verzauberung, die kein Stein, Oel oder Gift ist
 local function windfuryOn()
+	-- ist Flammenzunge da, ist die kurze Verzauberung die von Flammenzunge
+	if flametongueOn() then return nil end
 	local has, ms, _, ench = G.Call("GetWeaponEnchantInfo")
 	if not has then return nil end
 	local known = P and P.Data and P.Data.enchants
@@ -220,6 +257,7 @@ local function selfOn(e)
 	if e.wf then return windfuryOn() end
 	return nil
 end
+R.FlametongueOn = flametongueOn
 local function debuffOn(e)
 	if e.self then return selfOn(e) end
 	local hit = tgt[e.spell]
@@ -269,7 +307,13 @@ function R.DebuffFields()
 			table.insert(f.list, e)
 			local on = debuffOn(e)
 			if on and not f.on then f.on, f.e = on, e end
+			if e.bad then f.bad = true end
 		end
+	end
+	-- was nicht drauf sein darf (Flammenzunge): nur zeigen, wenn es da ist
+	for i = #fields, 1, -1 do
+		local f = fields[i]
+		if f.bad and not f.on and not R.preview then table.remove(fields, i) end
 	end
 	for i, f in ipairs(fields) do
 		f.e = f.e or f.list[1]
@@ -418,7 +462,7 @@ function R.LayoutBuffs()
 		local x = list[i]
 		local e = x.e
 		local on = x.info ~= nil
-		v.icon:SetTexture(spellIcon(e.spell))
+		v.icon:SetTexture(R.Icon(e))
 		v.icon:SetDesaturated(not on)
 		v.icon:SetAlpha(on and 1 or 0.55)
 		local soon = x.left and x.left < 600
@@ -468,10 +512,15 @@ function R.LayoutDebuffs()
 	local now = GetTime()
 	dwin.Layout(#fields, function(v, i)
 		local f = fields[i]
-		v.icon:SetTexture(spellIcon(f.e.spell))
-		v.icon:SetDesaturated(not f.on)
-		v.icon:SetAlpha(f.on and 1 or 0.45)
-		v.border:SetColorTexture(f.on and 0 or 0, f.on and 0.6 or 0, 0, 1)
+		v.icon:SetTexture(R.Icon(f.e))
+		v.icon:SetDesaturated(not f.on and not f.bad)
+		v.icon:SetAlpha((f.on or f.bad) and 1 or 0.45)
+		if f.bad then
+			-- darf nicht drauf sein: roter Rand
+			v.border:SetColorTexture(0.9, 0.1, 0.1, 1)
+		else
+			v.border:SetColorTexture(0, f.on and 0.6 or 0, 0, 1)
+		end
 		local st = f.on and f.on.stacks or 0
 		v.num:SetText(st > 1 and (f.e.max and (st .. "/" .. f.e.max) or tostring(st)) or "")
 		v.time:SetText(f.on and fmtTime(f.on.exp > 0 and (f.on.exp - now) or 0) or "")
@@ -479,7 +528,11 @@ function R.LayoutDebuffs()
 		v:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine(R.Label(f.e), 1, 0.82, 0)
-			GameTooltip:AddLine(f.on and L.RB_ON or L.RB_OFF, 1, 1, 1)
+			if f.bad then
+				GameTooltip:AddLine(L.RB_BAD_TIP, 1, 0.3, 0.3, true)
+			else
+				GameTooltip:AddLine(f.on and L.RB_ON or L.RB_OFF, 1, 1, 1)
+			end
 			if #f.list > 1 then
 				local names = {}
 				for _, e in ipairs(f.list) do names[#names + 1] = R.Label(e) end
@@ -610,6 +663,7 @@ for i, k in ipairs({ "b", "d" }) do
 	partBtns[i] = b
 end
 local specBtn = G.MakeToggle(top, 200, 22)
+G.FitText(specBtn)
 specBtn:SetPoint("LEFT", partBtns[2], "RIGHT", 4, 0)
 specBtn:SetScript("OnClick", function()
 	editSpec = (R.EditSpec() == 1) and 2 or 1
@@ -617,6 +671,7 @@ specBtn:SetScript("OnClick", function()
 end)
 specBtn:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+	if self.full then GameTooltip:AddLine(self.full, 1, 0.82, 0) end
 	GameTooltip:AddLine(L.RB_SPEC_TIP, 1, 1, 1, true)
 	GameTooltip:Show()
 end)
@@ -733,6 +788,7 @@ credit:SetPoint("RIGHT", -12, 0)
 credit:SetJustifyH("LEFT")
 
 local CHECK = "|TInterface\\Buttons\\UI-CheckBox-Check:16:16|t"
+local CROSS = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:16:16|t"
 local function drawList()
 	local s = sel()
 	local isB = state.part == "b"
@@ -742,11 +798,13 @@ local function drawList()
 	-- oben was dem Spec was bringt, darunter der Rest. Debuffs nach Kategorie, damit zusammen steht, was sich ersetzt
 	local order = {}
 	for i, e in ipairs(src) do order[e.cat or e.n] = order[e.cat or e.n] or i end
-	local top, rest = {}, {}
+	local top, rest, bad = {}, {}, {}
 	for _, e in ipairs(src) do
 		local label = isB and R.FullLabel(e) or R.Label(e)
 		if f == "" or label:lower():find(f, 1, true) then
-			if R.Relevant(e, spec) then top[#top + 1] = e else rest[#rest + 1] = e end
+			-- was nicht drauf sein darf, steht ganz unten in einem eigenen Teil
+			if e.bad then bad[#bad + 1] = e
+			elseif R.Relevant(e, spec) then top[#top + 1] = e else rest[#rest + 1] = e end
 		end
 	end
 	local function sorter(a, b)
@@ -763,7 +821,7 @@ local function drawList()
 			for _, e in ipairs(list) do
 				local g = byCat[e.cat]
 				if not g then
-					g = { grp = true, cat = e.cat, list = {}, spell = e.spell, n = e.n, self = e.self, class = e.class }
+					g = { grp = true, cat = e.cat, list = {}, spell = e.spell, n = e.n, self = e.self, class = e.class, bad = e.bad, alts = e.alts }
 					byCat[e.cat] = g
 					out[#out + 1] = g
 				end
@@ -771,13 +829,17 @@ local function drawList()
 			end
 			return out
 		end
-		top, rest = merge(top), merge(rest)
+		top, rest, bad = merge(top), merge(rest), merge(bad)
 	end
 	local rows = {}
 	if #top > 0 and spec then rows[#rows + 1] = { head = L.RB_FOR_SPEC } end
 	for _, e in ipairs(top) do rows[#rows + 1] = e end
 	if #rest > 0 and #top > 0 and spec then rows[#rows + 1] = { head = L.RB_OTHERS } end
 	for _, e in ipairs(rest) do rows[#rows + 1] = e end
+	if #bad > 0 then
+		rows[#rows + 1] = { head = L.RB_BAD_HEAD }
+		for _, e in ipairs(bad) do rows[#rows + 1] = e end
+	end
 	local catCount = {}
 	if not isB then
 		for _, e in ipairs(src) do catCount[e.cat] = (catCount[e.cat] or 0) + 1 end
@@ -802,12 +864,20 @@ local function drawList()
 			on = s and s.b[e.n]
 			label = R.FullLabel(e)
 		end
-		r.icon:SetTexture(spellIcon(e.spell))
+		r.icon:SetTexture(R.Icon(e))
 		r.icon:SetDesaturated(not on)
-		r.text:SetText((on and (CHECK .. " ") or "") .. label)
-		r.text:SetTextColor(on and 1 or 0.6, on and 0.82 or 0.6, on and 0 or 0.6)
+		if e.bad then
+			-- rotes X statt Haken: wird gewarnt, wenn es drauf ist
+			r.text:SetText((on and (CROSS .. " ") or "") .. label)
+			r.text:SetTextColor(on and 1 or 0.6, on and 0.35 or 0.6, on and 0.35 or 0.6)
+		else
+			r.text:SetText((on and (CHECK .. " ") or "") .. label)
+			r.text:SetTextColor(on and 1 or 0.6, on and 0.82 or 0.6, on and 0 or 0.6)
+		end
 		if isB then
 			r.right:SetText(className(e.class) .. (e.scope == "party" and (" " .. L.RB_PARTY) or ""))
+		elseif e.bad then
+			r.right:SetText("|cffff5050" .. L.RB_COMBAT_SELF:format(className(e.class)) .. "|r")
 		elseif e.self then
 			r.right:SetText(L.RB_COMBAT_SELF:format(className(e.class)))
 		else
@@ -849,8 +919,9 @@ local function draw()
 		b:SetActive(state.part == b.k)
 	end
 	local es = R.EditSpec()
-	local sname = P.SpecName and P.SpecName(es)
-	specBtn:SetText(L.CP_SPEC:format(es, sname or L.CP_SET:format(es)) .. (es == activeSpec() and ("  |cff40ff40(" .. L.CP_ACTIVE .. ")|r") or ""))
+	local stxt, sfull = P.SpecLabel(es)
+	specBtn:SetText(stxt)
+	specBtn.full = sfull
 	local o = wo()
 	sideHead:SetText(L.CP_OPT)
 	cShow.text:SetText(isB and L.RB_SHOW_B or L.RB_SHOW_D)

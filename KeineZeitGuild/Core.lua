@@ -120,6 +120,28 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.3.5", img = "news_135",
+		de = {
+			"Consumables: ist etwas fertig im AH günstiger als die Mats, kommt es selbst auf die Auctionator Liste statt der Mats",
+			"Überall: Shift Klick auf ein Item verlinkt es im Chat oder sucht es im AH, Strg Klick probiert es an",
+			"Raidbuffs: Totem der Flammenzunge mit rotem X im eigenen Teil \"Darf nicht drauf sein\", im Debuff Fenster als Warnung, es überschreibt Windzorn. Die grossen Segen zeigen jetzt Name und Bild",
+			"Mitglieder: Rechtsklick zum Anflüstern, Einladen oder Rezepte einsehen. Rezepte einsehen öffnet Berufe nur mit diesem Spieler: Main und Twinks, alle Chars zusammen, Kategorien, Filter und Detail mit Knopf zum Anflüstern",
+			"Mitglieder: Klick auf ein Berufssymbol springt wieder zu diesem Beruf",
+			"Berufe: in schmaler Ansicht steht \"Suchen\" nicht mehr über der Überschrift",
+			"Version: in OneForAll auf gleicher Höhe wie die von OneForAll, im eigenen Fenster klein unten links",
+			"Tools: Spec Knöpfe kürzer (\"1: Tierherrschaft\"), die aktive Spec mit grünem Punkt, zu lange Namen laufen nicht mehr über den Rand",
+		},
+		en = {
+			"Consumables: if something is cheaper finished in the AH than its mats, it goes to the Auctionator list instead of the mats",
+			"Everywhere: shift click on an item links it in chat or searches it in the AH, ctrl click tries it on",
+			"Raid buffs: Flametongue Totem with a red X in its own part \"Must not be on\", a warning in the debuff window, it overwrites Windfury. The greater blessings now show name and icon",
+			"Members: right click to whisper, invite or view recipes. View recipes opens professions for just this player: main and alts, all chars together, categories, filter and detail with a whisper button",
+			"Members: clicking a profession icon jumps to that profession again",
+			"Professions: in a narrow view \"Search\" no longer covers the heading",
+			"Version: in OneForAll on the same height as the OneForAll one, in the own window small at the bottom left",
+			"Tools: shorter spec buttons (\"1: Beast Mastery\"), the active spec with a green dot, long names no longer run over the edge",
+		},
+	},
 	{ "1.3.4", img = "news_134",
 		de = {
 			"Consumables: zählt auch deine Twinks (Taschen, Bank, Post) auf dem gleichen Realm und der gleichen Fraktion, darunter steht, wer was hat",

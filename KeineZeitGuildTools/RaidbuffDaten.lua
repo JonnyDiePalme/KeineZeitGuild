@@ -1,7 +1,7 @@
 -- Automatisch erstellt von zusatz tools\wowsims_verbrauch.py, nicht von Hand aendern.
 -- Quelle: WowSims Forever, https://github.com/wowsims/forever (MIT Lizenz). Danke an das WowSims Team.
 KeineZeitRaidbuff_Daten = {
-	stand = "07.12.2026 20:52",
+	stand = "08.12.2026 02:15",
 	-- Buffs: Name (englisch), Zauber, Klasse die ihn gibt, raid oder party, andere Zauber mit gleicher Wirkung
 	buffs = {
 		{ n = "Blood Pact", spell = 11767, class = "WARLOCK", scope = "party", alts = {  } },
@@ -67,5 +67,6 @@ KeineZeitRaidbuff_Daten = {
 		{ n = "Combat Battle Shout", spell = 11551, cat = "Combat Battle Shout", self = true, class = "WARRIOR", alts = {  } },
 		{ n = "Combat Trueshot Aura", spell = 20906, cat = "Combat Trueshot Aura", self = true, class = "HUNTER", alts = {  } },
 		{ n = "Combat Leader of the Pack", spell = 24932, cat = "Combat Leader of the Pack", self = true, class = "DRUID", alts = { 24907 } },
+		{ n = "Combat Flametongue Totem", spell = 8227, cat = "Combat Flametongue Totem", self = true, bad = true, class = "SHAMAN", alts = { 8249, 10526, 16387 } },
 	},
 }

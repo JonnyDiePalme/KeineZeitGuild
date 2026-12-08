@@ -622,6 +622,7 @@ local function drawItems(b)
 			GameTooltip:AddLine(L.GB_TIP_ITEM, 0.5, 0.8, 1)
 			GameTooltip:Show()
 		end)
+		r.kzLinked = true
 		r:SetScript("OnClick", function()
 			if IsShiftKeyDown() and d.link then
 				pcall(ChatEdit_InsertLink, d.link)

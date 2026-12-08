@@ -43,7 +43,10 @@ function NS.Whisper(target, link, name, count)
 	if type(tpl) ~= "string" or tpl == "" then tpl = L.WHISPER end
 	local what = ((count and count > 1) and (count .. "x ") or "") .. (link or name or "")
 	local text
-	if tpl:find("%%s") then
+	if not link and not name then
+		-- nur Fluestern oeffnen, ohne Text (Rechtsklick Menue bei den Mitgliedern)
+		text = ""
+	elseif tpl:find("%%s") then
 		text = tpl:gsub("%%s", function() return what end)
 	else
 		text = tpl .. " " .. what
@@ -146,6 +149,10 @@ local function makeTab(key, index)
 	local b = NS.MakeButton(win, 100, 22, true)
 	b:SetPoint("BOTTOMLEFT", LEFT + (index - 1) * 104, 6)
 	b:SetScript("OnClick", function()
+		-- Berufe unten anklicken: aus "Rezepte einsehen" wieder zum normalen Reiter
+		if key == "prof" and state.player then
+			state.player, state.char, state.recipe = nil, nil, nil
+		end
 		state.tab = key
 		if key ~= "mem" then state.profTab = key end
 		refresh()
@@ -429,6 +436,10 @@ dCost2:SetWordWrap(false)
 local dWhoHead = detail:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 local whoBox = panel(detail)
 local listWho = makeList(whoBox, 20)
+-- aus Mitglieder gekommen: direkt den Spieler anfluestern
+local plWhisper = NS.MakeButton(detail, 150, 18)
+plWhisper:SetPoint("BOTTOMRIGHT", whoBox, "TOPRIGHT", 0, 3)
+plWhisper:Hide()
 
 -- Wowhead Link: das Spiel darf keinen Browser oeffnen, darum ein Feld zum Kopieren
 local linkBtn = NS.MakeButton(detail, 100, 20)
@@ -465,6 +476,91 @@ local function wowheadUrl(recipeID, link, outputID)
 	return base .. "spell=" .. recipeID
 end
 
+------------------------------------------------------------
+-- Ein Spieler im Reiter Berufe: kommt von Mitglieder "Rezepte einsehen".
+-- Links nur seine Berufe (Main zuerst, dann was nur Twinks haben), Mitte nur seine Chars mit "Alle Chars" oben
+------------------------------------------------------------
+local ALL_CHARS = "\1all"
+local function firstName(n) return (n:match("^(%S+)")) or n end
+-- alle Chars desselben Spielers (gleicher Besitzer), eigene: alle eigenen
+local function playerChars(name, mine)
+	local out = {}
+	if mine then
+		for n in pairs(NS.db.myChars) do out[#out + 1] = n end
+	else
+		local chars = NS.Chars()
+		local c = chars[name]
+		local key = c and c.owner or name
+		for n, x in pairs(chars) do
+			if (x.owner or n) == key then out[#out + 1] = n end
+		end
+		if #out == 0 then out[1] = name end
+	end
+	table.sort(out)
+	return out
+end
+-- nur im Reiter Berufe, die Suche zeigt immer alles
+local function playerOn() return state.player ~= nil and state.tab == "prof" end
+-- Reihenfolge: Haupt und Farmberufe nach Name, dann Kochkunst, Erste Hilfe, Angeln, dann der Rest
+local SIDE_ORDER = { [185] = 1, [129] = 2, [356] = 3 }
+local function lineOrder(line)
+	if NS.ProfGroup(line) < 3 then return 0 end
+	return SIDE_ORDER[line] or 4
+end
+local function sortLines(list)
+	table.sort(list, function(a, b)
+		local oa, ob = lineOrder(a.line), lineOrder(b.line)
+		if oa ~= ob then return oa < ob end
+		return a.name < b.name
+	end)
+end
+-- wen anfluestern: wer vom Spieler gerade online ist, sonst wer das Rezept kann (hoechste Stufe)
+local function playerTarget(recipeID, line)
+	local pl = state.player
+	if not pl then return nil end
+	for _, n in ipairs(pl.names) do
+		local kind, on = NS.Presence(n)
+		if kind == "on" or kind == "twink" then return on or n end
+	end
+	local best, bestRank
+	local who = recipeID and NS.WhoIndex(line)[recipeID] or {}
+	for _, n in ipairs(who) do
+		if pl.set[n] then
+			local c = NS.Chars()[n]
+			local r = c and c.profs and c.profs[line] and c.profs[line].rank or 0
+			if not bestRank or r > bestRank then best, bestRank = n, r end
+		end
+	end
+	return best or pl.main
+end
+-- zurueck zum normalen Reiter Berufe (wie der gelbe Balken)
+function NS.ClearPlayerView()
+	if not state.player then return end
+	state.player, state.char, state.recipe = nil, nil, nil
+	refresh()
+end
+-- pick: gleich das erste Rezept mit Detail oeffnen (fuer die Screenshots im Test Addon)
+function NS.OpenMemberView(name, mine, pick)
+	local names = playerChars(name, mine)
+	local set = {}
+	for _, n in ipairs(names) do set[n] = true end
+	local main
+	if mine then
+		main = set[NS.db.main or ""] and NS.db.main or (set[NS.Me()] and NS.Me()) or nil
+	else
+		local chars = NS.Chars()
+		for _, n in ipairs(names) do
+			if chars[n] and chars[n].main == n then main = n break end
+		end
+	end
+	main = main or name
+	state.player = { name = main, mine = mine, names = names, set = set, main = main }
+	state.tab, state.profTab = "prof", "prof"
+	state.line, state.char, state.recipe = nil, ALL_CHARS, nil
+	state.pickFirst = pick and true or nil
+	NS.Open("prof")
+end
+
 -- Zeilen "wer kann das": im Detail und in der rechten Spalte der Suche
 local function fillWho(list, line, id, link, name, emptyText)
 	local who = id and NS.WhoIndex(line)[id] or {}
@@ -473,7 +569,11 @@ local function fillWho(list, line, id, link, name, emptyText)
 		local kind, on = NS.Presence(n)
 		rows[#rows + 1] = { name = n, kind = kind, on = on, order = kind == "on" and 1 or (kind == "twink" and 2 or 3) }
 	end
+	-- aus Mitglieder gekommen: die Chars dieses Spielers ganz oben
+	local pl = state.player and state.tab == "prof" and state.player or nil
 	table.sort(rows, function(a, b)
+		local pa, pb = pl and pl.set[a.name] or false, pl and pl.set[b.name] or false
+		if pa ~= pb then return pa end
 		if a.order ~= b.order then return a.order < b.order end
 		return a.name < b.name
 	end)
@@ -602,6 +702,77 @@ local function showWhoMenu(recipeID, line, itemID, need)
 	wmenu:ClearAllPoints()
 	wmenu:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", x / sc - 4, y / sc + 4)
 	wmenu:Show()
+end
+
+-- Rechtsklick auf ein Mitglied: Anfluestern, einladen, alle Rezepte einsehen
+local mmenu = CreateFrame("Frame", "KeineZeitGPMemberMenu", win, "BackdropTemplate")
+mmenu:SetFrameStrata("DIALOG")
+mmenu:SetSize(190, 100)
+mmenu:EnableMouse(true)
+skin(mmenu, "menu")
+NS.Popup(mmenu)
+mmenu:Hide()
+local mTitle = mmenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+mTitle:SetPoint("TOPLEFT", 8, -7)
+mTitle:SetPoint("RIGHT", -26, 0)
+mTitle:SetJustifyH("LEFT")
+mTitle:SetWordWrap(false)
+local mClose = NS.MakeClose(mmenu)
+mClose:SetPoint("TOPRIGHT", 2, 2)
+local mRows = {}
+local function showMemberMenu(name, target, online, mine, recipes)
+	mTitle:SetText(name)
+	mTitle:SetTextColor(classColor(NS.ClassOf(name)))
+	local list = {}
+	-- bei den eigenen Chars nur die Rezepte
+	if not mine then
+		list[#list + 1] = { text = L.MENU_WHISPER .. (target ~= name and ("  |cff59a6ff(" .. target .. ")|r") or ""), fn = function() NS.Whisper(target) end }
+		list[#list + 1] = { text = L.MENU_INVITE, off = not online, fn = function()
+			if not NS.Call("C_PartyInfo.InviteUnit", target) then NS.Call("InviteUnit", target) end
+		end }
+	end
+	-- ohne Addon gibt es keine Rezepte: grau und macht nichts
+	list[#list + 1] = { text = L.MENU_RECIPES, off = not recipes, dead = not recipes, fn = recipes }
+	for i, e in ipairs(list) do
+		local r = mRows[i]
+		if not r then
+			r = CreateFrame("Button", nil, mmenu)
+			r:SetSize(178, 20)
+			r:SetPoint("TOPLEFT", 6, -24 - (i - 1) * 20)
+			local hl = r:CreateTexture(nil, "HIGHLIGHT")
+			hl:SetAllPoints()
+			hl:SetColorTexture(1, 1, 1, 0.08)
+			r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			r.text:SetPoint("LEFT", 4, 0)
+			r.text:SetPoint("RIGHT", -4, 0)
+			r.text:SetJustifyH("LEFT")
+			r.text:SetWordWrap(false)
+			mRows[i] = r
+		end
+		r.text:SetText(e.text)
+		-- offline: Einladen grau, geht trotzdem (Stand kann veraltet sein)
+		if e.off then r.text:SetTextColor(0.55, 0.55, 0.55) else r.text:SetTextColor(1, 1, 1) end
+		r:SetScript("OnClick", function()
+			if e.dead then return end
+			mmenu:Hide()
+			e.fn()
+		end)
+		r:SetScript("OnEnter", e.dead and function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(L.NO_RECIPES_NOADDON, 1, 1, 1, true)
+			GameTooltip:Show()
+		end or nil)
+		r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		r:Show()
+	end
+	for i = #list + 1, #mRows do mRows[i]:Hide() end
+	mmenu:SetHeight(32 + #list * 20)
+	local x, y = GetCursorPosition()
+	local sc = mmenu:GetEffectiveScale()
+	mmenu:ClearAllPoints()
+	mmenu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / sc + 4, y / sc + 4)
+	mmenu.closedAt = nil
+	mmenu:Show()
 end
 
 local function showDetail()
@@ -762,6 +933,7 @@ local function showDetail()
 			end
 			GameTooltip:Show()
 		end)
+		r.kzLinked = true
 		r:SetScript("OnClick", function(_, button)
 			-- Shift Klick verlinkt im Chat, Linksklick springt zum Rezept, Rechtsklick zeigt wer es kann
 			if IsShiftKeyDown() then
@@ -779,6 +951,19 @@ local function showDetail()
 	if ownWho then
 		local n = fillWho(listWho, state.line, id, link, name, L.NOBODY)
 		dWhoHead:SetText(L.WHO_CAN .. " (" .. n .. ")")
+	end
+	local pl = state.player
+	local target = ownWho and pl and not pl.mine and state.tab == "prof" and playerTarget(id, state.line) or nil
+	plWhisper:SetShown(target ~= nil)
+	if target then
+		plWhisper:SetText(L.PL_WHISPER:format(firstName(target)))
+		plWhisper:SetScript("OnClick", function() NS.Whisper(target, link, name, state.count) end)
+		plWhisper:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(L.PL_WHISPER_TIP:format(target), 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		plWhisper:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	end
 end
 
@@ -973,6 +1158,7 @@ local function fillRecipes(list, rows, whoIdx, emptyText)
 			end
 			GameTooltip:Show()
 		end)
+		r.kzLinked = true
 		r:SetScript("OnClick", function()
 			if IsShiftKeyDown() and d.link and ChatEdit_InsertLink then
 				ChatEdit_InsertLink(d.link)
@@ -991,7 +1177,88 @@ local function fillRecipes(list, rows, whoIdx, emptyText)
 	end, emptyText)
 end
 
+local function drawPlayerProfessions()
+	local pl = state.player
+	local chars = NS.Chars()
+	local byLine = {}
+	for _, n in ipairs(pl.names) do
+		local c = chars[n]
+		for line, p in pairs(c and c.profs or {}) do
+			local e = byLine[line]
+			if not e then
+				e = { line = line, name = NS.ProfName(line), chars = {} }
+				byLine[line] = e
+			end
+			e.chars[#e.chars + 1] = { name = n, rank = p.rank or 0 }
+		end
+	end
+	local mainL, twinkL = {}, {}
+	for _, e in pairs(byLine) do
+		table.sort(e.chars, function(a, b)
+			if (a.name == pl.main) ~= (b.name == pl.main) then return a.name == pl.main end
+			if a.rank ~= b.rank then return a.rank > b.rank end
+			return a.name < b.name
+		end)
+		if e.chars[1].name == pl.main then mainL[#mainL + 1] = e else twinkL[#twinkL + 1] = e end
+	end
+	sortLines(mainL)
+	sortLines(twinkL)
+	local rows = {}
+	if #mainL > 0 then
+		rows[#rows + 1] = { header = pl.main }
+		for _, e in ipairs(mainL) do rows[#rows + 1] = e end
+	end
+	if #twinkL > 0 then
+		rows[#rows + 1] = { header = L.PL_TWINKS }
+		for _, e in ipairs(twinkL) do rows[#rows + 1] = e end
+	end
+	-- gewaehlter Beruf gehoert nicht zum Spieler: den ersten nehmen
+	if not (state.line and byLine[state.line]) then
+		local first = mainL[1] or twinkL[1]
+		state.line = first and first.line or nil
+		state.char, state.recipe = ALL_CHARS, nil
+	end
+	local small = profSmall()
+	listProf:Set(#rows, function(r, i)
+		local e = rows[i]
+		if e.header then
+			r.hasIcon = false
+			r.h = small and 8 or 18
+			r.text:SetText(small and "" or e.header)
+			r.text:SetTextColor(0.55, 0.55, 0.55)
+			return
+		end
+		local best = e.chars[1]
+		r.icon:SetTexture(NS.ProfIcon(e.line))
+		r.text:SetText(small and "" or e.name)
+		r.text:SetTextColor(1, 0.82, 0)
+		r.right:SetText(small and "" or (best.rank .. (#e.chars > 1 and ("  |cff808080+" .. (#e.chars - 1) .. "|r") or "")))
+		r.right:SetTextColor(0.7, 0.7, 0.7)
+		r:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(e.name, 1, 0.82, 0)
+			for _, ch in ipairs(e.chars) do
+				GameTooltip:AddDoubleLine(ch.name, tostring(ch.rank), 1, 1, 1, 0.7, 0.7, 0.7)
+			end
+			GameTooltip:Show()
+		end)
+		if state.line == e.line then r.sel:Show() end
+		r:SetScript("OnClick", function()
+			if state.line ~= e.line then
+				state.char = ALL_CHARS
+				state.recipe = nil
+			end
+			state.line = e.line
+			refresh()
+		end)
+	end, L.NO_PROF)
+end
+
 local function drawProfessions()
+	if playerOn() then
+		drawPlayerProfessions()
+		return
+	end
 	local profs = NS.Professions()
 	if not state.line and profs[1] then
 		-- mit einem eigenen Beruf starten, wenn es einen gibt
@@ -1049,6 +1316,27 @@ local function drawProfTab()
 	local line = state.line
 	local minSkill = state.minSkill[line]
 	local chars = NS.CharsFor(line, minSkill)
+	local pl = playerOn() and state.player or nil
+	if pl then
+		-- nur die Chars dieses Spielers, Main zuerst
+		local only = {}
+		for _, c in ipairs(chars) do
+			if pl.set[c.name] then only[#only + 1] = c end
+		end
+		table.sort(only, function(a, b)
+			if (a.name == pl.main) ~= (b.name == pl.main) then return a.name == pl.main end
+			if a.rank ~= b.rank then return a.rank > b.rank end
+			return a.name < b.name
+		end)
+		chars = only
+		if #chars == 1 then
+			state.char = chars[1].name
+		elseif state.char ~= ALL_CHARS and not pl.set[state.char or ""] then
+			state.char = ALL_CHARS
+		end
+	elseif state.char == ALL_CHARS then
+		state.char = nil
+	end
 	if not state.char and chars[1] then
 		for _, c in ipairs(chars) do
 			if c.name == NS.Me() then state.char = c.name break end
@@ -1056,7 +1344,9 @@ local function drawProfTab()
 		state.char = state.char or chars[1].name
 	end
 	local rows = {}
-	if minSkill then rows[1] = { notice = L.FILTERED_SKILL:format(minSkill) } end
+	if pl then rows[#rows + 1] = { notice = L.PL_ONLY:format(pl.main), player = true } end
+	if minSkill then rows[#rows + 1] = { notice = L.FILTERED_SKILL:format(minSkill) } end
+	if pl and #chars > 1 then rows[#rows + 1] = { all = true, name = L.PL_ALL, rank = chars[1].rank, addon = true } end
 	for _, c in ipairs(chars) do rows[#rows + 1] = c end
 	local selected
 	listMid:Set(#rows, function(r, i)
@@ -1065,8 +1355,45 @@ local function drawProfTab()
 		if c.notice then
 			r.text:SetText(c.notice)
 			r.text:SetTextColor(YELLOW[1], YELLOW[2], YELLOW[3])
+			if c.player then
+				r.sel:SetColorTexture(1, 0.82, 0, 0.12)
+				r.sel:Show()
+				-- rotes X rechts, der ganze Balken ist klickbar
+				r.right:SetText("|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t")
+				r:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					GameTooltip:AddLine(L.PL_CLEAR_TIP, 1, 1, 1, true)
+					GameTooltip:Show()
+				end)
+			end
 			r:SetScript("OnClick", function()
-				state.minSkill[line] = nil
+				if c.player then
+					-- zurueck zum normalen Reiter Berufe
+					state.player, state.char, state.recipe = nil, nil, nil
+				else
+					state.minSkill[line] = nil
+				end
+				refresh()
+			end)
+			return
+		end
+		if c.all then
+			-- alle Chars des Spielers zusammen
+			r.text:SetText(c.name)
+			r.text:SetTextColor(1, 0.82, 0)
+			r.right:SetText(tostring(c.rank))
+			r.right:SetTextColor(1, 1, 1)
+			if state.char == ALL_CHARS then
+				r.sel:Show()
+				selected = c
+			end
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddLine(L.PL_ALL_TIP, 1, 1, 1, true)
+				GameTooltip:Show()
+			end)
+			r:SetScript("OnClick", function()
+				state.char = ALL_CHARS
 				refresh()
 			end)
 			return
@@ -1102,11 +1429,35 @@ local function drawProfTab()
 	end, "")
 	local filter = state.filter.prof[line]
 	local recRows, emptyText = {}, L.PICK_CHAR
-	if selected then
+	if selected and selected.all then
+		-- Rezepte aller Chars zusammen, doppelte nur einmal
+		local ids, seen = {}, {}
+		for _, c in ipairs(chars) do
+			for _, id in ipairs(NS.RecipesOf(c.name, line)) do
+				if not seen[id] then
+					seen[id] = true
+					ids[#ids + 1] = id
+				end
+			end
+		end
+		recRows = recipeRows(ids, filter)
+		emptyText = L.NO_RECIPES
+	elseif selected then
 		recRows = recipeRows(NS.RecipesOf(selected.name, line), filter)
 		emptyText = (not selected.addon) and L.NO_RECIPES_NOADDON or L.NO_RECIPES
 	end
 	local recCount = #recRows - (filter and 1 or 0)
+	if state.pickFirst then
+		state.pickFirst = nil
+		for _, d in ipairs(recRows) do
+			if d.id then
+				state.recipe, state.count = d.id, 1
+				-- Spalten fuer das Detail neu verteilen
+				C_Timer.After(0, refresh)
+				break
+			end
+		end
+	end
 	if selected and sfilter(line).group ~= false and recCount > 0 then
 		recRows = groupRows(recRows, line, "prof", filter ~= nil)
 	end
@@ -1576,6 +1927,7 @@ local function drawCooldowns()
 	end, L.CD_NONE)
 end
 
+
 -- Mitglieder: alle Gildies nach Main sortiert, Twinks eingerueckt darunter, mit den Symbolen ihrer Berufe
 local function profList(name)
 	-- eigene Chars auch dann, wenn sie fuer die Gilde gerade unsichtbar sind
@@ -1925,10 +2277,7 @@ local function drawMembers()
 				GameTooltip:AddLine(L.CLICK_PROF, 0.5, 0.8, 1)
 				GameTooltip:Show()
 			end)
-			b:SetScript("OnClick", function()
-				state.tab, state.line, state.char, state.recipe = "prof", p.line, d.name, nil
-				refresh()
-			end)
+			b:SetScript("OnClick", function() NS.JumpToProf(d.name, p.line) end)
 			b:Show()
 		end
 		if kind == "on" then
@@ -1954,24 +2303,22 @@ local function drawMembers()
 				for line, p in pairs(c.profs or {}) do
 					GameTooltip:AddLine(NS.ProfName(line) .. " " .. (p.rank or 0) .. (p.max and ("/" .. p.max) or "") .. ", " .. #(p.recipes or {}) .. " " .. L.RECIPES, 1, 1, 1)
 				end
-				GameTooltip:AddLine(L.CLICK_MEMBER, 0.5, 0.8, 1)
 			else
 				local b = (NS.Blizz() or {})[d.name]
 				for line in pairs(b and b.profs or {}) do GameTooltip:AddLine(NS.ProfName(line), 1, 1, 1) end
 				GameTooltip:AddLine(L.NO_RECIPES_NOADDON, 0.7, 0.7, 0.7, true)
 			end
+			GameTooltip:AddLine(d.mine and L.RCLICK_MINE or L.RCLICK_MEMBER, 0.5, 0.8, 1)
 			GameTooltip:Show()
 		end)
-		r:SetScript("OnClick", function()
-			-- zum ersten Beruf dieses Chars im Reiter Berufe springen
-			local line
-			for l in pairs(c and c.profs or {}) do
-				if not line or NS.ProfName(l) < NS.ProfName(line) then line = l end
-			end
-			if line then
-				state.tab, state.line, state.char, state.recipe = "prof", line, d.name, nil
-				refresh()
-			end
+		-- Linksklick macht nichts, Rechtsklick oeffnet das kleine Menue
+		local hasRecipes = c ~= nil and next(c.profs or {}) ~= nil
+		r:SetScript("OnClick", function(_, btn)
+			if btn ~= "RightButton" then return end
+			GameTooltip:Hide()
+			local online = kind == "on" or kind == "twink"
+			showMemberMenu(d.name, (kind == "twink" and on) or d.name, online, d.mine,
+				hasRecipes and function() NS.OpenMemberView(d.name, d.mine) end or nil)
 		end)
 	end, L.MEM_NONE)
 end
@@ -1982,7 +2329,7 @@ local function hideAll()
 	colProf:Hide() colMid:Hide() colRight:Hide() colWide:Hide()
 	headProf:Hide() headMid:Hide() headRight:Hide() headWide:Hide()
 	listWide:Shown(false)
-	skillBg:Hide() skillLabel:Hide() filterBg:Hide() filterLabel:Hide() fbar:Hide() fmenu:Hide() wmenu:Hide()
+	skillBg:Hide() skillLabel:Hide() filterBg:Hide() filterLabel:Hide() fbar:Hide() fmenu:Hide() wmenu:Hide() mmenu:Hide()
 	if NS.OptionsPage then NS.OptionsPage:Hide() end
 	if NS.HelpPage then NS.HelpPage:Hide() end
 	detail:Hide()
@@ -2106,6 +2453,10 @@ local function drawAll()
 		drawSearchTab()
 		drawFilterMenu()
 	end
+	-- schmale Spalte (zb in OneForAll mit offenem Detail): "Suchen" weglassen, sonst steht es ueber der Ueberschrift
+	local col, head = state.tab == "prof" and colRight or colMid, state.tab == "prof" and headRight or headMid
+	local need = (head:GetStringWidth() or 0) + (filterLabel:GetStringWidth() or 0) + (filterBg:GetWidth() or 0) + 16
+	filterLabel:SetShown(need <= (col:GetWidth() or 0))
 	showDetail()
 end
 
@@ -2121,6 +2472,15 @@ win:HookScript("OnShow", function()
 	refresh()
 end)
 
+-- aus Mitglieder zu einem Beruf von einem Char springen. Mitglieder ist ein eigener Teil
+-- (in OneForAll eine eigene Karte), darum richtig zu Berufe wechseln. Nur state.tab setzen reicht nicht,
+-- Mitglieder setzt den Reiter beim Zeichnen wieder auf sich
+function NS.JumpToProf(name, line)
+	if not line then return end
+	state.tab, state.profTab = "prof", "prof"
+	state.line, state.char, state.recipe = line, name, nil
+	NS.Open("prof")
+end
 function NS.OpenAt(line)
 	if line then
 		state.tab = "prof"

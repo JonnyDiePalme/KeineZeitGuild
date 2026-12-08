@@ -223,6 +223,7 @@ end
 -- hinter "fehlen": eigene Post, nur wenn was da ist
 function C.ExtraText(it)
 	local t = ""
+	if it.buyCheaper then t = t .. "   |cff40ff40" .. L.CS_BUY_CHEAPER .. "|r" end
 	if it.nAlt then t = t .. "   |cff40ff40" .. L.CS_CHEAPEST_OF:format(it.nAlt) .. "|r" end
 	if (it.mail or 0) > 0 then t = t .. "   " .. L.CS_AT_MAIL .. " " .. it.mail end
 	return t
@@ -388,6 +389,8 @@ function C.Plan()
 				end
 			end
 			if it.price then out.buyAll = out.buyAll + it.price * miss else out.noPrice = true end
+			-- fertig im AH billiger als die Mats: dann wird das Item gekauft statt hergestellt (Auctionator)
+			it.buyCheaper = it.crafts and it.price and not it.matNoPrice and it.price * miss < (it.matCost or 0) or nil
 			out.items[#out.items + 1] = it
 		end
 	end
@@ -426,9 +429,19 @@ function C.ToAuctionator()
 		local ok, s = pcall(api.ConvertToSearchString, "KeineZeitGuildTools", { searchString = name, isExact = true, quantity = n })
 		if ok and type(s) == "string" then terms[#terms + 1] = s end
 	end
-	for _, id in ipairs(plan.matOrder) do add(id, plan.mats[id].buy) end
+	-- pro Item: fertig kaufen, wenn es nicht herstellbar ist oder fertig im AH billiger als die Mats
+	local need = {}
 	for _, it in ipairs(plan.items) do
-		if not it.crafts then add(it.id, it.miss) end
+		if not it.crafts or it.buyCheaper then
+			add(it.id, it.miss)
+		else
+			for _, m in ipairs(it.rec.mats) do need[m.id] = (need[m.id] or 0) + m.count * it.crafts end
+		end
+	end
+	-- Mats nur fuer das, was hergestellt wird, abzueglich was schon da ist
+	for _, id in ipairs(plan.matOrder) do
+		local t = plan.mats[id]
+		add(id, math.max(0, (need[id] or 0) - (t.have or 0)))
 	end
 	if #terms == 0 then
 		print(G.CHAT_BASE .. L.CS_NOTHING)
@@ -1005,8 +1018,7 @@ local function menuEntries()
 	out[#out + 1] = { text = (C.Shop and C.Shop:IsShown()) and L.CS_MENU_SHOP_HIDE or L.CS_MENU_SHOP, fn = function() if C.ToggleShop then C.ToggleShop() end end }
 	for s = 1, 2 do
 		local name = P.SpecName and P.SpecName(s)
-		local t = L.CP_SPEC:format(s, name or L.CP_SET:format(s))
-		if s == (P.ActiveSpec and P.ActiveSpec()) then t = t .. "  |cff40ff40(" .. L.CP_ACTIVE .. ")|r" end
+		local t = P.SpecLabel(s)
 		out[#out + 1] = { text = t, on = d and d.spec == s, fn = function()
 			d.spec = s
 			if not d.win.show then d.win.show = true end
@@ -1296,6 +1308,7 @@ shopBtn:SetPoint("LEFT", craftBtn, "RIGHT", 4, 0)
 shopBtn:SetScript("OnClick", function() if C.ToggleShop then C.ToggleShop() end end)
 -- Spec umschalten: jede Spec hat ihre eigene Liste
 local specBtn = G.MakeToggle(top, 200, 20)
+G.FitText(specBtn)
 specBtn:SetPoint("TOPLEFT", craftBtn, "BOTTOMLEFT", 0, -3)
 specBtn:SetScript("OnClick", function()
 	db().spec = (C.EditSpec() == 1) and 2 or 1
@@ -1303,6 +1316,7 @@ specBtn:SetScript("OnClick", function()
 end)
 specBtn:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+	if self.full then GameTooltip:AddLine(self.full, 1, 0.82, 0) end
 	GameTooltip:AddLine(L.CS_SPEC_TIP, 1, 1, 1, true)
 	GameTooltip:Show()
 end)
@@ -1967,8 +1981,9 @@ local function draw()
 	auctBtn:SetText(L.CS_AUCT)
 	shopBtn:SetText(L.CS_SHOP)
 	local es = C.EditSpec()
-	local sname = P.SpecName and P.SpecName(es)
-	specBtn:SetText(L.CP_SPEC:format(es, sname or L.CP_SET:format(es)) .. (es == P.ActiveSpec() and ("  |cff40ff40(" .. L.CP_ACTIVE .. ")|r") or ""))
+	local stxt, sfull = P.SpecLabel(es)
+	specBtn:SetText(stxt)
+	specBtn.full = sfull
 	-- Forever kennt GetNumTalentGroups nicht, darum immer zeigen (wie die zwei Sets im Planer)
 	specBtn:Show()
 	-- Knoepfe teilen sich die Breite, damit rechts nichts ueberlappt

@@ -100,6 +100,7 @@ cpPage:SetAllPoints()
 local setBtns = {}
 for i = 1, 2 do
 	local b = G.MakeToggle(cpPage, 210, 22)
+	G.FitText(b)
 	if i == 1 then b:SetPoint("TOPLEFT", 0, 0) else b:SetPoint("LEFT", setBtns[1], "RIGHT", 4, 0) end
 	b:SetScript("OnClick", function()
 		state.edit = i
@@ -107,6 +108,7 @@ for i = 1, 2 do
 	end)
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		if self.full then GameTooltip:AddLine(self.full, 1, 0.82, 0) end
 		GameTooltip:AddLine(L.CP_EDIT_TIP, 1, 1, 1)
 		GameTooltip:Show()
 	end)
@@ -876,10 +878,9 @@ local function drawPlaner()
 		useBtn:SetWidth(bw)
 	end
 	for i, b in ipairs(setBtns) do
-		local name = P.SpecName(i)
-		local txt = L.CP_SPEC:format(i, name or L.CP_SET:format(i))
-		if i == activeSpec then txt = txt .. "  |cff40ff40(" .. L.CP_ACTIVE .. ")|r" end
+		local txt, full = P.SpecLabel(i)
 		b:SetText(txt)
+		b.full = full
 		b:SetActive(i == edit)
 	end
 	autoCheck.text:SetText(L.CP_AUTO)

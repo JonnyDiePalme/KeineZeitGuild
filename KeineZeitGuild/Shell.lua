@@ -161,6 +161,23 @@ function NS.MakeButton(parent, w, h, dim)
 	paintButton(b)
 	return b
 end
+-- zu langer Text im Knopf wird mit "..." gekuerzt statt ueber den Rand zu laufen
+function NS.FitText(b)
+	local fs = b.t
+	if not fs then return end
+	fs:SetWordWrap(false)
+	local function fit()
+		local w = b:GetWidth()
+		if type(w) == "number" and w > 20 then fs:SetWidth(w - 10) end
+	end
+	local set = b.SetText
+	b.SetText = function(self, text)
+		fit()
+		set(self, text)
+	end
+	b:HookScript("OnSizeChanged", fit)
+	fit()
+end
 function NS.MakeToggle(parent, w, h)
 	return NS.MakeButton(parent, w, h, true)
 end
@@ -294,6 +311,7 @@ local function makeList(parent, rowH, twoLine)
 				r.icon:SetAlpha(1)
 				r.hasIcon = true
 				r.h, r.two, r.indent, r.rightPad = rowH, twoLine, 0, 0
+				r.kzLinked = nil
 				if r.pb then
 					for _, b in ipairs(r.pb) do b:Hide() end
 				end
@@ -381,6 +399,10 @@ local function makeList(parent, rowH, twoLine)
 			if changed then render() end
 		end
 	end)
+	-- ganz nach oben, zb wenn eine andere Ansicht in die gleiche Liste kommt
+	function list:ScrollTop()
+		sf:SetVerticalScroll(0)
+	end
 	function list:SetTop(off)
 		sf:SetPoint("TOPLEFT", 4, -4 - off)
 		empty:SetPoint("TOPLEFT", 10, -10 - off)
@@ -590,7 +612,8 @@ NS.SettingsButton = setBtn
 -- Leiste links: ein viereckiges Bild pro Teil. Allgemeines steht unten
 local rail = panel(win)
 rail:SetPoint("TOPLEFT", 8, -54)
-rail:SetPoint("BOTTOMLEFT", 8, 6)
+-- unten bleibt Platz fuer die Version
+rail:SetPoint("BOTTOMLEFT", 8, 22)
 rail:SetWidth(RAIL - 4)
 local modules, modButtons = {}, {}
 local function modName(m)
@@ -776,16 +799,108 @@ function NS.MainShown() return win:IsShown() end
 ------------------------------------------------------------
 -- OneForAll: auf Wunsch laeuft alles im Fenster von OneForAll, eine Karte pro Teil im Reiter Plugins
 ------------------------------------------------------------
+------------------------------------------------------------
+-- Shift Klick (Chat, Suche im AH) und Strg Klick (Anprobe) auf alles, was in unseren Fenstern einen
+-- Item Tooltip zeigt. Gemerkt wird, welches Item der Tooltip gerade zeigt, beim Klick wird es verlinkt.
+-- Zeilen mit eigenem Shift Klick setzen r.kzLinked, dann macht das hier nichts
+------------------------------------------------------------
+local function ourFrame(f)
+	for _ = 1, 16 do
+		if not f then return false end
+		if f == win or f == _G.KeineZeitCSShop or f == _G.KeineZeitCSWin or f == _G.KeineZeitGuildNews then return true end
+		f = f.GetParent and f:GetParent()
+	end
+	return false
+end
+local function itemLink(v)
+	if type(v) == "string" then return v end
+	if type(v) ~= "number" then return nil end
+	local _, link = NS.Call("C_Item.GetItemInfo", v)
+	if type(link) ~= "string" then _, link = NS.Call("GetItemInfo", v) end
+	return (type(link) == "string" and not NS.Secret(link)) and link or nil
+end
+local function linkClick(self)
+	if self.kzLinked or not self.kzLink or not IsModifiedClick() then return end
+	local l = itemLink(self.kzLink)
+	if not l then return end
+	if l:find("|Hitem:") and HandleModifiedItemClick then
+		HandleModifiedItemClick(l)
+	elseif IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
+		ChatEdit_InsertLink(l)
+	end
+end
+local function remember(tt, v)
+	local o = tt.GetOwner and tt:GetOwner()
+	if not o or NS.Secret(v) or not ourFrame(o) then return end
+	o.kzLink = v
+	if not o.kzLinkHook and o.HookScript then
+		o.kzLinkHook = true
+		o:HookScript("OnMouseDown", linkClick)
+	end
+end
+if GameTooltip and hooksecurefunc then
+	-- neuer Tooltip: altes Item vergessen (Zeilen werden wiederverwendet)
+	hooksecurefunc(GameTooltip, "SetOwner", function(_, owner) if owner then owner.kzLink = nil end end)
+	hooksecurefunc(GameTooltip, "SetItemByID", function(tt, id) remember(tt, id) end)
+	hooksecurefunc(GameTooltip, "SetHyperlink", function(tt, link) remember(tt, link) end)
+	if GameTooltip.SetSpellByID then
+		hooksecurefunc(GameTooltip, "SetSpellByID", function(tt, id)
+			local l = NS.Call("C_Spell.GetSpellLink", id) or NS.Call("GetSpellLink", id)
+			if type(l) == "string" then remember(tt, l) end
+		end)
+	end
+end
+
 local cards = {}
 -- in OneForAll: unsere Version unten rechts neben der Version von OneForAll (ausserhalb vom eigenen Bereich)
+-- im eigenen Fenster klein unter der Leiste links
 local verText = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 verText:Hide()
-local function showVersion(on)
-	verText:ClearAllPoints()
-	verText:SetPoint("TOPRIGHT", win, "BOTTOMRIGHT", -140, -10)
-	verText:SetText("Keine Zeit Guild " .. tostring(NS.VERSION or ""))
-	verText:SetShown(on)
+-- die Versionsanzeige von OneForAll suchen, damit unsere genau auf gleicher Hoehe daneben steht
+local function ofaVersion(p)
+	local top = p
+	for _ = 1, 8 do
+		local par = top.GetParent and top:GetParent()
+		if not par or par == UIParent then break end
+		top = par
+	end
+	local function scan(f, depth)
+		for _, r in ipairs({ f:GetRegions() }) do
+			if r ~= verText and r.GetObjectType and r:GetObjectType() == "FontString" then
+				local t = r:GetText()
+				if type(t) == "string" and not NS.Secret(t) and t:find("Version") and t:find("%d+%.%d+") then return r end
+			end
+		end
+		if depth > 0 then
+			for _, c in ipairs({ f:GetChildren() }) do
+				if c ~= win then
+					local hit = scan(c, depth - 1)
+					if hit then return hit end
+				end
+			end
+		end
+	end
+	local ok, hit = pcall(scan, top, 4)
+	return ok and hit or nil
 end
+local function showVersion(hosted)
+	verText:ClearAllPoints()
+	if hosted and docked then
+		verText:SetText("Keine Zeit Guild " .. tostring(NS.VERSION or ""))
+		local v = ofaVersion(docked)
+		if v then
+			verText:SetPoint("RIGHT", v, "LEFT", -24, 0)
+		else
+			verText:SetPoint("TOPRIGHT", win, "BOTTOMRIGHT", -140, -4)
+		end
+	else
+		verText:SetText(tostring(NS.VERSION or ""))
+		verText:SetPoint("TOP", rail, "BOTTOM", 0, -4)
+	end
+	verText:Show()
+end
+-- eigenes Fenster: Version beim Oeffnen setzen (auch wenn nie angedockt war)
+win:HookScript("OnShow", function() if not docked then showVersion(false) end end)
 function NS.Hosted()
 	return (hostOn() and ofaAPI() and next(cards) ~= nil) and true or false
 end
@@ -817,6 +932,8 @@ local function dock(p, key)
 	showVersion(true)
 	win:Show()
 	refresh()
+	-- OneForAll setzt seine Versionszeile manchmal erst etwas spaeter
+	C_Timer.After(0.3, function() if docked then showVersion(true) end end)
 end
 function NS.OpenInOFA(key)
 	local api = ofaAPI()
@@ -1163,6 +1280,7 @@ newsChild:SetSize(400, 10)
 newsScroll:SetScrollChild(newsChild)
 -- pro Version ein Text und darunter evtl. ein Bild (Media\news_<name>.png)
 local NEWS_IMG = {
+	news_135 = { w = 620, h = 422, u = 0.6055, v = 0.8242 },
 	news_134 = { w = 620, h = 407, u = 0.6055, v = 0.7949 },
 	news_132 = { w = 620, h = 453, u = 0.6055, v = 0.8848 },
 }

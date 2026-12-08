@@ -275,6 +275,15 @@ countConfig = function(cfg)
 	end
 	return pts
 end
+-- Knopftext einer Spec: "1: Tierherrschaft", die gerade aktive mit gruenem Punkt davor.
+-- Zweiter Wert: der volle Text fuer den Tooltip
+function P.SpecLabel(i)
+	local name = P.SpecName(i) or L.CP_SET:format(i)
+	local active = i == P.ActiveSpec()
+	local short = (active and "|cff40ff40•|r " or "") .. L.CP_SPEC_SHORT:format(i, name)
+	local full = L.CP_SPEC:format(i, name) .. (active and (", " .. L.CP_ACTIVE_NOW) or "")
+	return short, full
+end
 function P.SpecName(group)
 	local _, class = UnitClass("player")
 	local pts = traitPoints(group)
