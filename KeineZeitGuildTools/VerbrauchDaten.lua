@@ -1,8 +1,8 @@
 -- Automatisch erstellt von zusatz tools\wowsims_verbrauch.py, nicht von Hand aendern.
 -- Quelle: WowSims Forever, https://github.com/wowsims/forever (MIT Lizenz). Danke an das WowSims Team.
--- Stand: 08.12.2026 16:08
+-- Stand: 09.12.2026 14:02
 KeineZeitVerbrauch_Daten = {
-	stand = "08.12.2026 16:08",
+	stand = "09.12.2026 14:02",
 	quelle = "https://github.com/wowsims/forever",
 	gruppen = {
 		["13/1"] = "Physical Damage",
@@ -204,7 +204,7 @@ KeineZeitVerbrauch_Daten = {
 		[9179] = { n = "Elixir of Greater Intellect", t = "elixir", g = "29/3", b = 11396, d = 3600, lvl = 37, cd = 2593, cds = 3, st = { 3 }, q = "elixir:3=25", fx = { { "A_MOD_STAT", 3, 25 } } },
 		[9187] = { n = "Elixir of Greater Agility", t = "elixir", g = "29/1", b = 11334, d = 3600, lvl = 38, cd = 2593, cds = 3, st = { 1 }, q = "elixir:1=25", fx = { { "A_MOD_STAT", 1, 25 } } },
 		[9206] = { n = "Elixir of Greater Strength", t = "elixir", g = "29/0", b = 11405, d = 3600, lvl = 48, cd = 2593, cds = 3, st = { 0 }, q = "elixir:0=25", fx = { { "A_MOD_STAT", 0, 25 } } },
-		[9224] = { n = "Potion of Demon Slaying", t = "potion", b = 11406, d = 300, lvl = 40, pc = { 3 }, fx = { { "A_MOD_MELEE_ATTACK_POWER_VERSUS", 4, 180 } } },
+		[9224] = { n = "Potion of Demon Slaying", t = "potion", b = 11406, d = 300, lvl = 40, pc = { 3 }, fx = { { "A_MOD_MELEE_ATTACK_POWER_VERSUS", 4, 180 }, { "A_MOD_RANGED_ATTACK_POWER_VERSUS", 4, 180 } } },
 		[9264] = { n = "Elixir of Shadow Power", t = "elixir", g = "13/32", b = 11474, d = 1800, lvl = 40, cd = 2593, cds = 3, st = { 11 }, q = "elixir:11=40", fx = { { "A_MOD_DAMAGE_DONE", 32, 40 } } },
 		[9421] = { n = "Major Healthstone", t = "conjured", b = 11732, lvl = 48, cd = 1153, cds = 120 },
 		[10305] = { n = "Scroll of Protection IV", t = "scroll", g = "scroll 674/1", b = 12175, d = 1800, lvl = 45, st = { 38 }, q = "scroll:38=240", fx = { { "A_MOD_ARMOR_NO_MODS", 1, 240 } } },
@@ -292,7 +292,7 @@ KeineZeitVerbrauch_Daten = {
 		[17351] = { n = "Major Mana Draught", t = "potion", b = 21395, lvl = 45, cd = 4, cds = 300, pc = { 1 } },
 		[17352] = { n = "Superior Mana Draught", t = "potion", b = 21396, lvl = 35, cd = 4, cds = 300, pc = { 1 } },
 		[17708] = { n = "Elixir of Frost Power", t = "elixir", g = "13/16", b = 21920, d = 1800, lvl = 28, cd = 2593, cds = 3, st = { 8 }, q = "elixir:8=15", fx = { { "A_MOD_DAMAGE_DONE", 16, 15 } } },
-		[17747] = { n = "Razorlash Root", t = "conjured", b = 21955, d = 10, lvl = 40, cd = 1153, cds = 120, fx = { { "A_PERIODIC_HEAL", 0, 60 }, { "A_PERIODIC_ENERGIZE", 0, 60 } } },
+		[17747] = { n = "Razorlash Root", t = "conjured", b = 21955, d = 10, lvl = 40, cd = 1153, cds = 120, fx = { { "A_PERIODIC_HEAL", 0, 75 }, { "A_PERIODIC_ENERGIZE", 0, 60 } } },
 		[18045] = { n = "Tender Wolf Steak", t = "food", b = 1248395, d = 10, lvl = 35, st = { 1 }, q = "food:1=15", fx = { { "A_PERIODIC_TRIGGER_SPELL_WITH_VALUE", 0, 15 } } },
 		[18253] = { n = "Major Rejuvenation Potion", t = "potion", b = 22729, lvl = 50, cd = 4, cds = 120, pc = { 1, 2 } },
 		[18254] = { n = "Runn Tum Tuber Surprise", t = "food", b = 1248396, d = 10, lvl = 35, st = { 3 }, q = "food:3=15", fx = { { "A_PERIODIC_TRIGGER_SPELL_WITH_VALUE", 0, 15 } } },
@@ -430,7 +430,7 @@ KeineZeitVerbrauch_Daten = {
 		[250951] = { n = "Caustic Smog Potion", t = "potion", b = 1252525, lvl = 45, pc = { 3 } },
 		[250953] = { n = "Dragonfire Potion", t = "potion", b = 1252554, d = 8, lvl = 35, pc = { 3 }, fx = { { "A_PERIODIC_DAMAGE", 0, 35 } } },
 		[250954] = { n = "Potion of Elemental Purging", t = "potion", b = 1252558, d = 300, lvl = 40, pc = { 3 }, fx = { { "A_MOD_FLAT_SPELL_DAMAGE_VERSUS", 8, 105 } } },
-		[250955] = { n = "Potion of Beast Slaying", t = "potion", b = 1252559, d = 300, lvl = 40, pc = { 3 }, fx = { { "A_MOD_MELEE_ATTACK_POWER_VERSUS", 1, 180 } } },
+		[250955] = { n = "Potion of Beast Slaying", t = "potion", b = 1252559, d = 300, lvl = 40, pc = { 3 }, fx = { { "A_MOD_MELEE_ATTACK_POWER_VERSUS", 1, 180 }, { "A_MOD_RANGED_ATTACK_POWER_VERSUS", 1, 180 } } },
 		[255663] = { n = "Windstone", t = "potion", b = 1259231, lvl = 1, cd = 4, cds = 120, pc = { 1, 2 } },
 		[260792] = { n = "SAF-T Dynamite", t = "explosive", b = 1269155, lvl = 25, cd = 24, cds = 60 },
 		[260793] = { n = "SAF-T Copper Bomb", t = "explosive", b = 1269161, d = 1, lvl = 19, cd = 24, cds = 60, fx = { { "A_MOD_STUN", 0, 1 } } },

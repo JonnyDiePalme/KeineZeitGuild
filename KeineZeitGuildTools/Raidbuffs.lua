@@ -419,6 +419,7 @@ local function inspectNext()
 			local stale = not info or (not info.addon and now - info.t > INSPECT_KEEP)
 			if stale and UnitIsConnected(u) and UnitIsVisible(u) and CanInspect and CanInspect(u, false)
 				and (not CheckInteractDistance or CheckInteractDistance(u, 1)) then
+				if T.InspectFree and not T.InspectFree("rb") then return end
 				inspecting = { unit = u, name = name, t = GetTime() }
 				NotifyInspect(u)
 				return
@@ -450,6 +451,7 @@ tev:SetScript("OnEvent", function(_, event)
 		local cur = inspecting
 		if not cur then return end
 		inspecting = nil
+		if T.InspectDone then T.InspectDone("rb") end
 		local ok, has = pcall(readInspect)
 		if ClearInspectPlayer then pcall(ClearInspectPlayer) end
 		if ok and has then

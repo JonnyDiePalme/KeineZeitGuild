@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1
+- New tool Loot Rules: items go on a list with a rule. In the game's roll window it picks need, greed or pass automatically, sells it at the next vendor, or deletes it from your bags with a button (never epics, warning before deleting valuable items). Groups you can switch on and off and drag items into, exceptions per char, share and import lists as text with search and filter. List for all chars or per char, sortable by added, name, rule or rarity. Keep a number of an item in your bags and sell or delete the rest
+- Tools: drag the tools on the left into your own order
+- Professions: enchants show in short what they give in the recipe list (eg +7 Agi), search finds it too
+- What's new window now shows on top of OneForAll too
+
 ## 1.4.0
 - Short command /kg opens the window, same as /keinezeit
 - Professions: shopping list in its own window. Add recipes from the recipe detail, materials are added up with bags and bank subtracted, costs, to Auctionator. Per char and empty after logout, kept entries stay for all chars, crafting counts down

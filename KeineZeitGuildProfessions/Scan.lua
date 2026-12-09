@@ -746,9 +746,9 @@ function NS.Visible(name, c)
 end
 
 -- alle Chars mit Addon, die angezeigt werden: Name -> Daten
-local charCache, charVersion
+local charCache, charVersion, charRoster
 function NS.Chars()
-	if charCache and charVersion == NS.version then return charCache end
+	if charCache and charVersion == NS.version and charRoster == NS.roster then return charCache end
 	local out = {}
 	for name, c in pairs(NS.Others()) do
 		if NS.Visible(name, c) then out[name] = c end
@@ -757,7 +757,79 @@ function NS.Chars()
 	for name, c in pairs(NS.db.chars) do
 		if NS.db.myChars[name] then out[name] = c end
 	end
-	charCache, charVersion = out, NS.version
+	-- Daten aus externen Quellen (Extern.lua): fuellen nur Luecken bei Leuten, von denen das Addon nichts weiss
+	local ext = NS.ExtData and NS.ExtData()
+	local grpAddonAll
+	if type(ext) == "table" and type(ext.chars) == "table" then
+		local others, blizz = NS.Others(), NS.Blizz() or {}
+		-- externe Quellen kennen oft nur den Vornamen ("Luna"), in der Gilde heisst er "Luna Clemente":
+		-- gleicher Vorname und gleiche Klasse, und nur wenn genau einer passt. Sonst bleibt er eigen
+		local function classOfKey(k)
+			local c = others[k] or NS.db.chars[k]
+			local r = NS.roster[k]
+			local b = blizz[k]
+			local cl = (c and c.class) or (r and r.class) or (b and b.class)
+			return type(cl) == "string" and cl:upper() or nil
+		end
+		local byFirst, seenKey = {}, {}
+		local function addKey(k)
+			if seenKey[k] then return end
+			seenKey[k] = true
+			local first = type(k) == "string" and k:match("^(%S+)%s") or nil
+			local cl = first and classOfKey(k)
+			if cl then
+				local key = first .. "\1" .. cl
+				byFirst[key] = byFirst[key] == nil and k or false
+			end
+		end
+		for k in pairs(NS.roster) do addKey(k) end
+		for k in pairs(blizz) do addKey(k) end
+		for k in pairs(others) do addKey(k) end
+		for k in pairs(NS.db.chars) do addKey(k) end
+		local function full(n, cl)
+			if NS.roster[n] or blizz[n] or others[n] or NS.db.chars[n] then return n end
+			return (type(cl) == "string" and byFirst[n .. "\1" .. cl:upper()]) or n
+		end
+		-- info[5]: laufende Nummer pro Spieler (gleiches Konto), damit Twinks beim richtigen Spieler landen
+		local grpAddon = {}
+		grpAddonAll = grpAddon
+		for oname, info in pairs(ext.chars) do
+				local name = full(oname, info.class)
+				local e = out[name]
+				local g = tonumber(info.grp) or 0
+				if g > 0 and e and not e.ext then grpAddon[g] = name end
+				if not e and not others[name] and not NS.db.chars[name] then
+					e = { ext = "oxm", class = info.class, profs = {}, updated = info.synced or 0, grp = g > 0 and g or nil }
+					out[name] = e
+				end
+				if e and e.ext then
+					for line, p in pairs(info.profs or {}) do
+						e.profs[line] = { rank = p.rank, max = p.max, recipes = p.recipes or {}, scanned = info.synced }
+					end
+				end
+		end
+	end
+	-- externe Chars eines Spielers zusammenhaengen: an seinen Char mit Addon, sonst untereinander
+	if type(ext) == "table" then
+		local groups = {}
+		for name, e in pairs(out) do
+			if e.ext and e.grp then
+				groups[e.grp] = groups[e.grp] or {}
+				table.insert(groups[e.grp], name)
+			end
+		end
+		for g, names in pairs(groups) do
+			table.sort(names)
+			local anchor = grpAddonAll and grpAddonAll[g]
+			local a = anchor and out[anchor]
+			local owner = (a and a.owner) or anchor or names[1]
+			local main = (a and a.main) or anchor or names[1]
+			for _, n in ipairs(names) do
+				out[n].owner, out[n].main = owner, main
+			end
+		end
+	end
+	charCache, charVersion, charRoster = out, NS.version, NS.roster
 	return out
 end
 
@@ -880,7 +952,7 @@ function NS.CharsFor(line, minSkill)
 		if p then
 			have[name] = true
 			if not minSkill or (p.rank or 0) >= minSkill then
-				out[#out + 1] = { name = name, rank = p.rank or 0, max = p.max, addon = true, scanned = p.scanned,
+				out[#out + 1] = { name = name, rank = p.rank or 0, max = p.max, addon = true, scanned = p.scanned, ext = c.ext, updated = c.updated,
 					class = NS.ClassOf(name), count = #(p.recipes or {}), main = c.main ~= name and c.main or nil }
 			end
 		end
@@ -1263,6 +1335,7 @@ function NS.Start()
 	C_Timer.After(30, every)
 	db.opts.test = nil
 	if NS.StartComm then NS.StartComm() end
+	if NS.StartExtern then NS.StartExtern() end
 end
 ev:SetScript("OnEvent", function(_, event, arg)
 	if event == "SKILL_LINES_CHANGED" then

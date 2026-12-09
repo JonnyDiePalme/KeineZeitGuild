@@ -869,6 +869,89 @@ function B.EnchantName(slot, effect)
 	if (type(n) ~= "string" or n == "") and e[2] > 0 then n = G.Call("C_Item.GetItemNameByID", e[2]) end
 	return type(n) == "string" and n ~= "" and n or L.BIS_ENCH_UNKNOWN:format(effect)
 end
+-- was eine Verzauberung macht, ganz kurz: aus der Beschreibung des Zaubers "+7 Bew", "+1% Hast"
+-- Kurztext aus der Beschreibung: im Grundaddon (auch fuer die Berufe)
+local W = "[%a\128-\255][%a\128-\255%-]*"
+local abbr = function(w) return G.EffectAbbr and G.EffectAbbr(w) or w end
+local shortFx = function(desc) return G.EffectShort and G.EffectShort(desc) or nil end
+local function spellDesc(id)
+	local t = G.Call("C_Spell.GetSpellDescription", id)
+	if type(t) ~= "string" or t == "" then t = G.Call("GetSpellDescription", id) end
+	if type(t) ~= "string" or t == "" or secret(t) then return nil end
+	return t
+end
+local fxCache = {}
+-- Text der Verzauberung, wie ihn das Spiel im Item Tooltip zeigt ("Verzaubert: +7 Beweglichkeit"): Ruhestein mit
+-- dieser Verzauberung, die Zeile "Verzaubert: ..." heraussuchen. Das ist der genaue kurze Text vom Spiel selbst
+local ENCH_RE
+local function enchantLine(effect, slot)
+	if not ENCH_RE then
+		local fmt = type(ENCHANTED_TOOLTIP_LINE) == "string" and ENCHANTED_TOOLTIP_LINE or "Enchanted: %s"
+		ENCH_RE = "^" .. fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)") .. "$"
+	end
+	local base = slot and G.Call("GetInventoryItemID", "player", slot) or nil
+	local link = "item:" .. (type(base) == "number" and base or 6948) .. ":" .. effect
+	local lines = {}
+	local info = C_TooltipInfo and C_TooltipInfo.GetHyperlink and G.Call("C_TooltipInfo.GetHyperlink", link)
+	if type(info) == "table" and type(info.lines) == "table" then
+		for _, l in ipairs(info.lines) do lines[#lines + 1] = l.leftText end
+	else
+		B.scanTip = B.scanTip or CreateFrame("GameTooltip", "KeineZeitBiSScanTip", UIParent, "GameTooltipTemplate")
+		local tip = B.scanTip
+		tip:SetOwner(UIParent, "ANCHOR_NONE")
+		tip:ClearLines()
+		pcall(tip.SetHyperlink, tip, link)
+		for i = 1, tip:NumLines() do
+			local fs = _G["KeineZeitBiSScanTipTextLeft" .. i]
+			lines[#lines + 1] = fs and fs:GetText()
+		end
+		tip:Hide()
+	end
+	for _, t in ipairs(lines) do
+		if type(t) == "string" and not secret(t) then
+			local m = t:match(ENCH_RE)
+			if m then return m end
+		end
+	end
+	return nil
+end
+-- Woerter im Text abkuerzen: "+7 Beweglichkeit" -> "+7 Bew", "Angriffstempo +1%" -> "+1% Tempo"
+local function shorten(text)
+	text = text:gsub("[Aa]lle [Ww]erte", "Werte"):gsub("[Aa]ll [Ss]tats", "Stats")
+	local out = text:gsub(W, function(w) return abbr(w) or w end)
+	-- Wert vor die Zahl, wenn er davor steht: "Tempo +1%" -> "+1% Tempo"
+	out = out:gsub("^(" .. W .. ")%s+(%+%d+%%?)$", "%2 %1")
+	return out
+end
+function B.EnchantEffect(slot, effect)
+	if not effect or effect == 0 then return nil end
+	local key = (slot or 0) .. ":" .. effect
+	if fxCache[key] then return fxCache[key] end
+	-- zuerst der Text vom Spiel, nur wenn eine Zahl drin ist (sonst ist es nur der Name, zb "Kreuzfahrer")
+	local line = enchantLine(effect, slot)
+	if line and line:find("%d") then
+		local txt = shorten(line)
+		fxCache[key] = txt
+		return txt
+	end
+	local e = B.Enchant(slot, effect)
+	if not e then return nil end
+	local desc = e[1] > 0 and spellDesc(e[1]) or nil
+	-- Arkanum und Co.: der Zauber vom Item
+	if (not desc or not desc:find("%d")) and e[2] > 0 then
+		local _, sid = G.Call("GetItemSpell", e[2])
+		if type(sid) == "number" then desc = spellDesc(sid) end
+	end
+	local txt = desc and shortFx(desc)
+	if txt then fxCache[key] = txt end
+	return txt
+end
+-- Name mit kurzer Wirkung dahinter, fuer Listen und Anzeigen
+function B.EnchantLabel(slot, effect)
+	local name = B.EnchantName(slot, effect)
+	local fx = B.EnchantEffect(slot, effect)
+	return fx and (name .. "  |cff9d9d9d(" .. fx .. ")|r") or name
+end
 -- alle Verzauberungen, die auf diesen Platz passen: { eff, name }, nach Name
 local enchCache = {}
 function B.EnchantsFor(slot)

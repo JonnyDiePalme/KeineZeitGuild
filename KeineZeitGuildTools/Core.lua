@@ -27,11 +27,30 @@ function T.SetEnabled(key, on)
 	if t and t.enable then pcall(t.enable, on) end
 	G.Changed()
 end
+-- Betrachten teilen sich mehrere Tools (Raidbuffs Talente, Raid Check): immer nur eines auf einmal
+local inspectOwner, inspectAt = nil, -100
+function T.InspectFree(owner)
+	if inspectOwner and inspectOwner ~= owner and GetTime() - inspectAt < 5 then return false end
+	inspectOwner, inspectAt = owner, GetTime()
+	return true
+end
+function T.InspectDone(owner)
+	if inspectOwner == owner then inspectOwner = nil end
+end
 -- darf man das Tool sehen (zb nur Offiziere)
 function T.Visible(t)
 	if not t.visible then return true end
 	local ok, v = pcall(t.visible)
 	return ok and v == true
+end
+-- eigene Reihenfolge (per Ziehen links in der Liste), sonst die vorgegebene
+local function rank()
+	local db = KeineZeitGuildToolsDB
+	local r = {}
+	if db and type(db.order) == "table" then
+		for i, key in ipairs(db.order) do r[key] = i end
+	end
+	return r
 end
 -- sichtbare Tools in Reihenfolge
 function T.Listed()
@@ -39,7 +58,38 @@ function T.Listed()
 	for _, t in ipairs(T.list) do
 		if T.Visible(t) then out[#out + 1] = t end
 	end
+	local r = rank()
+	if next(r) then
+		local base = {}
+		for i, t in ipairs(T.list) do base[t.key] = i end
+		table.sort(out, function(a, b)
+			local x, y = r[a.key] or (1000 + base[a.key]), r[b.key] or (1000 + base[b.key])
+			return x < y
+		end)
+	end
 	return out
+end
+-- ein Tool an die Stelle eines anderen schieben
+function T.Move(key, before)
+	local db = KeineZeitGuildToolsDB
+	if not db or key == before then return end
+	local order = {}
+	for _, t in ipairs(T.Listed()) do
+		if t.key ~= key then order[#order + 1] = t.key end
+	end
+	local pos = #order + 1
+	for i, k in ipairs(order) do
+		if k == before then pos = i break end
+	end
+	table.insert(order, pos, key)
+	-- versteckte Tools (zb nur fuer Offiziere) hinten anhaengen, damit sie ihren Platz nicht verlieren
+	local seen = {}
+	for _, k in ipairs(order) do seen[k] = true end
+	for _, k in ipairs(type(db.order) == "table" and db.order or {}) do
+		if not seen[k] then order[#order + 1] = k seen[k] = true end
+	end
+	db.order = order
+	G.Changed()
 end
 -- eingeschaltete Tools in Reihenfolge
 function T.Active()

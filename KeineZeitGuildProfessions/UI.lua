@@ -596,7 +596,7 @@ local function fillWho(list, line, id, link, name, emptyText)
 		r.hasIcon = false
 		local cd = c and c.cds and c.cds[id]
 		local extra = (cd and cd > now) and ("  |cffff9933" .. L.CD_LEFT:format(duration(cd - now)) .. "|r") or ""
-		r.text:SetText(d.name .. extra)
+		r.text:SetText(d.name .. ((c and c.ext) and " |cff808080(" .. L.EXT_TAG .. ")|r" or "") .. extra)
 		r.text:SetTextColor(classColor(NS.ClassOf(d.name)))
 		if d.kind == "on" then
 			r.right:SetText(L.ONLINE)
@@ -616,6 +616,7 @@ local function fillWho(list, line, id, link, name, emptyText)
 			if d.kind == "twink" then GameTooltip:AddLine(L.ON_CHAR:format(d.on), BLUE[1], BLUE[2], BLUE[3]) end
 			local p = c and c.profs and c.profs[line]
 			if p and p.rank then GameTooltip:AddLine(NS.ProfName(line) .. " " .. p.rank .. (p.max and ("/" .. p.max) or ""), 1, 1, 1) end
+			if c and c.ext then GameTooltip:AddLine(L.EXT_OXM:format(date("%d.%m.%Y", c.updated or 0)), 0.6, 0.6, 0.6, true) end
 			GameTooltip:AddLine(L.CLICK_WHISPER:format(target), 0.5, 0.8, 1)
 			GameTooltip:AddLine(L.CLICK_RECIPES, 0.5, 0.8, 1)
 			GameTooltip:Show()
@@ -993,7 +994,9 @@ local function recipeRows(ids, filter, idx, opt)
 	for _, id in ipairs(ids) do
 		local name, icon, link, quality = NS.RecipeInfo(id)
 		local known = idx and idx[id] and #idx[id] > 0 or false
-		local keep = not filter or name:lower():find(filter, 1, true)
+		-- Verzauberungen (ohne hergestelltes Item): kurze Wirkung dahinter, auch fuer die Suche
+		local fx = NS.db.out[id] == 0 and NS.SpellEffect and NS.SpellEffect(id) or nil
+		local keep = not filter or name:lower():find(filter, 1, true) or (fx and fx:lower():find(filter, 1, true))
 		-- Saison der Entdeckungen gibt es auf Forever nicht
 		if keep and NS.IsSoD(id) then keep = false end
 		if keep and opt then
@@ -1009,7 +1012,7 @@ local function recipeRows(ids, filter, idx, opt)
 			if keep and not opt.bop and NS.IsBoP(id) then keep = false end
 		end
 		if keep then
-			rows[#rows + 1] = { id = id, name = name, icon = icon, link = link, quality = quality, known = known }
+			rows[#rows + 1] = { id = id, name = name, icon = icon, link = link, quality = quality, known = known, fx = fx }
 		end
 	end
 	local guildFirst = opt and opt.sort == "guild"
@@ -1121,7 +1124,7 @@ local function fillRecipes(list, rows, whoIdx, emptyText)
 			return
 		end
 		r.icon:SetTexture(d.icon)
-		r.text:SetText(d.name)
+		r.text:SetText(d.name .. (d.fx and ("  |cff9d9d9d(" .. d.fx .. ")|r") or ""))
 		-- Stern rechts: gefuellt ist Favorit, Umriss nicht. Klick schaltet um
 		r.xb = r.xb or {}
 		local sb = r.xb.star
@@ -1418,7 +1421,7 @@ local function drawProfTab()
 		end
 		local kind, on = NS.Presence(c.name)
 		local dot = kind == "on" and "|cff40ff40•|r " or (kind == "twink" and "|cff59a6ff•|r " or "|cff666666•|r ")
-		r.text:SetText(dot .. c.name)
+		r.text:SetText(dot .. c.name .. (c.ext and " |cff808080(" .. L.EXT_TAG .. ")|r" or ""))
 		if c.addon then
 			r.text:SetTextColor(classColor(c.class))
 			r.right:SetText(c.rank .. (c.max and ("/" .. c.max) or ""))
@@ -1438,6 +1441,7 @@ local function drawProfTab()
 			if c.main then GameTooltip:AddLine(L.TWINK_OF:format(c.main), 0.7, 0.7, 0.7) end
 			if kind == "twink" then GameTooltip:AddLine(L.ON_CHAR:format(on), BLUE[1], BLUE[2], BLUE[3]) end
 			if not c.addon then GameTooltip:AddLine(L.NO_RECIPES_NOADDON, 0.7, 0.7, 0.7, true) end
+			if c.ext then GameTooltip:AddLine(L.EXT_OXM:format(date("%d.%m.%Y", c.updated or 0)), 0.6, 0.6, 0.6, true) end
 			GameTooltip:Show()
 		end)
 		r:SetScript("OnClick", function()
@@ -2275,6 +2279,9 @@ local function drawMembers()
 			r.indent, r.h = 26, 20
 		end
 		local priv = (d.mine and not shared) and ("  |cff808080(" .. L.MEM_PRIVATE .. ")|r") or ""
+		local xc = chars[d.name]
+		local isExt = xc and xc.ext
+		if isExt then priv = " |cff808080(" .. L.EXT_TAG .. ")|r" end
 		r.text:SetText(dot .. classHex(NS.ClassOf(d.name)) .. d.name .. "|r" .. priv)
 		r.text:SetTextColor(0.8, 0.8, 0.8)
 		-- Berufe als einzelne Knoepfe in einer festen Spalte, damit sie untereinander stehen
@@ -2284,6 +2291,14 @@ local function drawMembers()
 			b:SetPoint("LEFT", r, "LEFT", PROF_X - r.indent + (p.slot - 1) * PROF_W, 0)
 			b.icon:SetTexture(NS.ProfIcon(p.line))
 			b.t:SetText(p.rank and tostring(p.rank) or "")
+			-- externe Quelle: leicht grau, damit man es sofort sieht
+			if isExt then
+				b.icon:SetVertexColor(0.6, 0.6, 0.6)
+				b.t:SetTextColor(0.6, 0.6, 0.6)
+			else
+				b.icon:SetVertexColor(1, 1, 1)
+				b.t:SetTextColor(1, 1, 1)
+			end
 			b:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
 				GameTooltip:AddLine(NS.ProfName(p.line), 1, 0.82, 0)
@@ -2292,6 +2307,7 @@ local function drawMembers()
 				else
 					GameTooltip:AddLine(L.NO_ADDON, 0.6, 0.6, 0.6)
 				end
+				if isExt then GameTooltip:AddLine(L.EXT_OXM:format(date("%d.%m.%Y", xc.updated or 0)), 0.6, 0.6, 0.6, true) end
 				GameTooltip:AddLine(L.CLICK_PROF, 0.5, 0.8, 1)
 				GameTooltip:Show()
 			end)
@@ -2307,6 +2323,9 @@ local function drawMembers()
 		elseif not d.addon then
 			r.right:SetText(L.NO_ADDON)
 			r.right:SetTextColor(0.5, 0.5, 0.5)
+		elseif isExt then
+			r.right:SetText(L.EXT_RIGHT)
+			r.right:SetTextColor(0.5, 0.5, 0.5)
 		else
 			r.right:SetText(L.OFFLINE)
 			r.right:SetTextColor(GREY[1], GREY[2], GREY[3])
@@ -2321,6 +2340,7 @@ local function drawMembers()
 				for line, p in pairs(c.profs or {}) do
 					GameTooltip:AddLine(NS.ProfName(line) .. " " .. (p.rank or 0) .. (p.max and ("/" .. p.max) or "") .. ", " .. #(p.recipes or {}) .. " " .. L.RECIPES, 1, 1, 1)
 				end
+				if c.ext then GameTooltip:AddLine(L.EXT_OXM:format(date("%d.%m.%Y", c.updated or 0)), 0.6, 0.6, 0.6, true) end
 			else
 				local b = (NS.Blizz() or {})[d.name]
 				for line in pairs(b and b.profs or {}) do GameTooltip:AddLine(NS.ProfName(line), 1, 1, 1) end

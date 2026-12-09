@@ -150,6 +150,11 @@ local function makeSlot(doll, parent, slot)
 	b.pItemBg, b.pItem = corner("TOPLEFT", -3, 3)
 	b.pEnchBg, b.pEnch = corner("TOPRIGHT", 3, 3)
 	b.pEnch:SetTexture(ENCH_ICON)
+	-- Pruefen der Verzauberungen (Raid Check Vorlage): farbiges Viereck etwas groesser ums Feld
+	b.chk = b:CreateTexture(nil, "BACKGROUND", nil, -2)
+	b.chk:SetPoint("TOPLEFT", -4, 4)
+	b.chk:SetPoint("BOTTOMRIGHT", 4, -4)
+	b.chk:Hide()
 	b.sel = b:CreateTexture(nil, "OVERLAY")
 	b.sel:SetAllPoints()
 	b.sel:SetColorTexture(1, 0.82, 0, 0.3)
@@ -163,7 +168,7 @@ local function makeSlot(doll, parent, slot)
 		if self.id then
 			local link = itemLink(self.id, self.ench)
 			if link then pcall(GameTooltip.SetHyperlink, GameTooltip, link) else GameTooltip:AddLine(itemInfo(self.id), 1, 1, 1) end
-			if self.ench then GameTooltip:AddLine(L.BIS_TIP_ENCH:format(B.EnchantName(self.slot, self.ench)), BLUE[1], BLUE[2], BLUE[3]) end
+			if self.ench then GameTooltip:AddLine(L.BIS_TIP_ENCH:format(B.EnchantLabel(self.slot, self.ench)), BLUE[1], BLUE[2], BLUE[3]) end
 			if self.enchMiss == true then
 				GameTooltip:AddLine(L.BIS_TIP_ENCH_MISS, 1, 0.4, 0.4)
 			elseif self.enchMiss == false then
@@ -174,6 +179,12 @@ local function makeSlot(doll, parent, slot)
 		else
 			GameTooltip:AddLine(B.SlotName(self.slot), 1, 0.82, 0)
 			GameTooltip:AddLine(L.BIS_EMPTY, 0.7, 0.7, 0.7)
+		end
+		if self.chkInfo then
+			GameTooltip:AddLine(" ")
+			local c = self.chkInfo.c
+			GameTooltip:AddLine(self.chkInfo.short, c[1], c[2], c[3])
+			for _, l in ipairs(self.chkInfo.lines or {}) do GameTooltip:AddLine(l, 0.9, 0.9, 0.9, true) end
 		end
 		if self.pendId ~= nil or self.pendEnch ~= nil then GameTooltip:AddLine(" ") end
 		if self.pendId ~= nil then
@@ -346,6 +357,10 @@ local function makeDoll(parent)
 			local b = d.slots[s]
 			local id, ench = list.s[s], list.e[s]
 			b.id, b.ench = id, ench
+			local ci = o.check and o.check[s]
+			b.chkInfo = ci
+			if ci then b.chk:SetColorTexture(ci.c[1], ci.c[2], ci.c[3], 1) end
+			b.chk:SetShown(ci ~= nil)
 			-- eigene Liste: ist die Verzauberung schon auf dem Item, das an diesem Platz angezogen ist
 			b.enchMiss = nil
 			if o.enchOk and id and ench and not B.NO_ENCH[s] then
@@ -473,6 +488,8 @@ local function makeDoll(parent)
 	end
 	return d
 end
+
+B.MakeDoll = makeDoll
 
 ------------------------------------------------------------
 -- Platz Fenster: Item, Herkunft, wer es herstellt, Verzauberung (aendern), Item aendern, leeren
@@ -632,7 +649,8 @@ function pop.Draw()
 	local list = o.list
 	local id, eff = list.s[slot], list.e[slot]
 	local edit = d.edit
-	pop.head:SetText(B.SlotName(slot))
+	local ci = o.check and o.check[slot]
+	pop.head:SetText(B.SlotName(slot) .. (ci and ("   " .. ("|cff%02x%02x%02x"):format(ci.c[1] * 255, ci.c[2] * 255, ci.c[3] * 255) .. ci.short .. "|r") or ""))
 	-- Item
 	local y = -30
 	pop.iconBg:ClearAllPoints()
@@ -681,6 +699,8 @@ function pop.Draw()
 	if b0 and b0.pendEnch ~= nil then
 		lines[#lines + 1] = L.BIS_SUB_PEND_ENCH:format(b0.pendEnch and B.EnchantName(slot, b0.pendEnch) or L.BIS_ENCH_NONE)
 	end
+	-- Pruefen gegen die Vorlage: welche Verzauberung sie vorsieht
+	if ci and ci.wantText then lines[#lines + 1] = ci.wantText end
 	pop.pYes:Hide()
 	pop.pNo:Hide()
 	if #lines > 0 then
@@ -721,7 +741,7 @@ function pop.Draw()
 		local r2, l2, n2
 		if eff then
 			r2, l2, n2 = B.EnchantCraft(slot, eff)
-			pop.eCur.t:SetText(B.EnchantName(slot, eff))
+			pop.eCur.t:SetText(B.EnchantLabel(slot, eff))
 			pop.eCur.t:SetTextColor(BLUE[1], BLUE[2], BLUE[3])
 		else
 			pop.eCur.t:SetText(L.BIS_ENCH_NONE)
@@ -774,7 +794,8 @@ function pop.Draw()
 				if opts[2] and opts[2].none then table.remove(opts, 2) elseif opts[1] and opts[1].none then table.remove(opts, 1) end
 			end
 			for _, e in ipairs(all) do
-				if not seen[e.name] and (not pop.filter or e.name:lower():find(pop.filter, 1, true)) then
+				local fx = B.EnchantEffect(slot, e.eff)
+				if not seen[e.name] and (not pop.filter or e.name:lower():find(pop.filter, 1, true) or (fx and fx:lower():find(pop.filter, 1, true))) then
 					seen[e.name] = true
 					opts[#opts + 1] = e
 				end
@@ -789,7 +810,8 @@ function pop.Draw()
 					local mine = pick == eff
 					-- Kopf, Beine, Schultern: Items statt Verzauberer, darum markiert
 					local tag = (not e.none and B.EnchantIsItem(slot)) and ("  |cffd0b070" .. L.BIS_ENCH_ITEM_TAG .. "|r") or ""
-					row.text:SetText((mine and CHECK or "") .. (e.none and L.BIS_ENCH_NONE or e.name) .. tag)
+					local fx = pick and B.EnchantEffect(slot, pick)
+					row.text:SetText((mine and CHECK or "") .. (e.none and L.BIS_ENCH_NONE or e.name) .. (fx and ("  |cff9d9d9d(" .. fx .. ")|r") or "") .. tag)
 					if mine then row.text:SetTextColor(1, 0.82, 0) else row.text:SetTextColor(0.9, 0.9, 0.9) end
 					row:SetScript("OnClick", function()
 						if d.onEnch then d.onEnch(slot, pick) end
@@ -1386,6 +1408,14 @@ headName:SetPoint("TOPLEFT", 8, -6)
 local lDoll = makeDoll(lMain)
 lDoll:SetPoint("TOPLEFT", 10, -10)
 lDoll:SetPoint("BOTTOMRIGHT", -10, 30)
+-- unten rechts: geplante Verzauberungen gegen die Vorlage vom Raid Check pruefen
+local lVz = G.MakeToggle(lMain, 150, 22)
+lVz:SetPoint("BOTTOMRIGHT", -8, 6)
+lVz:Hide()
+local lVzPre = G.MakeButton(lMain, 220, 22)
+lVzPre:SetPoint("RIGHT", lVz, "LEFT", -6, 0)
+if G.FitText then G.FitText(lVzPre) end
+lVzPre:Hide()
 local lFoot = lMain:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 lFoot:SetPoint("BOTTOMLEFT", 10, 8)
 lFoot:SetPoint("RIGHT", -10, 0)
@@ -1418,6 +1448,8 @@ local function drawOverview()
 	searchHint:SetText(L.BIS_SEARCH)
 	searchHint:SetShown((search:GetText() or "") == "" and not search:HasFocus())
 	lDoll:Hide()
+	lVz:Hide()
+	lVzPre:Hide()
 	listArea:Show()
 	headName:Show()
 	searchBg:Show()
@@ -1535,8 +1567,11 @@ local function drawPlayer()
 	local function have(id) if r.noAddon then return nil end return r.have and r.have[id] or false end
 	-- Offizier aendert: von seinem Vorschlag aus weiter, sonst von der Liste des Spielers
 	local function base() return B.CopyList(pend or r[key]) end
+	local RCk = T.RaidCheck
+	local enchOn = r.ie and function(id, e) return r.ie[id] and r.ie[id][e] or false end or nil
+	local check = lstate.vz and RCk and RCk.ListMarks and RCk.ListMarks(name, r.class, r[key], have, enchOn) or nil
 	lDoll.Set({
-		list = r[key], have = have, enchOk = r.ie and function(id, e) return r.ie[id] and r.ie[id][e] or false end or nil, pend = pend, edit = lstate.edit, who = name, class = r.class,
+		list = r[key], have = have, enchOk = enchOn, pend = pend, edit = lstate.edit, who = name, class = r.class, check = check,
 		title = (G.ClassHex and G.ClassHex(r.class) or "") .. name .. "|r",
 		onSet = function(slot, id)
 			local l = base()
@@ -1551,6 +1586,19 @@ local function drawPlayer()
 			B.SetPlayerList(name, key, l)
 		end,
 	})
+	lVz:SetShown(RCk and RCk.ListMarks and true or false)
+	lVz:SetText(L.RC_LIST_BTN or "BiS VZ prüfen")
+	lVz:SetActive(lstate.vz and true or false)
+	lVz:SetScript("OnClick", function()
+		lstate.vz = not lstate.vz or nil
+		G.Refresh()
+	end)
+	-- Vorlage, gegen die geprueft wird: nur sichtbar, wenn gerade geprueft wird
+	lVzPre:SetShown(lstate.vz and RCk and RCk.PresetLabel and true or false)
+	if lstate.vz and RCk and RCk.PresetLabel then
+		lVzPre:SetText(RCk.PresetLabel(name, r.class))
+		lVzPre:SetScript("OnClick", function() RCk.ChoosePreset(name, r.class, G.Refresh) end)
+	end
 	if r.pend then
 		lFoot:SetText(L.BIS_PEND_INFO:format(r.pend.by or "?", date("%d.%m. %H:%M", r.pend.t or 0)))
 	elseif r.noAddon then

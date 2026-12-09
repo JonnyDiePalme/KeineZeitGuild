@@ -1253,7 +1253,8 @@ end
 local news = CreateFrame("Frame", "KeineZeitGuildNews", UIParent, "BackdropTemplate")
 news:SetSize(700, 540)
 news:SetPoint("CENTER", 0, 60)
-news:SetFrameStrata("DIALOG")
+-- ueber allem, auch ueber OneForAll (sonst liegt es offen hinter dessen Fenster)
+front(news)
 news:SetClampedToScreen(true)
 news:SetMovable(true)
 news:EnableMouse(true)
@@ -1264,7 +1265,7 @@ news:Hide()
 tinsert(UISpecialFrames, "KeineZeitGuildNews")
 if news.SetBackdrop then
 	news:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-	news:SetBackdropColor(0.04, 0.04, 0.05, 0.97)
+	news:SetBackdropColor(0.04, 0.04, 0.05, 1)
 	news:SetBackdropBorderColor(0.77, 0.12, 0.23, 0.9)
 end
 local newsTitle = news:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -1280,6 +1281,7 @@ newsChild:SetSize(400, 10)
 newsScroll:SetScrollChild(newsChild)
 -- pro Version ein Text und darunter evtl. ein Bild (Media\news_<name>.png)
 local NEWS_IMG = {
+	news_141 = { w = 620, h = 377, u = 0.6055, v = 0.7363 },
 	news_135 = { w = 620, h = 422, u = 0.6055, v = 0.8242 },
 	news_134 = { w = 620, h = 407, u = 0.6055, v = 0.7949 },
 	news_132 = { w = 620, h = 453, u = 0.6055, v = 0.8848 },
@@ -1318,6 +1320,7 @@ function NS.ShowNews(seen)
 	local w = 640
 	newsChild:SetWidth(w)
 	news:Show()
+	news:Raise()
 	local function layout()
 		local y, ii = 4, 0
 		for i, b in ipairs(blocks) do

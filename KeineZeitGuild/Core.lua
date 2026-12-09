@@ -120,6 +120,18 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.4.1", img = "news_141",
+		de = {
+			"Neues Tool Loot Regeln: Items kommen mit einer Regel auf eine Liste. Beim Würfelfenster wählt es automatisch Bedarf, Gier oder Passen, beim Händler wird verkauft (auf Wunsch bleiben ein paar in den Taschen), oder das Item wird per Knopf aus den Taschen gelöscht (nie Epics, Warnung bei wertvollen). Gruppen zum schnellen Ein und Ausschalten, Ausnahmen pro Char, Liste teilen und importieren, sortierbar",
+			"Tools: die Reihenfolge links lässt sich mit der Maus ziehen",
+			"Berufe: Verzauberungen zeigen in der Rezeptliste kurz, was sie bringen (zb +7 Bew), die Suche findet das auch",
+		},
+		en = {
+			"New tool Loot Rules: items go on a list with a rule. In the roll window it picks need, greed or pass automatically, sells at the vendor (keeping a few in your bags if you like), or deletes the item from your bags with a button (never epics, warning for valuable ones). Groups to switch on and off quickly, exceptions per char, share and import lists, sortable",
+			"Tools: drag the tools on the left into your own order",
+			"Professions: enchants show in short what they give in the recipe list (eg +7 Agi), search finds it too",
+		},
+	},
 	{ "1.4.0",
 		de = {
 			"Kurzbefehl /kg öffnet das Fenster, wie /keinezeit",
@@ -440,3 +452,91 @@ function NS.OnStart(fn) NS.starts[#NS.starts + 1] = fn end
 SLASH_KEINEZEITGUILD1 = "/keinezeit"
 SLASH_KEINEZEITGUILD2 = "/kg"
 SlashCmdList["KEINEZEITGUILD"] = function() if NS.ToggleOwn then NS.ToggleOwn() end end
+
+------------------------------------------------------------
+-- Verzauberungen und Co.: aus der Beschreibung eines Zaubers die Wirkung ganz kurz ("+7 Bew", "+1% Hast")
+------------------------------------------------------------
+local ABBR = {
+	["beweglichkeit"] = "Bew", ["stärke"] = "Str", ["intelligenz"] = "Int", ["ausdauer"] = "Ausd", ["willenskraft"] = "Wil",
+	["angriffskraft"] = "AK", ["trefferchance"] = "Treffer", ["trefferwertung"] = "Treffer",
+	["hast"] = "Hast", ["tempo"] = "Hast", ["beschleunigung"] = "Hast", ["angriffstempo"] = "Tempo", ["verteidigung"] = "Vert", ["verteidigungsfertigkeit"] = "Vert",
+	["verteidigungswertung"] = "Vert", ["zauberschaden"] = "ZS", ["heilung"] = "Heil", ["heilungs"] = "Heil", ["heilkraft"] = "Heil", ["rüstung"] = "Rüst",
+	["gesundheit"] = "Leben", ["mana"] = "Mana", ["ausweichen"] = "Ausw", ["parieren"] = "Par", ["blocken"] = "Block", ["blockwert"] = "Block",
+	["bedrohung"] = "Bedr", ["zaubermacht"] = "ZM", ["waffenschaden"] = "Schaden", ["werte"] = "Werte",
+	["agility"] = "Agi", ["strength"] = "Str", ["intellect"] = "Int", ["stamina"] = "Sta", ["spirit"] = "Spi", ["haste"] = "Haste",
+	["defense"] = "Def", ["healing"] = "Heal", ["armor"] = "Armor", ["health"] = "HP", ["dodge"] = "Dodge", ["parry"] = "Parry", ["threat"] = "Threat",
+}
+local W = "[%a\128-\255][%a\128-\255%-]*"
+local VERB = { bis = true, von = true, ["für"] = true, chance = true, ["erhöhen"] = true, ["erhöht"] = true, verleihen = true, verleiht = true, ["gewährt"] = true, hinzu = true, und = true, ["and"] = true, to = true, zu = true, bei = true, increased = true, by = true }
+local UNIT = { sek = true, sekunden = true, min = true, minuten = true, sec = true, ["meter"] = true, yards = true, ["mal"] = true }
+local ARTICLE = { die = true, der = true, das = true, den = true, dem = true, the = true, ihre = true, seine = true }
+local function abbr(w)
+	local low = w:lower():gsub("%-$", "")
+	if low == "alle" then return nil end
+	if ABBR[low] then return ABBR[low] end
+	if low:find("widerstand") then return (low:gsub("widerstand.*$", "")):gsub("^%l", string.upper) .. "Wid" end
+	if low:find("resistance") then return (w:gsub("[Rr]esistance", "Res")) end
+	local pre = low:match("^(%a+)schaden$")
+	if pre then return (pre:gsub("^%l", string.upper)) end
+	return w
+end
+local function shortFx(desc)
+	if type(desc) ~= "string" then return nil end
+	local parts, pos = {}, 1
+	while #parts < 2 do
+		local s, e, plus, num = desc:find("(%+?)(%d+%%?)", pos)
+		if not s then break end
+		pos = e + 1
+		local prevChar = desc:sub(s - 1, s - 1)
+		local after = desc:sub(e + 1)
+		local ws = {}
+		do
+			local rest = after
+			for i = 1, 3 do
+				local w, r = rest:match("^%s+(" .. W .. ")(.*)$")
+				if not w then break end
+				ws[i], rest = w, r
+			end
+		end
+		if ws[1] and (ws[1]:lower() == "auf" or ws[1]:lower() == "to") then table.remove(ws, 1) end
+		local w1, w2 = ws[1], ws[2]
+		local stat
+		if w1 and UNIT[w1:lower()] then
+			stat = false
+		elseif w1 and w1:lower() == "alle" and w2 then
+			stat = (w2:lower() == "werte" or w2:lower() == "attribute") and "Werte" or abbr(w2)
+		elseif w1 and not VERB[w1:lower()] and w1:lower() ~= "auf" then
+			stat = abbr(w1)
+		end
+		if stat == nil and prevChar ~= "," then
+			-- Wert steht vor "um": "sodass die Ausdauer um 5 erhöht", Artikel + Wort davor
+			local head = desc:sub(1, s - 1)
+			local seg = head:match("([^%.,]*)um%s*$") or head:match("([^%.,]*)um%s+bis%s+zu%s*$") or head:match("([^%.,]*)by%s*$")
+			if seg then
+				local words, last = {}, nil
+				for w in seg:gmatch(W) do words[#words + 1] = w end
+				for i = 1, #words - 1 do
+					if ARTICLE[words[i]:lower()] then last = words[i + 1] end
+				end
+				if not last then last = words[#words] end
+				if last then stat = abbr(last) end
+			end
+		end
+		if stat then parts[#parts + 1] = "+" .. num .. " " .. stat end
+	end
+	return #parts > 0 and table.concat(parts, ", ") or nil
+end
+NS.EffectAbbr = abbr
+NS.EffectShort = shortFx
+-- Wirkung eines Zaubers (Rezept einer Verzauberung) kurz, gemerkt
+local fxCache = {}
+function NS.SpellEffect(id)
+	if type(id) ~= "number" then return nil end
+	if fxCache[id] then return fxCache[id] end
+	local t = NS.Call("C_Spell.GetSpellDescription", id)
+	if type(t) ~= "string" or t == "" then t = NS.Call("GetSpellDescription", id) end
+	if type(t) ~= "string" or t == "" or (NS.Secret and NS.Secret(t)) then return nil end
+	local fx = shortFx(t)
+	if fx then fxCache[id] = fx end
+	return fx
+end

@@ -1011,9 +1011,11 @@ helpInner:SetSize(100, 10)
 helpScroll:SetScrollChild(helpInner)
 -- Bilder der Hilfe (Media\help_cp_elvui.png usw.): Groesse des Inhalts und wie viel der Datei er fuellt
 local HELP_IMG = {}
-for _, k in ipairs({ "cp", "cs", "cscraft", "rb" }) do
+for _, k in ipairs({ "cp", "cs", "cscraft", "rb", "lr" }) do
 	for _, look in ipairs({ "elvui", "classic" }) do HELP_IMG[k .. "_" .. look] = { w = 1024, h = 623, u = 1, v = 0.6084 } end
 end
+-- Import Fenster der Loot Regeln, in Originalgroesse
+for _, look in ipairs({ "elvui", "classic" }) do HELP_IMG["lrimp_" .. look] = { w = 790, h = 705, u = 0.7715, v = 0.6885 } end
 local function drawHelp()
 	local all = L.KT_HELP
 	local secs = type(all) == "table" and (all[state.sel] or all.__set) or {}
@@ -1037,6 +1039,36 @@ function T.AddPage(key, frame, fn)
 	frame:Hide()
 	pages[key] = frame
 	draws[key] = fn
+end
+-- Tools links mit der Maus verschieben
+local toolRows = {}
+local ghost = CreateFrame("Frame", nil, UIParent)
+ghost:SetFrameStrata("TOOLTIP")
+ghost:SetSize(200, 24)
+ghost.icon = ghost:CreateTexture(nil, "ARTWORK")
+ghost.icon:SetSize(22, 22)
+ghost.icon:SetPoint("LEFT")
+ghost.t = ghost:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+ghost.t:SetPoint("LEFT", ghost.icon, "RIGHT", 4, 0)
+ghost:Hide()
+ghost:SetScript("OnUpdate", function(self)
+	local x, y = GetCursorPosition()
+	local s = UIParent:GetEffectiveScale()
+	self:ClearAllPoints()
+	self:SetPoint("LEFT", UIParent, "BOTTOMLEFT", x / s + 14, y / s)
+end)
+local dragKey
+local function dragStop()
+	local key = dragKey
+	dragKey = nil
+	ghost:Hide()
+	if not key then return end
+	for r, k in pairs(toolRows) do
+		if r:IsVisible() and r:IsMouseOver() then
+			T.Move(key, k)
+			return
+		end
+	end
 end
 local function draw()
 	local active = T.Active()
@@ -1064,6 +1096,18 @@ local function draw()
 			state.sel = t.key
 			G.Refresh()
 		end)
+		toolRows[r] = t.key
+		if not r.kzDrag then
+			r:RegisterForDrag("LeftButton")
+			r.kzDrag = true
+		end
+		r:SetScript("OnDragStart", function()
+			dragKey = t.key
+			ghost.icon:SetTexture(t.icon)
+			ghost.t:SetText(t.name())
+			ghost:Show()
+		end)
+		r:SetScript("OnDragStop", dragStop)
 	end, L.KT_OFF_ALL)
 	helpBtn:SetActive(state.help and true or false)
 	if state.help then
