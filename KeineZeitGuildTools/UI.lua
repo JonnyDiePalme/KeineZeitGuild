@@ -69,7 +69,13 @@ local function drawSettings()
 	setHead:SetText(L.KT_SET_HEAD)
 	setTip:SetText(L.KT_SET_TIP)
 	credit:SetText(L.KT_CREDIT)
-	for i, t in ipairs(T.list) do
+	local listed = T.Listed()
+	for i = #listed + 1, #setChecks do
+		local c = setChecks[i]
+		c:Hide() c.icon:Hide() c.text:Hide() c.desc:Hide()
+		if c.rk then c.rk:Hide() c.rkMinus:Hide() c.rkPlus:Hide() end
+	end
+	for i, t in ipairs(listed) do
 		local c = setChecks[i]
 		if not c then
 			c = check(setPage, function(on) T.SetEnabled(c.key, on) end)
@@ -84,10 +90,40 @@ local function drawSettings()
 			setChecks[i] = c
 		end
 		c.key = t.key
+		c:Show() c.icon:Show() c.text:Show() c.desc:Show()
 		c.icon:SetTexture(t.icon)
 		c.text:SetText(t.name())
 		c.desc:SetText(t.desc and t.desc() or "")
 		c:SetChecked(T.Enabled(t.key))
+		-- ab welchem Rang sichtbar: nur fuer Offiziere einstellbar, gilt fuer die ganze Gilde
+		local rk = t.rank
+		local okEdit = rk and pcall(rk.canEdit) and rk.canEdit()
+		if okEdit then
+			if not c.rk then
+				c.rk = setPage:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+				c.rk:SetPoint("LEFT", c.text, "RIGHT", 18, 0)
+				c.rkMinus = G.MakeButton(setPage, 22, 18)
+				c.rkPlus = G.MakeButton(setPage, 22, 18)
+				c.rkMinus:SetText("-")
+				c.rkPlus:SetText("+")
+				c.rkMinus:SetPoint("LEFT", c.rk, "RIGHT", 8, 0)
+				c.rkPlus:SetPoint("LEFT", c.rkMinus, "RIGHT", 2, 0)
+				for _, b in ipairs({ c.rkMinus, c.rkPlus }) do
+					b:SetScript("OnEnter", function(self)
+						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+						GameTooltip:AddLine(L.KT_RANK_TIP, 1, 1, 1, true)
+						GameTooltip:Show()
+					end)
+					b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				end
+			end
+			c.rk:SetText(rk.label())
+			c.rkMinus:SetScript("OnClick", function() rk.set(rk.get() - 1) end)
+			c.rkPlus:SetScript("OnClick", function() rk.set(rk.get() + 1) end)
+			c.rk:Show() c.rkMinus:Show() c.rkPlus:Show()
+		elseif c.rk then
+			c.rk:Hide() c.rkMinus:Hide() c.rkPlus:Hide()
+		end
 	end
 end
 

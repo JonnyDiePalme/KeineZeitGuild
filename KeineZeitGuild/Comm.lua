@@ -80,7 +80,7 @@ local function pump()
 	elseif NS.Call("C_ChatInfo.InChatMessagingLockdown") == true then
 		delay = 5
 	else
-		local res = NS.Call("C_ChatInfo.SendAddonMessage", e.prefix, e.text, e.chan)
+		local res = NS.Call("C_ChatInfo.SendAddonMessage", e.prefix, e.text, e.chan, e.target)
 		if res == nil or res == 0 or res == true then
 			table.remove(queue, 1)
 			fails = 0
@@ -121,22 +121,24 @@ ev:RegisterEvent("CHAT_MSG_ADDON")
 ev:SetScript("OnEvent", function(_, _, prefix, text, chan, sender)
 	local c = comms[prefix]
 	if not c then return end
-	if chan ~= "GUILD" and not (chan == "OFFICER" and c.officer) then return end
+	if chan ~= "GUILD" and not (chan == "OFFICER" and c.officer) and not (chan == "WHISPER" and c.whisper) then return end
 	if type(text) ~= "string" or type(sender) ~= "string" or NS.Secret(text) or NS.Secret(sender) then return end
 	sender = NS.Short(sender)
 	if sender == NS.Short(NS.Me()) then return end
 	c.Receive(text, sender, chan)
 end)
 
--- neuer Teil am Austausch: prefix, handler(Art, Inhalt, Absender, Kanal), opts.officer = auch Offizierskanal
+-- neuer Teil am Austausch: prefix, handler(Art, Inhalt, Absender, Kanal), opts.officer = auch Offizierskanal,
+-- opts.whisper = auch direkt an einen Spieler (target bei Send)
 function NS.NewComm(prefix, handler, opts)
 	NS.Call("C_ChatInfo.RegisterAddonMessagePrefix", prefix)
-	local c = { prefix = prefix, officer = opts and opts.officer, counter = math.random(0, 1000), buf = {}, lastPurge = 0 }
+	local c = { prefix = prefix, officer = opts and opts.officer, whisper = opts and opts.whisper, counter = math.random(0, 1000), buf = {}, lastPurge = 0 }
 	comms[prefix] = c
-	function c.Send(kind, payload, chan, small)
+	function c.Send(kind, payload, chan, small, target)
 		chan = chan or "GUILD"
 		if not IsInGuild() then return end
 		if chan == "OFFICER" and not canOfficer() then return end
+		if chan == "WHISPER" and (type(target) ~= "string" or target == "") then return end
 		payload = payload or ""
 		-- an Zeichengrenzen teilen, damit Umlaute nicht zerschnitten werden
 		local parts, pos, len = {}, 1, #payload
@@ -154,7 +156,7 @@ function NS.NewComm(prefix, handler, opts)
 		msgSeq = msgSeq + 1
 		local id = to36(c.counter)
 		for i, p in ipairs(parts) do
-			queue[#queue + 1] = { prefix = prefix, chan = chan, msg = msgSeq, small = small and #parts == 1,
+			queue[#queue + 1] = { prefix = prefix, chan = chan, target = target, msg = msgSeq, small = small and #parts == 1,
 				text = ("%s%s:%d:%d:%s"):format(kind, id, i, #parts, p) }
 		end
 		if not running then

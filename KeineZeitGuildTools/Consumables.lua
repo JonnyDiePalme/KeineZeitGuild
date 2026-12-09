@@ -1779,11 +1779,13 @@ local function drawList()
 			-- eine Alternative: kleiner, eingerueckt, mit eigenem Bestand
 			local id, e = row.alt, row.e
 			local b, k, _, m = C.Have(id)
-			r.two = false
+			-- Bestand darunter, wie bei den anderen Eintraegen
+			r.two = true
 			r.indent = 24
-			r.h = 22
+			r.h = 30
 			r.icon:SetTexture(P.Icon(id))
-			r.text:SetText(P.Name(id) .. "   |cff999999" .. C.HaveText(b, k, m) .. "|r")
+			r.text:SetText(P.Name(id))
+			r.sub:SetText(C.HaveText(b, k, m))
 			local q = U.QUALITY[P.Quality(id)] or U.QUALITY[1]
 			r.text:SetTextColor(q[1], q[2], q[3])
 			if row.cheap then

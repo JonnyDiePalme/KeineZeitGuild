@@ -5,7 +5,7 @@ if not G or not G.AddModule then return end
 local T = { list = {} }
 G.Tools = T
 
--- ein Tool anmelden: key, order, name(), desc(), icon, page (Frame), draw(), enable(an)
+-- ein Tool anmelden: key, order, name(), desc(), icon, page (Frame), draw(), enable(an), visible() (optional)
 function T.Register(tool)
 	T.list[#T.list + 1] = tool
 	table.sort(T.list, function(a, b) return (a.order or 50) < (b.order or 50) end)
@@ -27,10 +27,24 @@ function T.SetEnabled(key, on)
 	if t and t.enable then pcall(t.enable, on) end
 	G.Changed()
 end
+-- darf man das Tool sehen (zb nur Offiziere)
+function T.Visible(t)
+	if not t.visible then return true end
+	local ok, v = pcall(t.visible)
+	return ok and v == true
+end
+-- sichtbare Tools in Reihenfolge
+function T.Listed()
+	local out = {}
+	for _, t in ipairs(T.list) do
+		if T.Visible(t) then out[#out + 1] = t end
+	end
+	return out
+end
 -- eingeschaltete Tools in Reihenfolge
 function T.Active()
 	local out = {}
-	for _, t in ipairs(T.list) do
+	for _, t in ipairs(T.Listed()) do
 		if T.Enabled(t.key) then out[#out + 1] = t end
 	end
 	return out

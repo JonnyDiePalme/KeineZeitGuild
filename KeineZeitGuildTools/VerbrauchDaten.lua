@@ -1,8 +1,8 @@
 -- Automatisch erstellt von zusatz tools\wowsims_verbrauch.py, nicht von Hand aendern.
 -- Quelle: WowSims Forever, https://github.com/wowsims/forever (MIT Lizenz). Danke an das WowSims Team.
--- Stand: 07.12.2026 20:52
+-- Stand: 08.12.2026 16:08
 KeineZeitVerbrauch_Daten = {
-	stand = "07.12.2026 20:52",
+	stand = "08.12.2026 16:08",
 	quelle = "https://github.com/wowsims/forever",
 	gruppen = {
 		["13/1"] = "Physical Damage",

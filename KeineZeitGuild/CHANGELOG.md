@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0
+- Short command /kg opens the window, same as /keinezeit
+- Professions: shopping list in its own window. Add recipes from the recipe detail, materials are added up with bags and bank subtracted, costs, to Auctionator. Per char and empty after logout, kept entries stay for all chars, crafting counts down
+- Professions: shopping list at the bank: one button takes exactly the missing materials into your bags. If you know the recipe yourself, a button opens the profession and crafts the amount on the list
+- Professions: materials that are cheaper at a vendor (vials, thread, flux ...) are counted with the vendor price, learned at the vendor, estimated before that
+- Professions: the button on the profession window also shows on the profession book (K), lines up under a symbol bar, sits right above the WhatsTraining button if there is one, otherwise at the bottom right of the window
+- Professions: the search field in Members no longer loses the cursor after each letter
+- Consumables: alternatives show their stock in a second line like all other entries
+- Raidbuffs: in combat the game locks your buffs for addons, so the state from before the fight is kept and counts down (no more false "missing")
+- Raidbuffs: if the game locks the debuffs on the target, they show as unknown (grey with ?) instead of missing
+- Raidbuffs: the buff and debuff windows use the display of the game itself when auras are locked (combat, instances), like ForeverAuras: shouts, totems and debuffs on the target are shown correctly in combat too
+- Raidbuffs: size of the remaining time numbers adjustable, preview with fake times, the swipe runs from bright to covered
+- Raidbuffs: all ranks of buffs and debuffs are recognized, also single and group versions (Blessing and Greater Blessing, Intellect and Brilliance ...). Rank data from talentsforever.com (CC BY 4.0)
+- Raidbuffs: blessings, paladin auras and totems per element are counted against the paladins and shamans in the raid (one field like "1/2"). Totems and paladin auras count raid wide (on Forever they affect the whole raid)
+- Raidbuffs: debuffs on the target only show if a class in the group can apply them (weapons and items always)
+- Raidbuffs: buffs and debuffs from talents (Trueshot Aura, Leader of the Pack, Moonkin, Kings, Sanctuary, Insect Swarm) only show if someone has the talent. Guildies with the addon tell it themselves, others are inspected out of combat. Unknown counts as yes
+- Raidbuffs: Flametongue Totem always shows (grey = fine, red and blinking = on, tell the shaman)
+- Raidbuffs: leftovers in the data that do not exist on Forever (eg Greater Blessing of Salvation and of Light) are hidden
+
 ## 1.3.5
 - Consumables: items that are cheaper finished in the AH than their mats go to the Auctionator list instead of the mats, marked in the shopping list
 - Everywhere: shift click on anything with an item tooltip links it in chat or puts it into the AH search, ctrl click opens the dressing room

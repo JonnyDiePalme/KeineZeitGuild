@@ -124,6 +124,10 @@ syncBtn:SetScript("OnClick", function()
 	end
 	refresh()
 end)
+-- Einkaufszettel: eigenes Fenster
+local shopBtn = NS.MakeButton(win, 80, 22)
+shopBtn:SetPoint("RIGHT", syncBtn, "LEFT", -4, 0)
+shopBtn:SetScript("OnClick", function() if NS.ToggleShop then NS.ToggleShop() end end)
 local helpBtn = NS.MakeButton(win, 24, 22)
 helpBtn:SetPoint("TOPRIGHT", -4, -30)
 helpBtn:SetText("?")
@@ -138,6 +142,7 @@ helpBtn:SetScript("OnClick", function()
 end)
 tip(helpBtn, function() return L.HELP_TIP end)
 
+tip(shopBtn, function() return L.SHOP_BTN_TIP end)
 tip(syncBtn, function()
 	local w = NS.SyncWait and NS.SyncWait() or 0
 	return L.SYNC_TIP .. (w > 0 and ("\n" .. L.SYNC_WAIT:format(w)) or "")
@@ -404,6 +409,13 @@ local cPlus = stepButton("+", 1)
 cPlus:SetPoint("LEFT", cBg, "RIGHT", 2, 0)
 local cMakes = detail:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 cMakes:SetPoint("LEFT", cPlus, "RIGHT", 8, 0)
+local shopAdd = NS.MakeButton(detail, 120, 20)
+shopAdd:SetPoint("TOPRIGHT", -10, -55)
+if NS.FitText then NS.FitText(shopAdd) end
+shopAdd:SetScript("OnClick", function()
+	if state.recipe and NS.ShopAdd then NS.ShopAdd(state.recipe, state.count or 1) end
+end)
+tip(shopAdd, function() return L.SHOP_ADD_TIP end)
 cBox:SetScript("OnTextChanged", function(self, user)
 	if not user then return end
 	local v = tonumber(self:GetText())
@@ -803,6 +815,7 @@ local function showDetail()
 	dName:SetTextColor(q[1], q[2], q[3])
 	dSub:SetText(NS.ProfName(state.line))
 	cLabel:SetText(L.COUNT)
+	shopAdd:SetText(L.SHOP_ADD)
 	if not cBox:HasFocus() then cBox:SetText(tostring(count)) end
 	local made = (qMin or 1) * count
 	local madeMax = (qMax or qMin or 1) * count
@@ -840,14 +853,17 @@ local function showDetail()
 	if showPrices then
 		for _, m in ipairs(rows) do
 			if not m.sub then
-				local p, src, age = NS.Price(m.id)
-				m.price = p
+				local p, src, age, vend = NS.Price(m.id)
+				m.price, m.vendor = p, vend
 				if p then
 					total = total + p * m.need
 					local bags, bank = NS.Stock(m.id)
 					missing = missing + p * math.max(0, m.need - (bags or 0) - (bank or 0))
-					srcName = srcName or src
-					if age and (not srcAge or age > srcAge) then srcAge = age end
+					-- als Quelle unten steht das AH Addon, Haendler Preise sind beim Material markiert
+					if not vend then
+						srcName = srcName or src
+						if age and (not srcAge or age > srcAge) then srcAge = age end
+					end
 				else
 					noPrice = noPrice + 1
 				end
@@ -919,11 +935,13 @@ local function showDetail()
 			r.right:SetText((bags + bank) .. "/" .. m.need)
 			r.right:SetTextColor(col[1], col[2], col[3])
 		end
-		if m.price then r.price:SetText(NS.Money(m.price * m.need)) end
+		if m.price then r.price:SetText(NS.Money(m.price * m.need) .. (m.vendor and " |cffd0b070H|r" or "")) end
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			pcall(GameTooltip.SetItemByID, GameTooltip, m.id)
-			if m.price then GameTooltip:AddLine(L.COST_EACH:format(NS.Money(m.price)), 1, 1, 1) end
+			if m.price then
+				GameTooltip:AddLine((m.vendor and (m.vendor == "est" and L.COST_VENDOR_EST or L.COST_VENDOR) or L.COST_EACH):format(NS.Money(m.price)), 1, 1, 1)
+			end
 			if bags and m.sub then GameTooltip:AddLine(stockText, col[1], col[2], col[3]) end
 			if guild then GameTooltip:AddLine(L.GBANK_STAND:format(date("%d.%m. %H:%M", gTime), gBy or "?"), 0.6, 0.6, 0.6) end
 			if m.recipe then
@@ -2325,7 +2343,7 @@ end
 
 local function hideAll()
 	for _, b in pairs(tabs) do b:Hide() end
-	syncBtn:Hide() helpBtn:Hide() status:Hide() stand:Hide()
+	syncBtn:Hide() shopBtn:Hide() helpBtn:Hide() status:Hide() stand:Hide()
 	colProf:Hide() colMid:Hide() colRight:Hide() colWide:Hide()
 	headProf:Hide() headMid:Hide() headRight:Hide() headWide:Hide()
 	listWide:Shown(false)
@@ -2342,8 +2360,10 @@ local function drawAll()
 	if not NS.db then return end
 	profToggle:SetShown(detailOn())
 	for key, b in pairs(tabs) do b:SetShown(not memMode and key ~= "mem") end
-	syncBtn:Show() helpBtn:Show() status:Show() stand:Show()
+	syncBtn:Show() shopBtn:Show() helpBtn:Show() status:Show() stand:Show()
 	syncBtn:SetText(L.SYNC .. ((NS.CommBusy and NS.CommBusy()) and " ..." or ""))
+	local nShop = NS.ShopCount and NS.ShopCount() or 0
+	shopBtn:SetText(L.SHOP_BTN .. (nShop > 0 and (" (" .. nShop .. ")") or ""))
 	helpBtn:SetActive(state.tab == "help")
 	for key, b in pairs(tabs) do
 		local active = state.tab == key
@@ -2529,14 +2549,22 @@ NS.AddModule({ key = "mem", order = 2, icon = "Interface\\Icons\\INV_Shirt_Guild
 	settingsOn = function() return state.tab == "opt" end,
 })
 
+local profMode = false
 NS.AddModule({ key = "prof", order = 1, icon = "Interface\\Icons\\Trade_BlackSmithing",
 	name = function() return L.PROFESSIONS end,
 	refresh = function()
 		memMode = false
+		profMode = true
 		if state.tab == "mem" then state.tab = state.profTab or "prof" end
 		drawAll()
 	end,
-	hide = hideAll,
+	hide = function()
+		-- wie bei Mitglieder: nur aufraeumen, wenn Berufe wirklich offen war. Sonst versteckt das bei jedem
+		-- Neuzeichnen von Mitglieder das gemeinsame Suchfeld, und das verliert nach jedem Buchstaben den Cursor
+		if not profMode then return end
+		profMode = false
+		hideAll()
+	end,
 	-- Einstellungen der Berufe sind eine Seite im Fenster, nochmal klicken geht zurueck
 	settings = function()
 		if state.tab == "opt" then

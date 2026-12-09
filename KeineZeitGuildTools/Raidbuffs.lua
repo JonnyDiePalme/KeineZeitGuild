@@ -18,6 +18,7 @@ local function winDefaults(o)
 	o.dungeon = o.dungeon or false
 	o.size = o.size or 32
 	o.cols = o.cols or 8
+	o.font = o.font or 35 -- Zahlen der Restzeit in Prozent der Feldgroesse
 	return o
 end
 local function db()
@@ -57,6 +58,9 @@ local function spellName(id)
 	end
 	if type(n) == "string" and not G.Secret(n) then nameCache[id] = n end
 	return n
+end
+R.SpellName = function(id)
+	return spellName(id)
 end
 local function spellIcon(id)
 	local i = G.Call("GetSpellTexture", id)
@@ -142,54 +146,427 @@ end
 -- Gruppe: welche Klassen sind im Raid, welche in meiner Gruppe (5er)
 ------------------------------------------------------------
 local raidClasses, partyClasses = {}, {}
+-- wie viele von jeder Klasse (im Raid, in meiner Gruppe)
+local raidN, partyN = {}, {}
 local function scanRoster()
 	wipe(raidClasses)
 	wipe(partyClasses)
+	wipe(raidN)
+	wipe(partyN)
 	local _, me = UnitClass("player")
+	local solo = not ((IsInRaid and IsInRaid()) or (IsInGroup and IsInGroup()))
 	if me then
 		raidClasses[me] = true
 		partyClasses[me] = true
+		if solo then
+			raidN[me], partyN[me] = 1, 1
+		end
 	end
 	if IsInRaid and IsInRaid() then
+		-- meine Gruppe im Raid: das Spiel fuehrt sie als party1 bis party4 (das ist am sichersten)
+		local viaParty = false
+		for i = 1, 4 do
+			local _, cls = UnitClass("party" .. i)
+			if type(cls) == "string" and not G.Secret(cls) then
+				if not viaParty and me then partyN[me] = (partyN[me] or 0) + 1 end
+				viaParty = true
+				partyClasses[cls] = true
+				partyN[cls] = (partyN[cls] or 0) + 1
+			end
+		end
+		-- sonst ueber die Nummer der Gruppe in der Raid Liste
 		local mine
-		for i = 1, (GetNumGroupMembers() or 0) do
-			local name, _, sub = GetRaidRosterInfo(i)
-			if name and UnitIsUnit and UnitIsUnit("raid" .. i, "player") then mine = sub end
+		if not viaParty then
+			local myName = UnitName("player")
+			for i = 1, (GetNumGroupMembers() or 0) do
+				local name, _, sub = GetRaidRosterInfo(i)
+				if name and not G.Secret(name) and ((UnitIsUnit and UnitIsUnit("raid" .. i, "player")) or name == myName or (Ambiguate and Ambiguate(name, "short") == myName)) then mine = sub end
+			end
 		end
 		for i = 1, (GetNumGroupMembers() or 0) do
 			local _, _, sub, _, _, cls = GetRaidRosterInfo(i)
-			if cls then
+			if type(cls) == "string" and not G.Secret(cls) then
 				raidClasses[cls] = true
-				if sub == mine then partyClasses[cls] = true end
+				raidN[cls] = (raidN[cls] or 0) + 1
+				if not viaParty and mine and sub == mine then
+					partyClasses[cls] = true
+					partyN[cls] = (partyN[cls] or 0) + 1
+				end
 			end
 		end
 	elseif IsInGroup and IsInGroup() then
+		if me then raidN[me], partyN[me] = 1, 1 end
 		for i = 1, 4 do
 			local _, cls = UnitClass("party" .. i)
 			if cls then
 				raidClasses[cls] = true
 				partyClasses[cls] = true
+				raidN[cls] = (raidN[cls] or 0) + 1
+				partyN[cls] = (partyN[cls] or 0) + 1
 			end
 		end
 	end
 end
-local function canGet(e)
-	if e.scope == "party" then return partyClasses[e.class] == true end
-	return raidClasses[e.class] == true
+-- Buffs, von denen man pro Geber nur einen bekommt: ein Paladin gibt einen Segen und hat eine Aura an,
+-- ein Schamane stellt ein Totem pro Element. Gezaehlt wird, nicht gewichtet
+local GROUP_OF = {
+	["Greater Blessing of Kings"] = "bless", ["Greater Blessing of Might"] = "bless", ["Greater Blessing of Wisdom"] = "bless",
+	["Greater Blessing of Salvation"] = "bless", ["Greater Blessing of Light"] = "bless", ["Greater Blessing of Sanctuary"] = "bless",
+	["Devotion Aura"] = "aura", ["Retribution Aura"] = "aura", ["Concentration Aura"] = "aura",
+	["Fire Resistance Aura"] = "aura", ["Frost Resistance Aura"] = "aura", ["Shadow Resistance Aura"] = "aura",
+	["Strength of Earth Totem"] = "earth", ["Stoneskin Totem"] = "earth",
+	["Grace of Air Totem"] = "air", ["Nature Resistance Totem"] = "air",
+	["Mana Spring Totem"] = "water", ["Fire Resistance Totem"] = "water",
+	["Frost Resistance Totem"] = "fire",
+}
+local GROUP_INFO = {
+	bless = { class = "PALADIN", scope = "raid" }, aura = { class = "PALADIN", scope = "raid" },
+	earth = { class = "SHAMAN", scope = "raid" }, air = { class = "SHAMAN", scope = "raid" },
+	water = { class = "SHAMAN", scope = "raid" }, fire = { class = "SHAMAN", scope = "raid" },
+}
+-- auf Forever wirken Totems und Paladin Auren auf den ganzen Raid, nicht nur auf die eigene Gruppe
+local RAID_WIDE = { SHAMAN = true, PALADIN = true }
+for _, e in ipairs(D.buffs or {}) do
+	if RAID_WIDE[e.class] then e.scope = "raid" end
 end
+R.GroupOf = GROUP_OF
+local function providers(gk)
+	local gi = GROUP_INFO[gk]
+	return ((gi.scope == "party" and partyN or raidN)[gi.class]) or 0
+end
+------------------------------------------------------------
+-- Talente: manche Buffs und Debuffs gibt es nur mit einem Talent (zb Aura des Volltreffers).
+-- Wer das Addon hat, sagt es selbst. Andere werden ausserhalb vom Kampf betrachtet.
+-- Unbekannt zaehlt wie "kann es", dann fehlt nie ein Feld, nur weil jemand zu weit weg stand.
+------------------------------------------------------------
+-- Eintrag -> Nummern vom Talent (alle Raenge). Wer eine davon hat, kann es geben
+local TALENT = {
+	["Trueshot Aura"] = { 19506, 20905, 20906 },
+	["Leader of the Pack"] = { 17007, 24858 }, -- Rudelfuehrer oder Moonkingestalt (das Feld zeigt beide)
+	["Greater Blessing of Kings"] = { 20217, 25898 },
+	["Greater Blessing of Sanctuary"] = { 20911, 20912, 20913, 20914, 25899 },
+	["Insect Swarm"] = { 5570, 24974, 24975, 24976, 24977 },
+}
+TALENT["Combat Trueshot Aura"] = TALENT["Trueshot Aura"]
+TALENT["Combat Leader of the Pack"] = TALENT["Leader of the Pack"]
+local TALENT_KEYS = { "Trueshot Aura", "Leader of the Pack", "Greater Blessing of Kings", "Greater Blessing of Sanctuary", "Insect Swarm" }
+local TALENT_SHORT = { ["Combat Trueshot Aura"] = "Trueshot Aura", ["Combat Leader of the Pack"] = "Leader of the Pack" }
+local TALENT_CLASS = { HUNTER = true, DRUID = true, PALADIN = true }
+local talents = {} -- Name -> { t = Zeit, has = { [Eintrag] = true } }
+local function shortName(n)
+	if type(n) ~= "string" or G.Secret(n) then return nil end
+	return (Ambiguate and Ambiguate(n, "short")) or n:match("^[^-]+") or n
+end
+local function knows(id)
+	for _, fn in ipairs({ "IsPlayerSpell", "IsSpellKnown", "C_SpellBook.IsSpellKnown" }) do
+		local v = G.Call(fn, id)
+		if v == true then return true end
+	end
+	return false
+end
+-- was ich selbst habe
+local function myTalents()
+	local has = {}
+	for _, k in ipairs(TALENT_KEYS) do
+		for _, id in ipairs(TALENT[k]) do
+			if knows(id) then has[k] = true break end
+		end
+	end
+	return has
+end
+-- die Einheiten fuer Gruppe oder Raid
+local function unitsFor(scope)
+	local out = { "player" }
+	if IsInRaid and IsInRaid() and scope ~= "party" then
+		for i = 1, (GetNumGroupMembers() or 0) do out[#out + 1] = "raid" .. i end
+	else
+		for i = 1, 4 do out[#out + 1] = "party" .. i end
+	end
+	return out
+end
+-- kann jemand von dieser Klasse in Gruppe oder Raid das geben? Unbekannt zaehlt als ja
+function R.TalentAvail(n, class, scope)
+	local key = TALENT_SHORT[n] or n
+	for _, u in ipairs(unitsFor(scope)) do
+		local _, cls = UnitClass(u)
+		if cls == class and UnitExists(u) then
+			local info
+			if UnitIsUnit(u, "player") then
+				info = { has = myTalents() }
+			else
+				info = talents[shortName(UnitName(u)) or ""]
+			end
+			if not info or info.has[key] then return true end
+		end
+	end
+	return false
+end
+local function canGet(e)
+	local ok
+	if e.scope == "party" then ok = partyClasses[e.class] == true else ok = raidClasses[e.class] == true end
+	if ok and e.n and TALENT[e.n] then ok = R.TalentAvail(e.n, e.class, e.scope) end
+	return ok
+end
+-- welche Klasse einen Debuff aufs Ziel bringt (fehlt in den WowSims Daten). Nicht drin: Waffen und Items, die zeigen immer
+local DEBUFF_CLASS = {
+	["Hunter's Mark"] = "HUNTER", ["Scorpid Sting"] = "HUNTER", ["Demoralizing Screech"] = "HUNTER",
+	["Judgement of Light"] = "PALADIN", ["Judgement of Wisdom"] = "PALADIN", ["Judgement of the Crusader"] = "PALADIN", ["Vindication"] = "PALADIN",
+	["Curse of the Elements"] = "WARLOCK", ["Curse of Recklessness"] = "WARLOCK", ["Curse of Weakness"] = "WARLOCK",
+	["Faerie Fire"] = "DRUID", ["Demoralizing Roar"] = "DRUID", ["Insect Swarm"] = "DRUID",
+	["Expose Armor"] = "ROGUE",
+	["Sunder Armor"] = "WARRIOR", ["Demoralizing Shout"] = "WARRIOR", ["Thunder Clap"] = "WARRIOR",
+	["Hex of Weakness"] = "PRIEST",
+}
+-- kann jemand in der Gruppe den Debuff aufs Ziel bringen
+local function debuffAvail(e)
+	local c = e.class or DEBUFF_CLASS[e.n]
+	if c == nil then return true end
+	if raidClasses[c] ~= true then return false end
+	if TALENT[e.n] then return R.TalentAvail(e.n, c, "raid") end
+	return true
+end
+-- Talente weitergeben und empfangen (nur Gildies mit dem Addon) und Leute ohne Addon betrachten
+local tcomm
+local function relayout()
+	if R.LayoutBuffs then R.LayoutBuffs() end
+	if R.LayoutDebuffs then R.LayoutDebuffs() end
+end
+local lastSent, lastSentText = 0, nil
+function R.SendTalents(force)
+	local _, cls = UnitClass("player")
+	if not TALENT_CLASS[cls] or not tcomm or not IsInGuild() then return end
+	local has, out = myTalents(), {}
+	for i, k in ipairs(TALENT_KEYS) do
+		if has[k] then out[#out + 1] = i end
+	end
+	local text = #out > 0 and table.concat(out, ",") or "-"
+	if not force and text == lastSentText and GetTime() - lastSent < 300 then return end
+	lastSent, lastSentText = GetTime(), text
+	tcomm.Send("T", text, "GUILD", true)
+end
+local function onTalentMsg(kind, payload, sender)
+	if kind ~= "T" then return end
+	local name = shortName(sender)
+	if not name or name == shortName(UnitName("player")) then return end
+	local has = {}
+	for i in tostring(payload):gmatch("%d+") do
+		local k = TALENT_KEYS[tonumber(i)]
+		if k then has[k] = true end
+	end
+	talents[name] = { t = time(), has = has, addon = true }
+	relayout()
+end
+-- Betrachten: einer nach dem anderen, nur ausserhalb vom Kampf und in Reichweite
+local INSPECT_KEEP = 30 * 60
+local inspecting -- { unit, name, t }
+local function readInspect()
+	local ids = {}
+	local found = false
+	-- Forever: Talente ueber C_Traits mit der Betrachten Konfiguration
+	local cfg = Constants and Constants.TraitConsts and Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID
+	if cfg and C_Traits and C_Traits.GetConfigInfo then
+		local ok, info = pcall(C_Traits.GetConfigInfo, cfg)
+		for _, treeID in ipairs(ok and type(info) == "table" and type(info.treeIDs) == "table" and info.treeIDs or {}) do
+			local okN, nodes = pcall(C_Traits.GetTreeNodes, treeID)
+			for _, nodeID in ipairs(okN and type(nodes) == "table" and nodes or {}) do
+				local okI, node = pcall(C_Traits.GetNodeInfo, cfg, nodeID)
+				local rank = okI and type(node) == "table" and (node.currentRank or node.ranksPurchased) or 0
+				if type(rank) == "number" and rank > 0 and node.activeEntry then
+					found = true
+					local okE, entry = pcall(C_Traits.GetEntryInfo, cfg, node.activeEntry.entryID)
+					local okD, def = pcall(C_Traits.GetDefinitionInfo, okE and type(entry) == "table" and entry.definitionID or 0)
+					if okD and type(def) == "table" and def.spellID then ids[def.spellID] = true end
+				end
+			end
+		end
+	end
+	-- alte Clients: nach dem Namen vom Talent
+	local names = {}
+	if not found and GetNumTalentTabs and GetTalentInfo then
+		local okT, tabs = pcall(GetNumTalentTabs, true)
+		for tab = 1, (okT and tabs or 0) do
+			local okN, n = pcall(GetNumTalents, tab, true)
+			for i = 1, (okN and n or 0) do
+				local r = { pcall(GetTalentInfo, tab, i, true) }
+				if r[1] and r[2] and (r[6] or 0) > 0 then
+					found = true
+					names[r[2]] = true
+				end
+			end
+		end
+	end
+	if not found then return nil end
+	local has = {}
+	for _, k in ipairs(TALENT_KEYS) do
+		for _, id in ipairs(TALENT[k]) do
+			local nm = R.SpellName and R.SpellName(id)
+			if ids[id] or (nm and names[nm]) then has[k] = true break end
+		end
+	end
+	return has
+end
+local function inspectNext()
+	if inspecting and GetTime() - inspecting.t < 5 then return end
+	inspecting = nil
+	if InCombatLockdown() or not IsInGroup() then return end
+	if InspectFrame and InspectFrame:IsShown() then return end
+	local now = time()
+	for _, u in ipairs(unitsFor("raid")) do
+		local _, cls = UnitClass(u)
+		local name = shortName(UnitName(u))
+		if name and TALENT_CLASS[cls] and not UnitIsUnit(u, "player") then
+			local info = talents[name]
+			local stale = not info or (not info.addon and now - info.t > INSPECT_KEEP)
+			if stale and UnitIsConnected(u) and UnitIsVisible(u) and CanInspect and CanInspect(u, false)
+				and (not CheckInteractDistance or CheckInteractDistance(u, 1)) then
+				inspecting = { unit = u, name = name, t = GetTime() }
+				NotifyInspect(u)
+				return
+			end
+		end
+	end
+end
+local tev = CreateFrame("Frame")
+tev:RegisterEvent("PLAYER_LOGIN")
+tev:RegisterEvent("INSPECT_READY")
+tev:RegisterEvent("PLAYER_TALENT_UPDATE")
+tev:RegisterEvent("GROUP_JOINED")
+pcall(tev.RegisterEvent, tev, "TRAIT_CONFIG_UPDATED")
+pcall(tev.RegisterEvent, tev, "ACTIVE_TALENT_GROUP_CHANGED")
+local tStarted = false
+local function talentStart()
+	if tStarted then return end
+	tStarted = true
+	if G.NewComm then tcomm = G.NewComm("KeineZeitRB", onTalentMsg) end
+	C_Timer.After(15, function() R.SendTalents(true) end)
+	-- im Hintergrund alle paar Sekunden einen betrachten, solange einer fehlt
+	C_Timer.NewTicker(4, function() pcall(inspectNext) end)
+end
+if IsLoggedIn and IsLoggedIn() then C_Timer.After(1, talentStart) end
+tev:SetScript("OnEvent", function(_, event)
+	if event == "PLAYER_LOGIN" then
+		talentStart()
+	elseif event == "INSPECT_READY" then
+		local cur = inspecting
+		if not cur then return end
+		inspecting = nil
+		local ok, has = pcall(readInspect)
+		if ClearInspectPlayer then pcall(ClearInspectPlayer) end
+		if ok and has then
+			talents[cur.name] = { t = time(), has = has }
+			relayout()
+		else
+			-- nicht lesbar: spaeter nochmal, bis dahin zaehlt er als "kann es"
+			talents[cur.name] = nil
+		end
+	elseif event == "GROUP_JOINED" then
+		C_Timer.After(3, function() R.SendTalents(true) end)
+	else
+		C_Timer.After(2, function()
+			R.SendTalents()
+			relayout()
+		end)
+	end
+end)
 
 ------------------------------------------------------------
 -- Auren lesen: eigene Buffs, Debuffs auf dem Ziel (nach Nummer und Name, dann zaehlen alle Raenge)
 ------------------------------------------------------------
 local myIds, myNames = {}, {}
 local tgt = {} -- Nummer oder Name -> { stacks, exp }
+-- alle Raenge und die Einzel und Gruppen Varianten (zb Segen und Grosser Segen), die in den WowSims Daten fehlen.
+-- Die Anzeige vom Spiel im Kampf braucht die genauen Nummern jedes Rangs.
+-- Daten: talentsforever.com (https://talentsforever.com/data.json), CC BY 4.0, dazu alle Nummern mit gleichem Namen
+-- aus den Spieldaten des Forever Clients (zb die Buffs der Totems), siehe THIRD_PARTY_LICENSES.txt
+local MORE = {
+	[3043] = { 18545 },
+	[8227] = { 8230, 8249, 8250, 10521, 10526, 15036, 16387, 79431 },
+	[9885] = { 1126, 5232, 5234, 5286, 5287, 6756, 8907, 8908, 9884, 16878, 21849, 21850, 24752, 364163, 1291335, 1310503 },
+	[9898] = { 99, 1735, 9490, 9747, 10968, 15727, 15971, 20753, 27551 },
+	[9907] = { 770, 778, 784, 1070, 6950, 9749, 13424, 13752, 16498, 20656, 21670, 1286041, 1288561, 1289452 },
+	[9910] = { 467, 782, 1075, 8914, 9756, 15438, 16877, 21335, 21337, 22128, 22351, 22696, 25640, 25777, 438294, 438326, 1213813, 1213816, 1213834, 1236308, 1291338, 1312955 },
+	[10157] = { 1459, 1460, 1461, 10156, 13326, 16876, 23028, 364161 },
+	[10293] = { 465, 643, 1032, 1876, 8258, 10290, 10291, 10292, 17232, 1233344 },
+	[10301] = { 7294, 8990, 10298, 10299, 10300, 13008, 420998, 449669, 463620, 463621, 1232703 },
+	[10405] = { 8071, 8073, 8154, 8155, 8199, 10406, 10407, 10408 },
+	[10441] = { 8075, 8160, 8161, 10442, 25361 },
+	[10477] = { 8181, 10478, 10479 },
+	[10494] = { 5675, 5678, 10495, 10496, 10497, 24854, 1300667 },
+	[10535] = { 8184, 10537, 10538 },
+	[10599] = { 10595, 10600, 10601 },
+	[10612] = { 8512, 8515, 8516, 10608, 10609, 10610, 10613, 10614, 27621, 78159 },
+	[10626] = { 8835, 10627, 10628, 25359 },
+	[10938] = { 1243, 1244, 1245, 2791, 10937, 10939, 10940, 13864, 21562, 21564, 23947, 23948 },
+	[10958] = { 976, 977, 1279, 7235, 7241, 7242, 7243, 7244, 10957, 16874, 17548, 27683 },
+	[11198] = { 8647, 8648, 8649, 8650, 8651, 8652, 11197 },
+	[11374] = { 11371, 11466 },
+	[11551] = { 5242, 6192, 6673, 9128, 11549, 11550, 24438, 25101, 25289, 26043, 26099, 27578 },
+	[11556] = { 1160, 6190, 11554, 11555, 13730, 16244, 19778, 23511, 27579 },
+	[11581] = { 6343, 8198, 8204, 8205, 11580, 11582, 13532, 413589, 461810, 461826, 461827, 461828, 461829, 461830 },
+	[11597] = { 7386, 7405, 8380, 11596, 11971, 13444, 15502, 15572, 16145, 21081, 24317, 25051, 27991, 365663 },
+	[11708] = { 702, 1108, 1109, 6205, 7646, 8552, 11707, 11980, 12493, 12741, 17227, 18267, 21007 },
+	[11717] = { 704, 7658, 7659, 16231, 1225841 },
+	[11767] = { 6307, 7804, 7805, 7871, 7872, 7873, 11766, 11768, 11769, 20318, 20319, 20320, 20321, 20397 },
+	[14325] = { 1130, 14323, 14324, 1213268 },
+	[17315] = { 11791, 434837, 1293005 },
+	[19285] = { 9035, 19281, 19282, 19283, 19284, 19325, 25816, 459710 },
+	[19896] = { 19876, 19895 },
+	[19898] = { 19888, 19897 },
+	[19900] = { 19891, 19899 },
+	[20190] = { 20043 },
+	[20303] = { 20188, 20300, 20301, 20302, 21183, 25942, 25943, 456496 },
+	[20346] = { 20185, 20267, 20341, 20342, 20343, 20344, 20345, 25752, 25753, 28775 },
+	[20355] = { 20186, 20268, 20352, 20353, 20354, 25757, 25758 },
+	[20906] = { 19506, 20905, 1299346, 1299348 },
+	[21992] = { 27648, 468156, 468157 },
+	[24579] = { 24423, 24424, 24577, 24578, 24580, 24581, 24582 },
+	[24932] = { 17007, 24907 },
+	[24977] = { 5570, 24974, 24975, 24976 },
+	[25782] = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25916 },
+	[25890] = { 19977, 19978, 19979 },
+	[25894] = { 19742, 19850, 19852, 19853, 19854, 25290, 25918 },
+	[25895] = { 1038 },
+	[25898] = { 20217 },
+	[25899] = { 20911, 20912, 20913, 20914 },
+	[27681] = { 14752, 14818, 14819, 27841 },
+	[440667] = { 67, 9452, 440668 },
+	[1265904] = { 7272, 26072, 1265899, 1265901, 1265902, 1265903, 1265907, 1265908, 1265909, 1265911, 1265913 },
+	[1311680] = { 11723, 11724, 402792, 440892, 1311676, 1311677 },
+}
+-- Nummern, die das Addon ausserhalb vom Kampf an den eigenen Buffs gelernt hat (Name -> Nummern, Account weit).
+-- Im Kampf sind die Namen der Auren oft geschuetzt, die Nummern helfen dann weiter
+local function learned()
+	local d = KeineZeitGuildToolsDB
+	if not d then return {} end
+	d.rbLearn = d.rbLearn or {}
+	return d.rbLearn
+end
+local watch
+local function watched(name)
+	if not watch then
+		watch = {}
+		for _, e in ipairs(D.buffs) do
+			local n = spellName(e.spell)
+			if n then watch[n] = true end
+		end
+		for _, e in ipairs(D.debuffs) do
+			if e.self then
+				local n = spellName(e.spell)
+				if n then watch[n] = true end
+			end
+		end
+	end
+	return watch[name]
+end
 local function scan(unit, filter, ids, names)
 	local modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
 	for i = 1, 40 do
 		local name, sid, cnt, exp
 		if modern then
 			local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
-			if not ok or type(a) ~= "table" then break end
+			-- Fehler beim Lesen: das Spiel sperrt die Auren (im Kampf)
+			if not ok then return true end
+			if type(a) ~= "table" then break end
 			name, sid, cnt, exp = a.name, a.spellId, a.applications, a.expirationTime
 		else
 			local r = { (filter == "HARMFUL" and UnitDebuff or UnitBuff)(unit, i) }
@@ -197,42 +574,120 @@ local function scan(unit, filter, ids, names)
 			name, cnt, exp, sid = r[1], r[3], r[6], r[10]
 		end
 		local info = { stacks = type(cnt) == "number" and cnt or 0, exp = type(exp) == "number" and exp or 0 }
-		if type(sid) == "number" and not G.Secret(sid) then ids[sid] = info end
-		if type(name) == "string" and not G.Secret(name) then names[name] = info end
+		local idOk = type(sid) == "number" and not G.Secret(sid)
+		local nameOk = type(name) == "string" and not G.Secret(name)
+		if idOk then ids[sid] = info end
+		if nameOk then names[name] = info end
+		if unit == "player" and idOk and nameOk and watched(name) then
+			local l = learned()
+			l[name] = l[name] or {}
+			l[name][sid] = true
+		end
 	end
 end
+-- alle Nummern, unter denen ein Buff auftauchen kann
+local function idsOf(e)
+	local ids = { e.spell }
+	for _, a in ipairs(e.alts or {}) do ids[#ids + 1] = a end
+	for _, a in ipairs(MORE[e.spell] or {}) do ids[#ids + 1] = a end
+	local n = spellName(e.spell)
+	local l = n and learned()[n]
+	if l then
+		for id in pairs(l) do ids[#ids + 1] = id end
+	end
+	return ids
+end
+-- Reste in den WowSims Daten, die es auf Forever nicht gibt (zb Grosser Segen der Rettung und des Lichts):
+-- kennt der Client keine einzige Nummer davon, fliegt der Eintrag raus. Einmal pro Sitzung
+local pruned = false
+function R.PruneUnknown()
+	if pruned then return end
+	local function known(e)
+		if spellName(e.spell) then return true end
+		for _, a in ipairs(e.alts or {}) do
+			if spellName(a) then return true end
+		end
+		for _, a in ipairs(MORE[e.spell] or {}) do
+			if spellName(a) then return true end
+		end
+		return false
+	end
+	local total, good = 0, 0
+	for _, list in ipairs({ D.buffs, D.debuffs }) do
+		for _, e in ipairs(list or {}) do
+			total = total + 1
+			if known(e) then good = good + 1 end
+		end
+	end
+	-- Sicherheit: kennt der Client fast nichts, sind die Daten noch nicht da. Spaeter nochmal
+	if total == 0 or good < total * 0.6 then return end
+	pruned = true
+	for _, list in ipairs({ D.buffs, D.debuffs }) do
+		for i = #(list or {}), 1, -1 do
+			if not known(list[i]) then table.remove(list, i) end
+		end
+	end
+	watch = nil
+end
+-- ist einer davon auf mir: nach Nummer, nach Name, sonst das Spiel direkt nach der Nummer fragen (geht auch im Kampf)
+-- abgelaufen (im Kampf, wo nicht neu gelesen wird): gilt nicht mehr
+local function alive(info)
+	if info and info.exp and info.exp > 0 and info.exp < GetTime() then return nil end
+	return info
+end
+local function onMe(ids)
+	for _, id in ipairs(ids) do
+		if alive(myIds[id]) then return myIds[id] end
+		local n = spellName(id)
+		if n and alive(myNames[n]) then return myNames[n] end
+	end
+	if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+		for _, id in ipairs(ids) do
+			local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+			if ok and type(a) == "table" then
+				local exp = a.expirationTime
+				return { stacks = 0, exp = (type(exp) == "number" and not G.Secret(exp)) and exp or 0 }
+			end
+		end
+	end
+	return nil
+end
+-- Im Kampf sperrt das Spiel die Buffs fuer Addons komplett (geschuetzt, Lesen gibt sogar einen Fehler).
+-- Darum gilt im Kampf der Stand von vor dem Kampf, die Restzeit laeuft einfach weiter
+-- gesperrt: im Kampf, und ausserhalb vom Kampf, wenn das Spiel die Auren schuetzt (zb in Instanzen)
+local function aurasLocked()
+	if InCombatLockdown and InCombatLockdown() then return true end
+	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+		local ok, v = pcall(C_Secrets.ShouldAurasBeSecret)
+		if ok and v == true then return true end
+	end
+	return false
+end
+R.AurasLocked = aurasLocked
 local function scanMe()
+	if aurasLocked() then return end
 	wipe(myIds)
 	wipe(myNames)
 	scan("player", "HELPFUL", myIds, myNames)
 end
 local tgtNames = {}
+local tgtLocked = false
 local function scanTarget()
 	wipe(tgt)
 	wipe(tgtNames)
-	if UnitExists("target") then scan("target", "HARMFUL", tgt, tgtNames) end
+	tgtLocked = false
+	if UnitExists("target") then tgtLocked = scan("target", "HARMFUL", tgt, tgtNames) == true end
 end
 -- hat der Spieler den Buff (auch eine andere Version davon)?
 local function hasBuff(e)
-	local ids = { e.spell }
-	for _, a in ipairs(e.alts or {}) do ids[#ids + 1] = a end
-	for _, id in ipairs(ids) do
-		if myIds[id] then return myIds[id] end
-		local n = spellName(id)
-		if n and myNames[n] then return myNames[n] end
-	end
-	return nil
+	return onMe(idsOf(e))
 end
 R.HasBuff = hasBuff
 -- Totem der Flammenzunge: gibt auch eine kurze Verzauberung auf die Waffe und ueberschreibt damit Windzorn
-local FLAMETONGUE = { 8227, 8249, 10526, 16387 }
+local FLAMETONGUE = { 8227 }
+for _, id in ipairs(MORE[8227] or {}) do FLAMETONGUE[#FLAMETONGUE + 1] = id end
 local function flametongueOn()
-	for _, id in ipairs(FLAMETONGUE) do
-		if myIds[id] then return myIds[id] end
-		local n = spellName(id)
-		if n and myNames[n] then return myNames[n] end
-	end
-	return nil
+	return onMe(FLAMETONGUE)
 end
 -- Windzorn liegt als Verzauberung auf der Waffe: kurze Verzauberung, die kein Stein, Oel oder Gift ist
 local function windfuryOn()
@@ -247,17 +702,17 @@ local function windfuryOn()
 end
 -- Buffs, die im Kampf am Spieler geprueft werden (Totems, Rufe)
 local function selfOn(e)
-	local ids = { e.spell }
-	for _, a in ipairs(e.alts or {}) do ids[#ids + 1] = a end
-	for _, id in ipairs(ids) do
-		if myIds[id] then return myIds[id] end
-		local n = spellName(id)
-		if n and myNames[n] then return myNames[n] end
-	end
-	if e.wf then return windfuryOn() end
-	return nil
+	-- auch Windzorn: auf Forever ein Buff, keine Verzauberung auf der Waffe
+	return onMe(idsOf(e))
 end
 R.FlametongueOn = flametongueOn
+-- Windzorn als Buff (auf Forever kein Waffen Zauber)
+function R.WindfuryBuff()
+	for _, e in ipairs(D.debuffs) do
+		if e.wf then return onMe(idsOf(e)) end
+	end
+	return nil
+end
 local function debuffOn(e)
 	if e.self then return selfOn(e) end
 	local hit = tgt[e.spell]
@@ -270,13 +725,72 @@ end
 -- was ins Buff Fenster kommt. Modus "all": alles Gewaehlte (fehlt grau, da mit Zeit).
 -- Modus "remind": nur was fehlt oder in weniger als 10 Minuten auslaeuft
 function R.Missing()
+	R.PruneUnknown()
 	local s = sel(R.preview and R.EditSpec() or activeSpec())
 	local d = db()
 	local mode = d and d.bw.mode or "remind"
 	local now = GetTime()
 	local out = {}
+	-- gesperrt: das Addon weiss nicht, was drauf ist. Alles Gewaehlte, was jemand geben kann, das Spiel zeigt im Feld, was da ist.
+	-- Gruppen (Segen, Auren, Totems je Element) als ein Feld: das Spiel zeigt, ob einer davon da ist
+	local locked = R.Native and aurasLocked() and not R.preview
+	local groups = {}
 	for _, e in ipairs(D.buffs) do
-		if s and s.b[e.n] then
+		local gk = not R.preview and GROUP_OF[e.n]
+		-- Segen der Koenige und des Refugiums nur, wenn ein Paladin das Talent hat (oder noch unbekannt ist)
+		if gk and s and s.b[e.n] and providers(gk) > 0 and (not TALENT[e.n] or R.TalentAvail(e.n, e.class, "raid")) then
+			local g = groups[gk]
+			if not g then
+				g = { key = gk, sel = {}, all = {} }
+				groups[gk] = g
+				for _, a in ipairs(D.buffs) do
+					if GROUP_OF[a.n] == gk then g.all[#g.all + 1] = a end
+				end
+				out[#out + 1] = { e = e, group = g }
+			end
+			g.sel[#g.sel + 1] = e
+		end
+	end
+	if locked then
+		for _, x in ipairs(out) do x.native = true end
+		for _, e in ipairs(D.buffs) do
+			if s and s.b[e.n] and not GROUP_OF[e.n] and canGet(e) then out[#out + 1] = { e = e, native = true } end
+		end
+		return out
+	end
+	-- Gruppen: wie viele davon habe ich, wie viele koennten es sein (Geber, hoechstens so viele wie gewaehlt)
+	for i = #out, 1, -1 do
+		local x = out[i]
+		local g = x.group
+		local prov = providers(g.key)
+		local have, minLeft, miss = 0, nil, {}
+		for _, a in ipairs(g.all) do
+			local info = hasBuff(a)
+			if info then
+				have = have + 1
+				local left = info.exp and info.exp > 0 and (info.exp - now) or nil
+				if left and (not minLeft or left < minLeft) then minLeft = left end
+			end
+		end
+		-- Windzorn und Flammenzunge stehen im Debuff Fenster, belegen aber das Luft und Feuer Totem
+		if g.key == "air" and R.WindfuryBuff() then have = have + 1 end
+		if g.key == "fire" and flametongueOn() then have = have + 1 end
+		for _, a in ipairs(g.sel) do
+			if not hasBuff(a) then miss[#miss + 1] = a end
+		end
+		local need = math.min(prov, #g.sel)
+		x.have, x.need, x.prov, x.miss, x.left = have, need, prov, miss, minLeft
+		x.info = have >= need and { stacks = 0, exp = 0 } or nil
+		local want
+		if mode == "all" then
+			want = true
+		else
+			want = have < need or (minLeft and minLeft < 600)
+		end
+		if not want then table.remove(out, i) end
+	end
+	for _, e in ipairs(D.buffs) do
+		if s and s.b[e.n] and (R.preview or not GROUP_OF[e.n]) then
 			local info = hasBuff(e)
 			local left = info and info.exp and info.exp > 0 and (info.exp - now) or nil
 			local want
@@ -294,10 +808,11 @@ function R.Missing()
 end
 -- Debuff Felder: pro Kategorie eins, mit dem, was gerade drauf ist
 function R.DebuffFields()
+	R.PruneUnknown()
 	local s = sel(R.preview and R.EditSpec() or activeSpec())
 	local fields, byCat = {}, {}
 	for _, e in ipairs(D.debuffs) do
-		if s and s.d[e.n] and (R.preview or not e.self or canGet({ class = e.class, scope = "party" })) then
+		if s and s.d[e.n] and (R.preview or (e.self and canGet({ n = e.n, class = e.class, scope = RAID_WIDE[e.class] and "raid" or "party" })) or (not e.self and debuffAvail(e))) then
 			local f = byCat[e.cat]
 			if not f then
 				f = { cat = e.cat, list = {} }
@@ -307,14 +822,21 @@ function R.DebuffFields()
 			table.insert(f.list, e)
 			local on = debuffOn(e)
 			if on and not f.on then f.on, f.e = on, e end
+			-- Debuffs auf dem Ziel gesperrt: nicht "fehlt" zeigen, sondern unbekannt
+			if tgtLocked and not e.self then f.unknown = true end
 			if e.bad then f.bad = true end
 		end
 	end
-	-- was nicht drauf sein darf (Flammenzunge): nur zeigen, wenn es da ist
-	for i = #fields, 1, -1 do
-		local f = fields[i]
-		if f.bad and not f.on and not R.preview then table.remove(fields, i) end
+	-- im Kampf zeigt das Spiel selbst im Feld an, was drauf ist (siehe unten). Das Addon kann es dort nicht lesen:
+	-- das Feld bleibt grau, das Spiel legt das farbige Symbol mit Restzeit darueber, wenn es da ist
+	local locked = R.Native and aurasLocked() and not R.preview
+	if locked then
+		for _, f in ipairs(fields) do
+			f.on, f.e = nil, nil
+			f.native = true
+		end
 	end
+	-- was nicht drauf sein darf (Flammenzunge): immer zeigen, grau = nicht drauf (gut), roter Rand = drauf
 	for i, f in ipairs(fields) do
 		f.e = f.e or f.list[1]
 		-- Vorschau: jedes zweite Feld als "drauf", damit man beide Aussehen sieht
@@ -435,11 +957,11 @@ R.BuffWin, R.DebuffWin = bwin, dwin
 
 -- im Chat nach einem fehlenden Buff fragen (pro Buff hoechstens alle 15 Sekunden)
 local asked = {}
-local function ask(e)
+local function ask(e, label)
 	local now = GetTime()
 	if asked[e.n] and now - asked[e.n] < 15 then return end
 	asked[e.n] = now
-	local msg = L.RB_ASK:format(R.Label(e), className(e.class))
+	local msg = L.RB_ASK:format(label or R.Label(e), className(e.class))
 	local chan = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
 	if chan then
 		SendChatMessage(msg, chan)
@@ -457,25 +979,48 @@ function R.LayoutBuffs()
 		bwin:Hide()
 		return
 	end
+	R.SizeCountdown(bwin, o)
 	local list = R.Missing()
 	bwin.Layout(#list, function(v, i)
 		local x = list[i]
 		local e = x.e
 		local on = x.info ~= nil
+		-- Anzeige vom Spiel im Feld: zeigt den Buff mit Restzeit, wenn er da ist
+		if R.SetNative then R.SetNative(v, { list = x.group and x.group.all or { e }, unit = "player", filter = "HELPFUL" }) end
+		R.FakeTime(v, bwin, i)
+		local nat = v.native and v.native.key
 		v.icon:SetTexture(R.Icon(e))
 		v.icon:SetDesaturated(not on)
 		v.icon:SetAlpha(on and 1 or 0.55)
 		local soon = x.left and x.left < 600
 		v.border:SetColorTexture(soon and 1 or 0, soon and 0.6 or (on and 0.6 or 0), 0, 1)
-		v.num:SetText("")
-		v.time:SetText(x.left and (P.FormatTime and P.FormatTime(x.left) or "") or "")
+		-- Gruppe: "1/2" = einen von zwei moeglichen
+		v.num:SetText((x.group and x.need and not x.native) and (x.have .. "/" .. x.need) or "")
+		v.time:SetText((nat or R.preview) and "" or (x.left and (P.FormatTime and P.FormatTime(x.left) or "") or ""))
+		local g = x.group
 		v:SetScript("OnClick", function(_, b)
-			if b == "RightButton" then bwin.ToggleLock() else ask(e) end
+			if b == "RightButton" then
+				bwin.ToggleLock()
+			elseif g then
+				ask({ n = "grp_" .. g.key, class = GROUP_INFO[g.key].class }, L["RB_GRP_" .. g.key])
+			else
+				ask(e)
+			end
 		end)
 		v:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
-			GameTooltip:AddLine(R.Label(e), 1, 0.82, 0)
-			if on then
+			GameTooltip:AddLine(g and L["RB_GRP_" .. g.key] or R.Label(e), 1, 0.82, 0)
+			if g and not x.native then
+				local gi = GROUP_INFO[g.key]
+				GameTooltip:AddLine(L.RB_GRP_HAVE:format(x.have, x.need, x.prov, className(gi.class)), 1, 1, 1, true)
+				if #x.miss > 0 then
+					local names = {}
+					for _, a in ipairs(x.miss) do names[#names + 1] = R.Label(a) end
+					GameTooltip:AddLine(L.RB_GRP_MISS:format(table.concat(names, ", ")), 0.8, 0.8, 0.8, true)
+				end
+			elseif x.native then
+				GameTooltip:AddLine(L.RB_NATIVE_BUFF, 0.8, 0.8, 0.8, true)
+			elseif on then
 				GameTooltip:AddLine(L.RB_HAVE_TIP:format(x.left and P.FormatTime(x.left) or "-"), 0.4, 1, 0.4, true)
 			else
 				GameTooltip:AddLine(L.RB_MISS_TIP:format(className(e.class)), 1, 1, 1, true)
@@ -500,35 +1045,257 @@ local function fmtTime(sec)
 	if sec >= 60 then return math.floor(sec / 60) .. "m" end
 	return tostring(math.floor(sec))
 end
+------------------------------------------------------------
+-- Anzeige vom Spiel (AuraContainer): das Spiel zeichnet das Symbol des Buffs oder Debuffs selbst ins Feld,
+-- auch im Kampf, wo es die Auren fuer Addons sperrt. Das Addon sagt nur: welche Einheit, welche Nummern
+------------------------------------------------------------
+do
+	local ok, c = pcall(CreateFrame, "AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
+	R.Native = ok and c ~= nil and c.AddAuraSlot ~= nil
+	if ok and c then c:Hide() end
+end
+local function idMap(list)
+	local m, n = {}, 0
+	for _, e in ipairs(list) do
+		for _, id in ipairs(idsOf(e)) do
+			if not m[id] then
+				m[id] = true
+				n = n + 1
+			end
+		end
+	end
+	return n > 0 and m or nil
+end
+-- Schrift Objekt fuer die Zahlen der Restzeit, eins pro Fenster
+local fontObjs = {}
+function R.CountdownFont(win)
+	local key = (win and win.GetName and win:GetName()) or "KeineZeitRB"
+	local name = key .. "Countdown"
+	if not fontObjs[name] then
+		local f = CreateFont(name)
+		f:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+		fontObjs[name] = { obj = f }
+	end
+	return name
+end
+-- Groesse anpassen: Feldgroesse mal eingestellter Prozentwert
+function R.SizeCountdown(win, o)
+	local name = R.CountdownFont(win)
+	local fo = fontObjs[name]
+	local px = math.max(7, math.floor((o.size or 32) * (o.font or 35) / 100 + 0.5))
+	if fo.px ~= px then
+		fo.px = px
+		fo.obj:SetFont(STANDARD_TEXT_FONT, px, "OUTLINE")
+	end
+end
+-- Vorschau: falsche Restzeit in der Schrift der echten Zahlen, damit man die Groesse sieht
+function R.FakeTime(v, win, i)
+	if not v.fake then
+		local h = CreateFrame("Frame", nil, v)
+		h:SetAllPoints(v.icon)
+		h:SetFrameLevel(v:GetFrameLevel() + 8)
+		h:EnableMouse(false)
+		v.fake = h:CreateFontString(nil, "OVERLAY")
+		v.fake:SetPoint("CENTER", 0, 0)
+		v.fake:SetFontObject(R.CountdownFont(win))
+		v.fakeHolder = h
+	end
+	if R.preview then
+		v.fake:SetText(i % 3 == 1 and "12 m" or (i % 3 == 2 and "3 m" or "45"))
+		v.fakeHolder:Show()
+	else
+		v.fakeHolder:Hide()
+	end
+end
+local function nativeFor(v, bad)
+	v.natives = v.natives or {}
+	local kind = bad and "bad" or "ok"
+	if v.natives[kind] ~= nil then return v.natives[kind] end
+	v.natives[kind] = false
+	if not R.Native then return false end
+	local ok, c = pcall(CreateFrame, "AuraContainer", nil, v, "CustomAuraContainerTemplate")
+	if not ok or not c then return false end
+	c:SetAllPoints(v.icon)
+	c:SetFrameLevel(v:GetFrameLevel() + 3)
+	if CustomAuraContainerAuraProcessingPolicy then pcall(c.SetAuraProcessingPolicy, c, CustomAuraContainerAuraProcessingPolicy.None) end
+	local added = pcall(c.AddAuraSlot, c, "Aura", "HELPFUL", {
+		candidateFilters = { includeSpellIDs = { [1] = true } },
+		initializeFrame = function(button)
+			button:ClearAllPoints()
+			button:SetAllPoints(c)
+			button:EnableMouse(false)
+			-- Rand gruen wie bei "drauf", rot bei "darf nicht drauf sein", darin das Symbol und die Restzeit vom Spiel
+			local edge = button:CreateTexture(nil, "BACKGROUND")
+			edge:SetPoint("TOPLEFT", -2, 2)
+			edge:SetPoint("BOTTOMRIGHT", 2, -2)
+			if bad then edge:SetColorTexture(0.9, 0.1, 0.1, 1) else edge:SetColorTexture(0, 0.6, 0, 1) end
+			local tex = button:CreateTexture(nil, "ARTWORK")
+			tex:SetAllPoints()
+			tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			button:SetIcon(tex)
+			local cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+			cd:SetAllPoints(tex)
+			cd:SetDrawBling(false)
+			cd:SetHideCountdownNumbers(false)
+			-- eigene Zahlen statt der von ElvUI oder OmniCC, damit die Groesse passt
+			cd.noCooldownCount = true
+			cd.noOCC = true
+			-- Schrift der Zahlen: ein eigenes Schrift Objekt pro Fenster. Das Spiel nimmt es fuer seine Zahlen,
+			-- die Groesse stellt das Addon spaeter ueber das Objekt ein (die Anzeige selbst ist dann gesperrt)
+			local fname = R.CountdownFont(v:GetParent())
+			if not pcall(cd.SetCountdownFont, cd, fname) then pcall(cd.SetCountdownFont, cd, _G[fname]) end
+			-- Ablauf: am Anfang hell, die dunkle Flaeche waechst im Uhrzeigersinn, bis alles verdeckt ist
+			pcall(cd.SetReverse, cd, true)
+			button:SetDurationCooldown(cd)
+			-- darf nicht drauf sein (Flammenzunge): blinkt, damit man es sieht. Hier einrichten, danach sperrt das Spiel den Knopf
+			if bad then
+				local ok, ag = pcall(button.CreateAnimationGroup, button)
+				if ok and ag then
+					local a = ag:CreateAnimation("Alpha")
+					a:SetFromAlpha(1)
+					a:SetToAlpha(0.25)
+					a:SetDuration(0.45)
+					pcall(a.SetSmoothing, a, "IN_OUT")
+					ag:SetLooping("BOUNCE")
+					pcall(button.HookScript, button, "OnShow", function() ag:Play() end)
+					ag:Play()
+				end
+			end
+		end,
+	})
+	if not added then
+		c:Hide()
+		return false
+	end
+	c:SetEnabled(false)
+	v.natives[kind] = { c = c }
+	return v.natives[kind]
+end
+-- ein Feld blinken lassen (an) oder ruhig (aus)
+function R.Pulse(v, on)
+	if on and not v.pulse then
+		local ag = v:CreateAnimationGroup()
+		local a = ag:CreateAnimation("Alpha")
+		a:SetFromAlpha(1)
+		a:SetToAlpha(0.25)
+		a:SetDuration(0.45)
+		pcall(a.SetSmoothing, a, "IN_OUT")
+		ag:SetLooping("BOUNCE")
+		v.pulse = ag
+	end
+	if not v.pulse then return end
+	if on then
+		if not v.pulse:IsPlaying() then v.pulse:Play() end
+	elseif v.pulse:IsPlaying() then
+		v.pulse:Stop()
+	end
+end
+-- Feld einstellen: Einheit, Art und Nummern. Geht nur ausserhalb vom Kampf (dort sperrt das Spiel das Umstellen)
+local function setNative(v, f)
+	local bad = f and f.bad or false
+	local n = v.native
+	if f and R.Native then n = nativeFor(v, bad) end
+	if not n then return end
+	-- die andere Art in diesem Feld ausschalten (ausserhalb vom Kampf)
+	local other = v.natives and v.natives[bad and "ok" or "bad"]
+	if other and other.key and not (InCombatLockdown and InCombatLockdown()) then
+		pcall(other.c.SetEnabled, other.c, false)
+		other.c:Hide()
+		other.key = nil
+	end
+	v.native = n
+	local want
+	if f then
+		local first = f.list[1]
+		local unit = f.unit or (first.self and "player" or "target")
+		local filter = f.filter or (first.self and "HELPFUL" or "HARMFUL")
+		local map = idMap(f.list)
+		if map then
+			local ids = {}
+			for id in pairs(map) do ids[#ids + 1] = id end
+			table.sort(ids)
+			want = { unit = unit, filter = filter, map = map, key = unit .. filter .. table.concat(ids, ",") }
+		end
+	end
+	if InCombatLockdown and InCombatLockdown() then return end
+	local c = n.c
+	if not want then
+		if n.key then
+			pcall(c.SetEnabled, c, false)
+			c:Hide()
+			n.key = nil
+		end
+		return
+	end
+	if n.key == want.key then return end
+	pcall(c.SetEnabled, c, false)
+	pcall(c.SetAuraSlotFilterString, c, "Aura", want.filter)
+	pcall(c.SetAuraSlotCandidateFilters, c, "Aura", { includeSpellIDs = want.map })
+	pcall(c.SetUnit, c, want.unit)
+	c:Show()
+	pcall(c.SetEnabled, c, true)
+	pcall(c.UpdateAllAuras, c)
+	n.key = want.key
+end
+R.SetNative = setNative
+
 function R.LayoutDebuffs()
 	local d = db()
 	if not d then return end
 	local o = d.dw
-	if not R.preview and (not o.show or not T.Enabled("rb") or not where(o) or (o.locked and not targetOk(o))) then
+	if not R.preview and (not o.show or not T.Enabled("rb")) then
 		dwin:Hide()
 		return
 	end
+	-- ohne passendes Ziel oder am falschen Ort ist das Fenster aus. Die Felder trotzdem einrichten (ausserhalb vom Kampf),
+	-- damit die Anzeige vom Spiel im Kampf schon die richtigen Nummern hat (im Kampf darf man sie nicht mehr umstellen)
+	local hidden = not R.preview and (not where(o) or (o.locked and not targetOk(o)))
+	if hidden and InCombatLockdown and InCombatLockdown() then
+		dwin:Hide()
+		return
+	end
+	R.SizeCountdown(dwin, o)
 	local fields = R.DebuffFields()
 	local now = GetTime()
 	dwin.Layout(#fields, function(v, i)
 		local f = fields[i]
+		setNative(v, f)
+		R.FakeTime(v, dwin, i)
 		v.icon:SetTexture(R.Icon(f.e))
-		v.icon:SetDesaturated(not f.on and not f.bad)
-		v.icon:SetAlpha((f.on or f.bad) and 1 or 0.45)
+		local unknown = (f.unknown or f.native) and not f.on and not f.bad
+		v.icon:SetDesaturated(not f.on)
+		v.icon:SetAlpha(f.on and 1 or ((unknown or f.bad) and 0.8 or 0.45))
 		if f.bad then
-			-- darf nicht drauf sein: roter Rand
-			v.border:SetColorTexture(0.9, 0.1, 0.1, 1)
+			-- darf nicht drauf sein: roter Rand, wenn es drauf ist, sonst grau (so ist es richtig).
+			-- Gesperrt (Kampf, Instanz): das Feld bleibt grau, das Spiel legt das Symbol mit rotem Rand darueber, wenn es drauf ist
+			if f.on then v.border:SetColorTexture(0.9, 0.1, 0.1, 1) else v.border:SetColorTexture(0.45, 0.45, 0.45, 1) end
+		elseif unknown then
+			v.border:SetColorTexture(0.45, 0.45, 0.45, 1)
 		else
 			v.border:SetColorTexture(0, f.on and 0.6 or 0, 0, 1)
 		end
+		-- darf nicht drauf sein und ist drauf: blinken (gesperrt blinkt das Symbol vom Spiel selbst, siehe oben)
+		R.Pulse(v, f.bad and f.on and not R.preview)
 		local st = f.on and f.on.stacks or 0
 		v.num:SetText(st > 1 and (f.e.max and (st .. "/" .. f.e.max) or tostring(st)) or "")
-		v.time:SetText(f.on and fmtTime(f.on.exp > 0 and (f.on.exp - now) or 0) or "")
+		-- mit Anzeige vom Spiel steht die Restzeit im Symbol (immer, damit es im und ausser Kampf gleich aussieht), sonst "?" fuer unbekannt
+		local nat = v.native and v.native.key
+		v.time:SetText((nat or R.preview) and "" or (f.on and fmtTime(f.on.exp > 0 and (f.on.exp - now) or 0) or (unknown and "?" or "")))
 		v:SetScript("OnClick", function(_, b) if b == "RightButton" then dwin.ToggleLock() end end)
 		v:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine(R.Label(f.e), 1, 0.82, 0)
 			if f.bad then
+				if f.on then
+					GameTooltip:AddLine(L.RB_BAD_TIP, 1, 0.3, 0.3, true)
+				else
+					GameTooltip:AddLine(f.native and L.RB_BAD_NATIVE or L.RB_BAD_OK, 0.8, 0.8, 0.8, true)
+				end
+			elseif f.native then
+				GameTooltip:AddLine(L.RB_NATIVE, 0.8, 0.8, 0.8, true)
+			elseif unknown then
+				GameTooltip:AddLine(L.RB_UNKNOWN, 0.8, 0.8, 0.8, true)
+			elseif f.bad then
 				GameTooltip:AddLine(L.RB_BAD_TIP, 1, 0.3, 0.3, true)
 			else
 				GameTooltip:AddLine(f.on and L.RB_ON or L.RB_OFF, 1, 1, 1)
@@ -541,7 +1308,7 @@ function R.LayoutDebuffs()
 			GameTooltip:Show()
 		end)
 	end)
-	dwin:SetShown(#fields > 0 or not o.locked)
+	dwin:SetShown(not hidden and (#fields > 0 or not o.locked))
 end
 function R.LayoutAll()
 	R.LayoutBuffs()
@@ -598,11 +1365,17 @@ ev:SetScript("OnEvent", function(_, event, unit)
 		later("roster", function()
 			scanRoster()
 			R.LayoutBuffs()
+			-- die Felder "im Kampf" (Totems, Rufe) haengen an der Gruppe und stehen im Debuff Fenster
+			R.LayoutDebuffs()
 		end)
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		bwin:Hide()
 	elseif event == "PLAYER_REGEN_ENABLED" then
+		watch = nil
+		scanRoster()
+		scanMe()
 		R.LayoutBuffs()
+		R.LayoutDebuffs()
 	else
 		C_Timer.After(1, function()
 			scanRoster()
@@ -614,6 +1387,7 @@ ev:SetScript("OnEvent", function(_, event, unit)
 end)
 local running = false
 function R.Enable(on)
+	R.PruneUnknown()
 	if on and not running then
 		running = true
 		if ev.RegisterUnitEvent then
@@ -622,7 +1396,7 @@ function R.Enable(on)
 			pcall(ev.RegisterEvent, ev, "UNIT_AURA")
 		end
 		for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-			"PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+			"PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ADDON_RESTRICTION_STATE_CHANGED" }) do
 			pcall(ev.RegisterEvent, ev, e)
 		end
 		C_Timer.After(1, function()
@@ -758,15 +1532,20 @@ local drawCols = stepper(-184, "CP_COLS", function() return wo().cols end, funct
 	wo().cols = math.max(1, math.min(12, wo().cols + dv))
 	G.Changed()
 end)
+local drawFont = stepper(-226, "RB_FONT", function() return (wo().font or 35) .. "%" end, function(dv)
+	wo().font = math.max(20, math.min(70, (wo().font or 35) + dv * 5))
+	G.Changed()
+	R.LayoutAll()
+end)
 local lockBtn = G.MakeButton(side, SIDE_W - 24, 22)
-lockBtn:SetPoint("TOPLEFT", 12, -230)
+lockBtn:SetPoint("TOPLEFT", 12, -272)
 lockBtn:SetScript("OnClick", function() (state.part == "b" and bwin or dwin).ToggleLock() end)
 local resetBtn = G.MakeButton(side, SIDE_W - 24, 22)
-resetBtn:SetPoint("TOPLEFT", 12, -256)
+resetBtn:SetPoint("TOPLEFT", 12, -298)
 resetBtn:SetScript("OnClick", function() (state.part == "b" and bwin or dwin).Reset() end)
 -- Vorschau: beide Fenster mit allem Ausgewaehlten, zum Anschauen und Hinschieben
 local prevBtn = G.MakeToggle(side, SIDE_W - 24, 22)
-prevBtn:SetPoint("TOPLEFT", 12, -286)
+prevBtn:SetPoint("TOPLEFT", 12, -328)
 prevBtn:SetScript("OnClick", function()
 	R.preview = not R.preview
 	G.Changed()
@@ -779,7 +1558,7 @@ prevBtn:SetScript("OnEnter", function(self)
 end)
 prevBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 local sideTip = side:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-sideTip:SetPoint("TOPLEFT", 14, -320)
+sideTip:SetPoint("TOPLEFT", 14, -362)
 sideTip:SetPoint("RIGHT", -12, 0)
 sideTip:SetJustifyH("LEFT")
 local credit = side:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -792,6 +1571,7 @@ local CROSS = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:16:16|t"
 local function drawList()
 	local s = sel()
 	local isB = state.part == "b"
+	R.PruneUnknown()
 	local src = isB and D.buffs or D.debuffs
 	local spec = P.SpecInfo and P.SpecInfo(R.EditSpec())
 	local f = (search:GetText() or ""):lower()
@@ -941,6 +1721,7 @@ local function draw()
 	end
 	drawSize()
 	drawCols()
+	drawFont()
 	lockBtn:SetText(o.locked and L.RB_LOCKED or L.RB_FREE)
 	resetBtn:SetText(L.RB_RESET)
 	prevBtn:SetText(R.preview and L.RB_PREVIEW_OFF or L.RB_PREVIEW)

@@ -1,10 +1,10 @@
 Fremde Teile in KeineZeitGuildTools / Third party parts in KeineZeitGuildTools
 ===========================================================================
 
-Keine Zeit Guild steht unter GPLv3 (siehe LICENSE im Projekt). Zwei Datenteile in diesem Ordner
-stammen aus Projekten unter MIT Lizenz. Ihre Hinweise bleiben hier erhalten, wie die MIT Lizenz es verlangt.
+Keine Zeit Guild steht unter GPLv3 (siehe LICENSE im Projekt). Einige Datenteile in diesem Ordner
+stammen aus fremden Projekten. Ihre Hinweise bleiben hier erhalten, wie die Lizenzen es verlangen.
 
-1) VerbrauchDaten.lua und RaidbuffDaten.lua
+1) VerbrauchDaten.lua, RaidbuffDaten.lua und BiSDaten.lua
    Werte, Stapelgruppen, Buffs, Debuffs und Spec Daten, erzeugt aus WowSims Forever
    https://github.com/wowsims/forever
 
@@ -54,3 +54,14 @@ stammen aus Projekten unter MIT Lizenz. Ihre Hinweise bleiben hier erhalten, wie
    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
    SOFTWARE.
+
+3) Raidbuffs.lua, Tabelle MORE (Nummern aller Raenge der Buffs und Debuffs)
+   Daten von talentsforever.com (https://talentsforever.com), Quelle https://talentsforever.com/data.json
+   Lizenz: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+   Geaendert: nur die Zauber Nummern der Raenge, nach Zauber zusammengefasst, ohne Texte.
+   Keine Billigung durch den Urheber oder Blizzard.
+
+4) Raidbuffs.lua, Tabelle MORE (weitere Nummern mit gleichem Zaubernamen, zb die Buffs der Totems)
+   Nummern aus den Spieldaten des Forever Clients. Gefunden mit Hilfe der Liste in ForeverAuras
+   (SpellNameData.lua, ausgelesen ueber C_Spell.GetSpellName). Uebernommen sind nur die Zauber Nummern,
+   kein Code.

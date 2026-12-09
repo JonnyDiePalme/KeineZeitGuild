@@ -94,9 +94,9 @@ NS.AddTexts({
 	OPT_RESET_WIN = "Fenster zurücksetzen", OPT_MINIMAP = "Minimap Knopf anzeigen",
 	GUILD_VIEW = "Gilde: %s", GUILD_VIEW_TIP = "Welche Gilde du anschaust. Online und offline gibt es nur für die Gilde, in der du gerade bist, bei der anderen siehst du den letzten Stand.", GUILD_NOW = "(hier eingeloggt)",
 	OPT_OFA = "In OneForAll anzeigen",
-	OPT_OFA_TIP = "Alles läuft dann im Fenster von OneForAll, im Reiter Plugins (Puzzle Symbol) gibt es eine Karte pro Teil. Der Minimap Knopf und /keinezeit öffnen weiterhin das eigene Fenster, falls dort mal etwas nicht geht.",
+	OPT_OFA_TIP = "Alles läuft dann im Fenster von OneForAll, im Reiter Plugins (Puzzle Symbol) gibt es eine Karte pro Teil. Der Minimap Knopf, /keinezeit oder /kg öffnen weiterhin das eigene Fenster, falls dort mal etwas nicht geht.",
 	OPT_OFA_RELOAD = "Damit das wirkt, muss das Interface neu geladen werden. Jetzt neu laden?",
-	OPT_MINIMAP_TIP = "Ohne Knopf öffnest du das Fenster mit /keinezeit.",
+	OPT_MINIMAP_TIP = "Ohne Knopf öffnest du das Fenster mit /keinezeit oder kurz /kg.",
 	GENERAL_HINT = "Diese Einstellungen gelten für alle Teile vom Gilden Addon.",
 	HISTORY = "Versionsverlauf",
 	NEW_VERSION = "Jemand in der Gilde hat schon Version %s, du hast %s. Bitte auf CurseForge aktualisieren, sonst fehlen dir Funktionen.",
@@ -109,9 +109,9 @@ NS.AddTexts({
 	OPT_RESET_WIN = "Reset window", OPT_MINIMAP = "Show minimap button",
 	GUILD_VIEW = "Guild: %s", GUILD_VIEW_TIP = "Which guild you look at. Online and offline only exist for the guild you are in right now, for the other one you see the last known state.", GUILD_NOW = "(logged in here)",
 	OPT_OFA = "Show inside OneForAll",
-	OPT_OFA_TIP = "Everything then runs in the OneForAll window, the Plugins tab (jigsaw symbol) gets one card per part. The minimap button and /keinezeit still open the own window, in case something does not work there.",
+	OPT_OFA_TIP = "Everything then runs in the OneForAll window, the Plugins tab (jigsaw symbol) gets one card per part. The minimap button, /keinezeit or /kg still open the own window, in case something does not work there.",
 	OPT_OFA_RELOAD = "The interface has to be reloaded for this. Reload now?",
-	OPT_MINIMAP_TIP = "Without the button, open the window with /keinezeit.",
+	OPT_MINIMAP_TIP = "Without the button, open the window with /keinezeit or short /kg.",
 	GENERAL_HINT = "These settings apply to all parts of the guild addon.",
 	HISTORY = "Version history",
 	NEW_VERSION = "Someone in the guild already has version %s, you have %s. Please update on CurseForge, otherwise you miss features.",
@@ -120,6 +120,26 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.4.0",
+		de = {
+			"Kurzbefehl /kg öffnet das Fenster, wie /keinezeit",
+			"Berufe: Einkaufszettel im eigenen Fenster. Rezepte aus dem Detail draufsetzen, Mats werden zusammengezählt, Taschen und Bank abgezogen, mit Kosten und Auctionator Liste. An der Bank holt ein Knopf genau die fehlenden Mats in die Taschen, und kannst du das Rezept selbst, stellt ein Knopf es gleich her",
+			"Berufe: Mats, die beim Händler günstiger sind (Phiolen, Faden, Fluss ...), zählen mit dem Händlerpreis. Der Knopf am Berufe Fenster sitzt sauber, auch im Berufebuch (K)",
+			"Raidbuffs: im Kampf und in Instanzen zeigt das Spiel die Buffs und Debuffs selbst an, nichts steht mehr fälschlich auf fehlt. Alle Ränge, Einzel und Gruppen Version, Grösse der Restzeit Zahlen einstellbar",
+			"Raidbuffs: Segen, Auren und Totems zählen gegen die Paladine und Schamanen im Raid (zb 1/2), Totems und Auren wirken raidweit. Debuffs und Buffs aus Talenten (Volltreffer, Rudelführer, Könige ...) nur, wenn es jemand geben kann",
+			"Raidbuffs: Totem der Flammenzunge immer sichtbar, rot und blinkend, wenn es drauf ist",
+			"Consumables: bei Alternativen steht der Bestand darunter wie überall. Mitglieder: das Suchfeld verliert den Cursor nicht mehr",
+		},
+		en = {
+			"Short command /kg opens the window, same as /keinezeit",
+			"Professions: shopping list in its own window. Add recipes from the detail, materials are added up with bags and bank subtracted, with costs and Auctionator list. At the bank a button takes exactly the missing materials into your bags, and if you know the recipe yourself, a button crafts it right away",
+			"Professions: materials cheaper at a vendor (vials, thread, flux ...) count with the vendor price. The button on the profession window sits properly, also on the profession book (K)",
+			"Raidbuffs: in combat and in instances the game shows buffs and debuffs itself, nothing shows falsely as missing anymore. All ranks, single and group versions, size of the time numbers adjustable",
+			"Raidbuffs: blessings, auras and totems are counted against the paladins and shamans in the raid (eg 1/2), totems and auras work raid wide. Debuffs and buffs from talents (Trueshot, Leader of the Pack, Kings ...) only if someone can give them",
+			"Raidbuffs: Flametongue Totem always visible, red and blinking when it is on",
+			"Consumables: alternatives show their stock below like everywhere. Members: the search field no longer loses the cursor",
+		},
+	},
 	{ "1.3.5", img = "news_135",
 		de = {
 			"Consumables: ist etwas fertig im AH günstiger als die Mats, kommt es selbst auf die Auctionator Liste statt der Mats",
@@ -418,4 +438,5 @@ end)
 function NS.OnStart(fn) NS.starts[#NS.starts + 1] = fn end
 
 SLASH_KEINEZEITGUILD1 = "/keinezeit"
+SLASH_KEINEZEITGUILD2 = "/kg"
 SlashCmdList["KEINEZEITGUILD"] = function() if NS.ToggleOwn then NS.ToggleOwn() end end
