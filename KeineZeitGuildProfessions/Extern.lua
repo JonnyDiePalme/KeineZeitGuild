@@ -91,6 +91,16 @@ local function fromLocal()
 				table.sort(recs)
 				c.profs[line] = { rank = tonumber(info[2]) or 0, max = tonumber(info[3]) or 0, recipes = recs }
 				c.synced = math.max(c.synced, tonumber(info[4]) or 0)
+				-- Spezialisierung (Waffenschmied usw.), nur bekannte Nummern
+				for _, id in ipairs(type(info[6]) == "table" and info[6] or {}) do
+					id = tonumber(id)
+					if id and NS.SPEC_LINE and NS.SPEC_LINE[id] then
+						c.spec = c.spec or {}
+						local dup = false
+						for _, x in ipairs(c.spec) do if x == id then dup = true end end
+						if not dup then table.insert(c.spec, id) end
+					end
+				end
 			end
 		end
 	end
@@ -148,6 +158,12 @@ local function encodeChar(s, name)
 		for i, id in ipairs(p.recipes or {}) do r[i] = to36(id) end
 		parts[#parts + 1] = to36(line) .. ":" .. to36(p.rank) .. ":" .. to36(p.max) .. ":" .. table.concat(r, ",")
 	end
+	-- Spezialisierungen als eigener Teil ohne Doppelpunkt: alte Versionen ueberspringen ihn
+	if type(c.spec) == "table" and #c.spec > 0 then
+		local sp = {}
+		for i, id in ipairs(c.spec) do sp[i] = to36(id) end
+		parts[#parts + 1] = "S=" .. table.concat(sp, ",")
+	end
 	return table.concat({ to36(s.t), name, c.class or "", to36(c.grp or 0), to36(c.synced or 0), table.concat(parts, ";") }, "|")
 end
 
@@ -157,6 +173,16 @@ local function decodeChar(payload)
 	local c = { class = class ~= "" and class or nil, grp = from36(grp), synced = from36(synced), profs = {} }
 	for part in profs:gmatch("[^;]+") do
 		local line, rank, max, recs = part:match("^(%w+):(%w+):(%w+):(.*)$")
+		local sp = part:match("^S=([%w,]*)$")
+		if sp then
+			for d in sp:gmatch("%w+") do
+				local id = from36(d)
+				if NS.SPEC_LINE and NS.SPEC_LINE[id] then
+					c.spec = c.spec or {}
+					if #c.spec < 8 then table.insert(c.spec, id) end
+				end
+			end
+		end
 		if line then
 			local r = {}
 			for id in recs:gmatch("[^,]+") do r[#r + 1] = from36(id) end

@@ -204,12 +204,7 @@ function B.HasOwn(id)
 	local o = B.Own()
 	return o and o.bank[id] == true or false
 end
-local function bankBags()
-	local list = { -1 }
-	local first = (NUM_BAG_SLOTS or 4) + 1
-	for i = first, first + (NUM_BANKBAGSLOTS or 6) - 1 do list[#list + 1] = i end
-	return list
-end
+local function bankBags() return G.BankBagIds() end
 function B.ScanBank()
 	local o = B.Own()
 	if not o then return end
@@ -248,7 +243,7 @@ function B.ItemEnchants(id)
 			if e then out[e] = true end
 		end
 	end
-	for bag = 0, (NUM_BAG_SLOTS or 4) do
+	for _, bag in ipairs(G.BagIds()) do
 		local n = G.Call("C_Container.GetContainerNumSlots", bag) or G.Call("GetContainerNumSlots", bag) or 0
 		for slot = 1, n do
 			local iid = G.Call("C_Container.GetContainerItemID", bag, slot) or G.Call("GetContainerItemID", bag, slot)

@@ -34,6 +34,34 @@ end
 
 function NS.Now() return NS.Call("GetServerTime") or time() end
 
+------------------------------------------------------------
+-- Taschen Nummern fuer alle Teile. Forever hat zusaetzlich eine Reagenzientasche (eigener Platz),
+-- dann fangen die Bank Taschen eine Nummer spaeter an
+------------------------------------------------------------
+local function bagEnum(k) return Enum and Enum.BagIndex and Enum.BagIndex[k] end
+function NS.LastBag()
+	local last = NUM_BAG_SLOTS or 4
+	local reagent = bagEnum("ReagentBag") or NUM_TOTAL_EQUIPPED_BAG_SLOTS
+	if type(reagent) == "number" and reagent > last then last = reagent end
+	-- ohne Angabe: liegt die erste Bank Tasche weiter hinten, ist der Platz dazwischen die Reagenzientasche
+	local bank1 = bagEnum("BankBag_1")
+	if type(bank1) == "number" and bank1 - 1 > last then last = bank1 - 1 end
+	return last
+end
+-- eigene Taschen (Rucksack, Taschen, Reagenzientasche)
+function NS.BagIds()
+	local out = {}
+	for b = 0, NS.LastBag() do out[#out + 1] = b end
+	return out
+end
+-- Bank: Hauptfach und Bank Taschen
+function NS.BankBagIds()
+	local out = { BANK_CONTAINER or -1 }
+	local first = bagEnum("BankBag_1") or (NS.LastBag() + 1)
+	for b = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do out[#out + 1] = b end
+	return out
+end
+
 -- Name ohne Realm Anhang
 function NS.Short(name)
 	if type(name) ~= "string" then return name end
@@ -120,6 +148,40 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.4.2", img = "news_142",
+		de = {
+			"Neu: Einführungen für Berufe, Mitglieder mit Allgemein, Gildenbank und die Tools Consumables, Raid Consumables, Raidbuffs und Loot Regeln. Oben rechts unter dem ? zeigt dir der Knopf mit dem Pfeil alles Schritt für Schritt, mit erfundenen Demo Daten. Es wird nichts verschickt und nichts an deinen Daten geändert",
+			"Berufe: Spezialisierungen (Waffenschmied und seine Meister, Rüstungsschmied, Drachenschuppen, Elementar, Stammes, Gnom, Goblin). Links unter dem Beruf zum Anklicken, dann sieht man nur die Leute damit und nur die Rezepte, die sie brauchen. Auch im Filter der Suche, als Symbol beim Skill und bei den Mitgliedern am Berufssymbol",
+			"Berufe: die Spalten lassen sich mit der Maus breiter oder schmaler ziehen, die Breite wird gemerkt (Rechtsklick = Standard)",
+			"Einkaufszettel: neuer Knopf Hier kaufen beim Händler, kauft genau was noch fehlt. Magieerfüllte Phiolen stehen mit dem richtigen Händlerpreis drauf",
+			"Einkaufszettel: kann einer deiner Chars ein Material selbst herstellen (Erz zu Barren, Stoff zu Ballen, auch lange Ketten), rechnet der Zettel, ob Kaufen oder Herstellen günstiger ist. Pro Item umschaltbar, wählbar welcher Char herstellt, Herstellen mit einem Knopf. Aufgeteilt in Material und Zwischenprodukte (in der Reihenfolge zum Herstellen), beides zuklappbar",
+			"Einkaufszettel: die Post zählt mit. Am Briefkasten holt Aus Post holen genau die Anhänge, die noch fehlen (ganze Stapel, nie Nachnahme)",
+			"Einkaufszettel: gilt jetzt für alle deine Chars und bleibt gespeichert, auch nach dem Ausloggen. Merken fällt weg, dafür gibt es Alles löschen",
+			"Einkaufszettel: stellt ein Twink etwas her, schickst du ihm am Briefkasten mit einem Klick alles, was er dafür braucht. Hat er es hergestellt, schickt ein Klick das Ergebnis an den Char zurück, der es bestellt hat",
+			"Einkaufszettel: Reiter Alles, Rezepte und Consumables. Musst du etwas kaufen, das jemand in der Gilde herstellen kann, springt ein Klick auf Gilde zum Rezept in den Berufen",
+			"Einkaufszettel: nur noch einer. Die Einkaufsliste der Consumables ist jetzt ein Teil davon, mit allem was der Zettel kann (Händler, Post, selbst herstellen). Twinks behalten ihre Consumables, ausser du erlaubst es pro Item",
+			"Einkaufszettel: Taschen, Bank und Post deiner Twinks zählen mit (mit den Tools). Was ein Twink hat, schickt er dir mit einem Klick, ein fertiges Item muss nicht nochmals hergestellt werden",
+			"Loot Regeln: bei Behalten zählen auch angelegte Items und die auf der Bank mit. Verkaufen versucht es nochmals, wenn ein Item noch nicht geladen war, und meldet Items, die man nicht verkaufen kann",
+			"Berufe: verlernte Berufe von Leuten ohne Addon verschwinden wieder",
+			"Consumables: das Fenster auf dem Bildschirm zeigt auf Wunsch nur, was nicht grün ist (Grenze Gelb unter), ein paar fehlende stören nicht mehr",
+		},
+		en = {
+			"New: tours for Professions, Members with General, Guild bank and the tools Consumables, Raid consumables, Raid buffs and Loot rules. The arrow button below the ? at the top right shows you everything step by step, with made up demo data. Nothing is sent and none of your data changes",
+			"Professions: specializations (weaponsmith and its masters, armorsmith, dragonscale, elemental, tribal, gnomish, goblin). Click them under the profession on the left to see only the people who have it and only the recipes that need it. Also in the search filter, as an icon next to the skill and on the profession icon in members",
+			"Professions: drag the columns wider or narrower with the mouse, the width is remembered (right click = default)",
+			"Shopping list: new Buy here button at the vendor, buys exactly what is still missing. Imbued vials show the right vendor price",
+			"Shopping list: if one of your chars can make a material (ore to bars, cloth to bolts, also long chains), the list works out whether buying or making is cheaper. Switchable per item, pick which char crafts, craft with one button. Split into Materials and Intermediates (in crafting order), both foldable",
+			"Shopping list: mail counts too. At the mailbox Take from mail takes exactly the attachments that are still missing (whole stacks, never COD)",
+			"Shopping list: now one list for all your chars that stays saved, also after logout. Keep is gone, instead there is Clear all",
+			"Shopping list: if an alt crafts something, one click at the mailbox sends it everything it needs. Once crafted, one click sends the result back to the char who ordered it",
+			"Shopping list: tabs All, Recipes and Consumables. If you have to buy something someone in the guild can craft, a click on Guild jumps to the recipe in Professions",
+			"Shopping list: only one now. The consumables shopping list is part of it, with everything the list can do (vendor, mail, crafting). Alts keep their consumables unless you allow it per item",
+			"Shopping list: bags, bank and mail of your alts count too (with the Tools). What an alt has it sends you with one click, a finished item is not crafted again",
+			"Loot Rules: Keep also counts equipped items and those in the bank. Selling tries again when an item was not loaded yet and reports items that cannot be sold",
+			"Professions: unlearned professions of people without the addon disappear again",
+			"Consumables: the on screen window can show only what is not green (Yellow below limit), a few missing no longer show up",
+		},
+	},
 	{ "1.4.1", img = "news_141",
 		de = {
 			"Neues Tool Loot Regeln: Items kommen mit einer Regel auf eine Liste. Beim Würfelfenster wählt es automatisch Bedarf, Gier oder Passen, beim Händler wird verkauft (auf Wunsch bleiben ein paar in den Taschen), oder das Item wird per Knopf aus den Taschen gelöscht (nie Epics, Warnung bei wertvollen). Gruppen zum schnellen Ein und Ausschalten, Ausnahmen pro Char, Liste teilen und importieren, sortierbar",

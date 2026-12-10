@@ -1,8 +1,8 @@
 -- Automatisch erstellt von zusatz tools\wowsims_verbrauch.py, nicht von Hand aendern.
 -- Quelle: WowSims Forever, https://github.com/wowsims/forever (MIT Lizenz). Danke an das WowSims Team.
--- Stand: 09.12.2026 14:02
+-- Stand: 10.12.2026 05:34
 KeineZeitVerbrauch_Daten = {
-	stand = "09.12.2026 14:02",
+	stand = "10.12.2026 05:34",
 	quelle = "https://github.com/wowsims/forever",
 	gruppen = {
 		["13/1"] = "Physical Damage",
@@ -517,7 +517,7 @@ KeineZeitVerbrauch_Daten = {
 		DRUID = {
 			{ name = "balance", trees = { 1 }, st = { 3, 5, 6, 10, 12, 13, 17, 18, 19, 31 }, ps = { 13, 15, 22 }, picks = {  } },
 			{ name = "feralcat", trees = { 2 }, st = { 0, 1, 2, 3, 13, 14, 17, 18, 19, 20, 21, 27, 30, 31, 37 }, ps = { 0, 12, 14, 20, 27, 37 }, picks = { 274274, 250072, 12662, 260817, 12643, 12460, 8412, 10646, 12451, 21151, 12217, 13452, 250329, 250341, 9088, 247755, 13454, 6373, 13444, 13442 } },
-			{ name = "feralbear", trees = { 2 }, st = { 0, 1, 2, 14, 17, 18, 19, 20, 21, 22, 25, 27, 28, 37, 38, 39 }, ps = { 0, 4, 12, 14, 20, 27, 37 }, picks = { 13510, 250068, 9421, 260817, 12643, 10646, 12460, 8411, 21151, 12451, 12217, 9088, 13452, 250329, 247755, 13454, 6373, 13455, 13442 } },
+			{ name = "feralbear", trees = { 2 }, st = { 0, 1, 2, 14, 17, 18, 19, 20, 21, 22, 25, 27, 28, 37, 38, 39 }, ps = { 0, 4, 12, 14, 20, 27, 37 }, picks = { 13510, 250068, 9421, 10646, 12460, 8411, 12451, 21151, 9088, 250329, 13452, 3826, 13455, 13442 } },
 			{ name = "restoration", trees = { 3 }, st = { 3, 4, 13, 18, 19, 31 }, ps = { 15, 22 }, picks = { 250066, 13444 } },
 		},
 	},

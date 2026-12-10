@@ -4,8 +4,10 @@ local NS = KeineZeitGuild
 local L = NS.L
 
 local LEFT = NS.MAIN_LEFT
-local COL1 = 170
-local TOP, BOTTOM = 80, NS.MAIN_BOTTOM
+local COL1 = 200
+-- oben: Knopfzeile mit ?, darunter die Einfuehrung, dann die Spalten
+local TOP, BOTTOM = 92, NS.MAIN_BOTTOM
+NS.PROF_TOP_EXTRA = 14
 local DETAIL_W = 296
 
 -- Bausteine und Fenster kommen vom Grundfenster
@@ -129,7 +131,8 @@ local shopBtn = NS.MakeButton(win, 80, 22)
 shopBtn:SetPoint("RIGHT", syncBtn, "LEFT", -4, 0)
 shopBtn:SetScript("OnClick", function() if NS.ToggleShop then NS.ToggleShop() end end)
 local helpBtn = NS.MakeButton(win, 24, 22)
-helpBtn:SetPoint("TOPRIGHT", -4, -30)
+-- ? oben in der Knopfzeile, die Einfuehrung darunter
+helpBtn:SetPoint("TOPRIGHT", -4, -15)
 helpBtn:SetText("?")
 helpBtn:SetScript("OnClick", function()
 	if state.tab == "help" then
@@ -141,6 +144,7 @@ helpBtn:SetScript("OnClick", function()
 	refresh()
 end)
 tip(helpBtn, function() return L.HELP_TIP end)
+-- die Einfuehrung (Knopf unter dem ?) kommt aus dem Grundaddon (Tour.lua), die Drehbuecher aus Tour.lua hier
 
 tip(shopBtn, function() return L.SHOP_BTN_TIP end)
 tip(syncBtn, function()
@@ -292,12 +296,75 @@ end)
 profToggle:SetScript("OnLeave", function() GameTooltip:Hide() end)
 profToggle:Hide()
 
+-- Trennbalken zwischen den Spalten: mit der Maus ziehen, die Breite wird gemerkt. Rechtsklick = Standard
+local function splitter(key, col)
+	local sp = CreateFrame("Button", nil, win)
+	sp:SetWidth(8)
+	sp:SetFrameLevel(col:GetFrameLevel() + 5)
+	local hl = sp:CreateTexture(nil, "OVERLAY")
+	hl:SetPoint("TOP", 0, 0)
+	hl:SetPoint("BOTTOM", 0, 0)
+	hl:SetWidth(2)
+	hl:SetColorTexture(1, 0.82, 0, 0.6)
+	hl:Hide()
+	sp:RegisterForClicks("RightButtonUp")
+	sp:SetScript("OnEnter", function(self)
+		hl:Show()
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(L.SPLIT_TIP, 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	sp:SetScript("OnLeave", function(self)
+		if not self.drag then hl:Hide() end
+		GameTooltip:Hide()
+	end)
+	sp:SetScript("OnClick", function()
+		NS.db.opts[key] = nil
+		layout()
+		refresh()
+	end)
+	sp:SetScript("OnMouseDown", function(self, button)
+		if button ~= "LeftButton" then return end
+		local scale = self:GetEffectiveScale()
+		self.drag = { x = GetCursorPosition() / scale, w = col:GetWidth() }
+		self:SetScript("OnUpdate", function()
+			local d = self.drag
+			if not d then return end
+			NS.db.opts[key] = math.floor(d.w + GetCursorPosition() / scale - d.x + 0.5)
+			layout()
+		end)
+	end)
+	sp:SetScript("OnMouseUp", function(self)
+		if not self.drag then return end
+		self.drag = nil
+		self:SetScript("OnUpdate", nil)
+		if not self:IsMouseOver() then hl:Hide() end
+		-- was nach dem Begrenzen wirklich gilt, merken
+		NS.db.opts[key] = math.floor(col:GetWidth() + 0.5)
+		refresh()
+	end)
+	sp:Hide()
+	return sp
+end
+local splitProf, splitMid = splitter("colProf", colProf), splitter("colMid", colMid)
+function NS.PlaceSplitters(profOn, midOn)
+	for _, x in ipairs({ { splitProf, colProf, profOn }, { splitMid, colMid, midOn } }) do
+		local sp, col = x[1], x[2]
+		sp:ClearAllPoints()
+		sp:SetPoint("TOP", col, "TOPRIGHT", 2, 0)
+		sp:SetPoint("BOTTOM", col, "BOTTOMRIGHT", 2, 0)
+		sp:SetShown(x[3] and col:IsShown())
+	end
+end
+
 layout = function()
 	local w = win:GetWidth()
 	local on = detailOn()
 	-- ohne offenes Rezept wieder normal, beim naechsten Rezept wieder zugeklappt
 	if not on then state.profOpen = nil end
-	local COL1 = profSmall() and COL_SMALL or COL1
+	local opts = NS.db and NS.db.opts or {}
+	-- Breite der Berufsliste: selbst gezogen (gemerkt) oder Standard
+	local COL1 = profSmall() and COL_SMALL or math.max(150, math.min(320, tonumber(opts.colProf) or COL1))
 	local search = state.tab == "search"
 	-- Platz fuer alles rechts von der Berufsliste, ohne die Abstaende zwischen den Spalten
 	local rest = w - 8 - LEFT - COL1 - 4 - 4 - (on and 4 or 0)
@@ -311,7 +378,11 @@ layout = function()
 	else
 		-- Berufe: Spieler schmal, Rezepte breit, das Detail waechst mit
 		detailW = on and math.max(DETAIL_W, math.floor(rest * 0.34)) or 0
-		mid = on and math.max(200, math.floor(rest * 0.26)) or math.floor(rest * 0.42)
+		mid = on and math.max(220, math.floor(rest * 0.27)) or math.floor(rest * 0.42)
+		-- selbst gezogen: gemerkte Breite, rechts bleiben immer mindestens 260 fuer die Rezepte
+		if tonumber(opts.colMid) then
+			mid = math.max(160, math.min(tonumber(opts.colMid), rest - detailW - 260))
+		end
 	end
 	local reserve = on and (detailW + 4) or 0
 	colProf:ClearAllPoints()
@@ -327,8 +398,9 @@ layout = function()
 	colRight:ClearAllPoints()
 	colRight:SetPoint("TOPLEFT", colMid, "TOPRIGHT", 4, 0)
 	colRight:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -8 - reserve, BOTTOM)
+	if NS.PlaceSplitters then NS.PlaceSplitters(not profSmall(), not search) end
 	colWide:ClearAllPoints()
-	colWide:SetPoint("TOPLEFT", LEFT, state.tab == "mem" and -TOP or -54)
+	colWide:SetPoint("TOPLEFT", LEFT, state.tab == "mem" and -TOP or -68)
 	colWide:SetPoint("BOTTOMRIGHT", -8, BOTTOM)
 	if NS.DetailFrame then NS.DetailFrame:SetWidth(math.max(DETAIL_W, detailW)) end
 end
@@ -1289,6 +1361,15 @@ local function drawProfessions()
 		end
 		state.line = state.line or profs[1].line
 	end
+	-- Spezialisierung passt nicht mehr zum Beruf (anderer Beruf gewaehlt): weg damit
+	if state.spec and NS.SPEC_LINE[state.spec] ~= state.line then state.spec = nil end
+	-- wie viele Chars mit Addon eine Spezialisierung haben
+	local specCount = {}
+	for _, c in pairs(NS.Chars()) do
+		for _, s in ipairs(c.spec or {}) do
+			specCount[s] = (specCount[s] or 0) + 1
+		end
+	end
 	-- kleine Ueberschrift vor jeder Gruppe
 	local rows, last = {}, nil
 	for _, p in ipairs(profs) do
@@ -1297,6 +1378,15 @@ local function drawProfessions()
 			last = p.group
 		end
 		rows[#rows + 1] = p
+		-- gewaehlter Beruf: Spezialisierungen eingerueckt darunter, beim Waffenschmied nochmals die Meister
+		local specs = state.line == p.line and NS.SPECS[p.line]
+		for _, s in ipairs(specs or {}) do
+			rows[#rows + 1] = { spec = s.id, line = p.line, level = 1, count = specCount[s.id] or 0 }
+			local open = state.spec and (state.spec == s.id or NS.SPEC_PARENT[state.spec] == s.id)
+			for _, sub in ipairs(open and s.sub or {}) do
+				rows[#rows + 1] = { spec = sub, line = p.line, level = 2, count = specCount[sub] or 0 }
+			end
+		end
 	end
 	local small = profSmall()
 	listProf:Set(#rows, function(r, i)
@@ -1306,6 +1396,30 @@ local function drawProfessions()
 			r.h = small and 8 or 18
 			r.text:SetText(small and "" or p.header)
 			r.text:SetTextColor(0.55, 0.55, 0.55)
+			return
+		end
+		if p.spec then
+			-- eingerueckt, zugeklappt nur wenig, damit die schmale Spalte reicht
+			r.indent = small and 4 * p.level or (p.level == 1 and 12 or 22)
+			r.icon:SetTexture(NS.SpecIcon(p.spec))
+			local name = NS.SpecName(p.spec)
+			r.text:SetText(small and "" or name)
+			r.text:SetTextColor(0.9, 0.9, 0.9)
+			r.right:SetText(small and "" or p.count)
+			r.right:SetTextColor(0.7, 0.7, 0.7)
+			if state.spec == p.spec then r.sel:Show() end
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddDoubleLine(name, p.count, 1, 0.82, 0, 0.7, 0.7, 0.7)
+				GameTooltip:AddLine(L.SPEC_TIP, 0.8, 0.8, 0.8, true)
+				GameTooltip:Show()
+			end)
+			r:SetScript("OnClick", function()
+				state.line = p.line
+				state.spec = state.spec ~= p.spec and p.spec or nil
+				state.char, state.recipe = nil, nil
+				refresh()
+			end)
 			return
 		end
 		r.icon:SetTexture(NS.ProfIcon(p.line))
@@ -1321,13 +1435,13 @@ local function drawProfessions()
 				GameTooltip:Show()
 			end)
 		end
-		if state.line == p.line then r.sel:Show() end
+		if state.line == p.line and not state.spec then r.sel:Show() end
 		r:SetScript("OnClick", function()
-			if state.line ~= p.line then
+			if state.line ~= p.line or state.spec then
 				state.char = nil
 				state.recipe = nil
 			end
-			state.line = p.line
+			state.line, state.spec = p.line, nil
 			refresh()
 		end)
 	end, L.NO_PROF)
@@ -1337,6 +1451,19 @@ local function drawProfTab()
 	local line = state.line
 	local minSkill = state.minSkill[line]
 	local chars = NS.CharsFor(line, minSkill)
+	local spec = state.spec and NS.SPEC_LINE[state.spec] == line and state.spec or nil
+	if spec then
+		local only = {}
+		for _, c in ipairs(chars) do
+			if NS.HasSpec(c, spec) then only[#only + 1] = c end
+		end
+		chars = only
+		if state.char and state.char ~= ALL_CHARS then
+			local keep = false
+			for _, c in ipairs(chars) do if c.name == state.char then keep = true end end
+			if not keep then state.char = nil end
+		end
+	end
 	local pl = playerOn() and state.player or nil
 	if pl then
 		-- nur die Chars dieses Spielers, Main zuerst
@@ -1367,6 +1494,7 @@ local function drawProfTab()
 	local rows = {}
 	if pl then rows[#rows + 1] = { notice = L.PL_ONLY:format(pl.main), player = true } end
 	if minSkill then rows[#rows + 1] = { notice = L.FILTERED_SKILL:format(minSkill) } end
+	if spec then rows[#rows + 1] = { notice = L.SPEC_ONLY:format(NS.SpecName(spec)), spec = true } end
 	if pl and #chars > 1 then rows[#rows + 1] = { all = true, name = L.PL_ALL, rank = chars[1].rank, addon = true } end
 	for _, c in ipairs(chars) do rows[#rows + 1] = c end
 	local selected
@@ -1376,6 +1504,10 @@ local function drawProfTab()
 		if c.notice then
 			r.text:SetText(c.notice)
 			r.text:SetTextColor(YELLOW[1], YELLOW[2], YELLOW[3])
+			if c.spec then
+				-- rotes X rechts wie beim Spieler Filter, ganzer Balken klickbar
+				r.right:SetText("|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t")
+			end
 			if c.player then
 				r.sel:SetColorTexture(1, 0.82, 0, 0.12)
 				r.sel:Show()
@@ -1391,6 +1523,8 @@ local function drawProfTab()
 				if c.player then
 					-- zurueck zum normalen Reiter Berufe
 					state.player, state.char, state.recipe = nil, nil, nil
+				elseif c.spec then
+					state.spec = nil
 				else
 					state.minSkill[line] = nil
 				end
@@ -1424,7 +1558,8 @@ local function drawProfTab()
 		r.text:SetText(dot .. c.name .. (c.ext and " |cff808080(" .. L.EXT_TAG .. ")|r" or ""))
 		if c.addon then
 			r.text:SetTextColor(classColor(c.class))
-			r.right:SetText(c.rank .. (c.max and ("/" .. c.max) or ""))
+			-- Spezialisierung als Symbol links vom Skill
+			r.right:SetText(NS.SpecIcons(c, line, 14) .. c.rank .. (c.max and ("/" .. c.max) or ""))
 			r.right:SetTextColor(1, 1, 1)
 		else
 			r.text:SetTextColor(0.55, 0.55, 0.55)
@@ -1439,6 +1574,8 @@ local function drawProfTab()
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:AddLine(c.name, classColor(c.class))
 			if c.main then GameTooltip:AddLine(L.TWINK_OF:format(c.main), 0.7, 0.7, 0.7) end
+			local st = NS.SpecText(c, line)
+			if st then GameTooltip:AddLine(st, 1, 0.82, 0) end
 			if kind == "twink" then GameTooltip:AddLine(L.ON_CHAR:format(on), BLUE[1], BLUE[2], BLUE[3]) end
 			if not c.addon then GameTooltip:AddLine(L.NO_RECIPES_NOADDON, 0.7, 0.7, 0.7, true) end
 			if c.ext then GameTooltip:AddLine(L.EXT_OXM:format(date("%d.%m.%Y", c.updated or 0)), 0.6, 0.6, 0.6, true) end
@@ -1462,10 +1599,10 @@ local function drawProfTab()
 				end
 			end
 		end
-		recRows = recipeRows(ids, filter)
+		recRows = recipeRows(NS.OnlySpec(ids, spec), filter)
 		emptyText = L.NO_RECIPES
 	elseif selected then
-		recRows = recipeRows(NS.RecipesOf(selected.name, line), filter)
+		recRows = recipeRows(NS.OnlySpec(NS.RecipesOf(selected.name, line), spec), filter)
 		emptyText = (not selected.addon) and L.NO_RECIPES_NOADDON or L.NO_RECIPES
 	end
 	local recCount = #recRows - (filter and 1 or 0)
@@ -1491,6 +1628,8 @@ end
 local function drawSearchTab()
 	local line = state.line
 	local idx = NS.WhoIndex(line)
+	-- Spezialisierung gewaehlt: nur Rezepte, die diese Spezialisierung brauchen (Liste SpecDaten.lua)
+	local spec = state.spec and NS.SPEC_LINE[state.spec] == line and state.spec or nil
 	local ids, seen = {}, {}
 	for id in pairs(idx) do
 		ids[#ids + 1] = id
@@ -1500,6 +1639,7 @@ local function drawSearchTab()
 	for _, id in ipairs(NS.db.all[line] or {}) do
 		if not seen[id] then ids[#ids + 1] = id end
 	end
+	ids = NS.OnlySpec(ids, spec)
 	local filter = state.filter.search[line]
 	local opt = sfilter(line)
 	if NS.db.opts.showMissing == false then
@@ -1524,7 +1664,8 @@ local function drawSearchTab()
 		end
 		parts[#parts + 1] = cname or "?"
 	end
-	local active = opt.only or opt.class ~= nil or opt.bop == true or opt.missing == true
+	if spec then parts[#parts + 1] = NS.SpecName(spec) end
+	local active = opt.only or opt.class ~= nil or opt.bop == true or opt.missing == true or spec ~= nil
 	fbar.t:SetText(L.F_BAR)
 	fbar.r:SetText(table.concat(parts, ", ") .. "  |cff59a6ffv|r")
 	if active then
@@ -1612,7 +1753,19 @@ local function drawFilterMenu()
 	for _, c in ipairs(order) do
 		rows[#rows + 1] = { text = L.F_TYPE:format(classes[c]), on = opt.class == c, click = function() opt.class = c end }
 	end
+	-- Spezialisierungen dieses Berufs (gleicher Filter wie links in der Liste)
+	if NS.SPECS[line] then
+		local cur = state.spec and NS.SPEC_LINE[state.spec] == line and state.spec or nil
+		rows[#rows + 1] = { text = L.F_SPEC_ALL, on = cur == nil, click = function() state.spec = nil end }
+		for _, s in ipairs(NS.SPECS[line]) do
+			rows[#rows + 1] = { text = L.F_SPEC:format(NS.SpecName(s.id)), on = cur == s.id, click = function() state.spec = s.id end }
+			for _, sub in ipairs(s.sub or {}) do
+				rows[#rows + 1] = { text = "   " .. NS.SpecName(sub), on = cur == sub, click = function() state.spec = sub end }
+			end
+		end
+	end
 	local function resetFilter()
+		state.spec = nil
 		opt.only, opt.class, opt.group, opt.bop, opt.missing = false, nil, true, false, false
 		opt.sort = NS.db.opts.defSort == "name" and "name" or "guild"
 		state.filter.search[line] = nil
@@ -1956,7 +2109,11 @@ local function profList(name)
 	local c = NS.Chars()[name] or (NS.db.myChars[name] and NS.db.chars[name])
 	local out = {}
 	if c then
-		for line, p in pairs(c.profs or {}) do out[#out + 1] = { line = line, rank = p.rank or 0, max = p.max, count = #(p.recipes or {}) } end
+		for line, p in pairs(c.profs or {}) do
+			local sp = NS.SpecFor(c, line)
+			out[#out + 1] = { line = line, rank = p.rank or 0, max = p.max, count = #(p.recipes or {}), spec = sp,
+				spec2 = sp and NS.SPEC_PARENT[sp] or nil, specText = NS.SpecText(c, line) }
+		end
 	else
 		local b = NS.db.opts.showNoAddon ~= false and (NS.Blizz() or {})[name]
 		for line in pairs(b and b.profs or {}) do out[#out + 1] = { line = line } end
@@ -2000,8 +2157,18 @@ local function profButton(r, k)
 		b.icon:SetSize(16, 16)
 		b.icon:SetPoint("LEFT", 0, 0)
 		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		-- kleines zweites Symbol unten rechts am Berufssymbol: die Spezialisierung
+		b.spec = b:CreateTexture(nil, "OVERLAY")
+		b.spec:SetSize(10, 10)
+		b.spec:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 4, -3)
+		b.spec:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		-- beim Meister: Waffenschmied unten links, der Meister unten rechts
+		b.spec2 = b:CreateTexture(nil, "OVERLAY")
+		b.spec2:SetSize(10, 10)
+		b.spec2:SetPoint("BOTTOMLEFT", b.icon, "BOTTOMLEFT", -4, -3)
+		b.spec2:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		b.t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		b.t:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
+		b.t:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
 		local hl = b:CreateTexture(nil, "HIGHLIGHT")
 		hl:SetAllPoints()
 		hl:SetColorTexture(1, 1, 1, 0.18)
@@ -2290,6 +2457,10 @@ local function drawMembers()
 			b:ClearAllPoints()
 			b:SetPoint("LEFT", r, "LEFT", PROF_X - r.indent + (p.slot - 1) * PROF_W, 0)
 			b.icon:SetTexture(NS.ProfIcon(p.line))
+			b.spec:SetShown(p.spec ~= nil)
+			if p.spec then b.spec:SetTexture(NS.SpecIcon(p.spec)) end
+			b.spec2:SetShown(p.spec2 ~= nil)
+			if p.spec2 then b.spec2:SetTexture(NS.SpecIcon(p.spec2)) end
 			b.t:SetText(p.rank and tostring(p.rank) or "")
 			-- externe Quelle: leicht grau, damit man es sofort sieht
 			if isExt then
@@ -2302,6 +2473,7 @@ local function drawMembers()
 			b:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
 				GameTooltip:AddLine(NS.ProfName(p.line), 1, 0.82, 0)
+				if p.specText then GameTooltip:AddLine(p.specText, 1, 1, 1) end
 				if p.rank then
 					GameTooltip:AddLine(p.rank .. (p.max and ("/" .. p.max) or "") .. ", " .. p.count .. " " .. L.RECIPES, 1, 1, 1)
 				else
@@ -2365,6 +2537,7 @@ local function hideAll()
 	for _, b in pairs(tabs) do b:Hide() end
 	syncBtn:Hide() shopBtn:Hide() helpBtn:Hide() status:Hide() stand:Hide()
 	colProf:Hide() colMid:Hide() colRight:Hide() colWide:Hide()
+	NS.PlaceSplitters(false, false)
 	headProf:Hide() headMid:Hide() headRight:Hide() headWide:Hide()
 	listWide:Shown(false)
 	skillBg:Hide() skillLabel:Hide() filterBg:Hide() filterLabel:Hide() fbar:Hide() fmenu:Hide() wmenu:Hide() mmenu:Hide()
@@ -2407,6 +2580,7 @@ local function drawAll()
 	if NS.HelpPage then NS.HelpPage:SetShown(hp) end
 	if hp then
 		colProf:Hide() colMid:Hide() colRight:Hide() colWide:Hide()
+		NS.PlaceSplitters(false, false)
 		headProf:Hide() headMid:Hide() headRight:Hide()
 		listWide:Shown(false)
 		skillBg:Hide() skillLabel:Hide() filterBg:Hide() filterLabel:Hide() fbar:Hide() fmenu:Hide()
@@ -2418,6 +2592,7 @@ local function drawAll()
 	colProf:SetShown(cols)
 	colMid:SetShown(cols)
 	colRight:SetShown(cols)
+	NS.PlaceSplitters(not profSmall(), state.tab ~= "search")
 	colWide:SetShown(cd or mem)
 	headProf:SetShown(cols)
 	headMid:SetShown(cols)
@@ -2536,10 +2711,15 @@ function NS.ToggleProf()
 		NS.Open("prof")
 	end
 end
-function NS.ShowTab(tab, line, recipe)
+function NS.ShowTab(tab, line, recipe, spec)
 	state.tab = tab
 	if line then state.line = line end
 	if recipe then state.recipe = recipe end
+	-- Spezialisierung (zb fuer die Bilder vom Test Addon), false = keine
+	if spec ~= nil then
+		state.spec = spec or nil
+		state.char, state.recipe = nil, recipe
+	end
 	NS.SelectModule(tab == "mem" and "mem" or "prof")
 	refresh()
 end
@@ -2684,3 +2864,11 @@ ibEv:SetScript("OnEvent", function()
 	end
 	C_Timer.After(60, every)
 end)
+
+-- Teile des Fensters fuer den Rundgang (Test Addon): wo die Maus hinfahren kann
+function NS.TourParts()
+	return { tabs = tabs, listProf = listProf, listMid = listMid, listRight = listRight, fbar = fbar, fmenu = fmenu,
+		listFilter = listFilter, filterBox = filterBox, skillBox = skillBox, splitProf = splitProf, splitMid = splitMid,
+		shopBtn = shopBtn, helpBtn = helpBtn, colMid = colMid, state = state, listWide = listWide,
+		cMinus = cMinus, cPlus = cPlus, shopAdd = shopAdd, plWhisper = plWhisper, listMat = listMat, listWho = listWho }
+end

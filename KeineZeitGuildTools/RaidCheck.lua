@@ -155,6 +155,22 @@ local function readGear(unit)
 	end
 	return g
 end
+-- Plaetze, an denen etwas angezogen ist, das noch keinen Link hat (Item noch nicht geladen).
+-- Fuer die fehlenden Items wird das Laden gleich angestossen.
+local function unloaded(unit, g)
+	local n = 0
+	for slot = 1, 18 do
+		if not g[slot] then
+			local id = G.Call("GetInventoryItemID", unit, slot)
+			local tex = G.Call("GetInventoryItemTexture", unit, slot)
+			if id or tex then
+				n = n + 1
+				if type(id) == "number" and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+			end
+		end
+	end
+	return n
+end
 -- Talentbaum mit den meisten Punkten
 local function readTree(inspect)
 	local best, bestN = nil, 0
@@ -258,7 +274,7 @@ local function units()
 	return out
 end
 
-local inspecting, force = nil, {}
+local inspecting, force, fails = nil, {}, {}
 local running = false
 -- ab welchem Rang man den Raid Check sieht (Standard: Offiziere), einstellen koennen nur Offiziere
 local function rankSetting()
@@ -323,7 +339,7 @@ end
 function RC.ScanAll()
 	for _, u in ipairs(units()) do
 		local name = fullName(u)
-		if name then force[name] = true end
+		if name then force[name], fails[name] = true, nil end
 	end
 	inspectNext()
 	if RC.draw then RC.draw() end
@@ -333,21 +349,43 @@ local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", function(_, event)
 	if event == "INSPECT_READY" then
 		local cur = inspecting
-		if not cur then return end
-		inspecting = nil
-		if T.InspectDone then T.InspectDone("rc") end
-		local u = cur.unit
-		if UnitExists(u) and fullName(u) == cur.name then
+		if not cur or cur.reading then return end
+		cur.reading = true
+		-- Beim ersten Betrachten sind oft noch nicht alle Items geladen, dann fehlen Links.
+		-- Darum kurz warten und nochmals lesen, bis alles da ist (hoechstens etwa 3 Sekunden).
+		local tries = 0
+		local function finish(gear, tree, cls, complete)
+			inspecting = nil
+			if T.InspectDone then T.InspectDone("rc") end
+			if gear and next(gear) then
+				store(cur.name, cls, gear, tree)
+				-- unvollstaendig: beim naechsten Durchgang nochmals betrachten, aber nicht endlos
+				fails[cur.name] = complete and nil or (fails[cur.name] or 0) + 1
+				force[cur.name] = (not complete and fails[cur.name] < 3) or nil
+			end
+			if ClearInspectPlayer then pcall(ClearInspectPlayer) end
+			if RC.draw then RC.draw() end
+		end
+		local function attempt()
+			local u = cur.unit
+			if inspecting ~= cur or not UnitExists(u) or fullName(u) ~= cur.name then
+				if inspecting == cur then finish() end
+				return
+			end
 			local _, cls = UnitClass(u)
 			local okG, gear = pcall(readGear, u)
-			local okT, tree = pcall(readTree, true)
-			if okG and next(gear) then
-				store(cur.name, cls, gear, okT and tree or nil)
-				force[cur.name] = nil
+			if not okG then gear = {} end
+			local miss = unloaded(u, gear)
+			if miss > 0 and tries < 6 then
+				tries = tries + 1
+				cur.t = GetTime() -- Sperre fuer den naechsten Spieler verlaengern
+				C_Timer.After(0.5, attempt)
+				return
 			end
+			local okT, tree = pcall(readTree, true)
+			finish(gear, okT and tree or nil, cls, miss == 0)
 		end
-		if ClearInspectPlayer then pcall(ClearInspectPlayer) end
-		if RC.draw then RC.draw() end
+		attempt()
 	elseif event == "PLAYER_EQUIPMENT_CHANGED" then
 		C_Timer.After(1, function()
 			readSelf()
@@ -762,7 +800,10 @@ local cParty = T.UI.check(main, function(on)
 	G.Changed()
 	if RC.draw then RC.draw() end
 end)
-cParty:SetPoint("LEFT", edBtn, "RIGHT", 14, 0)
+-- rechts in der Zeile mit der Zusammenfassung, oben ist neben der Suche zu wenig Platz
+cParty.text:ClearAllPoints()
+cParty.text:SetPoint("TOPRIGHT", main, "TOPRIGHT", -12, -45)
+cParty:SetPoint("RIGHT", cParty.text, "LEFT", -2, 0)
 G.Tip(cParty, function() return L.RC_PARTY_TIP end)
 -- Suche: das Feld wird beim Neuzeichnen nie versteckt, damit es den Cursor behaelt
 local searchBg, search = G.EditBox(main, 150, true)
@@ -782,7 +823,7 @@ if G.FitText then G.FitText(vPreset) end
 vPreset:Hide()
 local sum = main:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 sum:SetPoint("TOPLEFT", 12, -44)
-sum:SetPoint("RIGHT", -10, 0)
+sum:SetPoint("RIGHT", cParty, "LEFT", -10, 0)
 sum:SetJustifyH("LEFT")
 local listArea = CreateFrame("Frame", nil, main)
 listArea:SetPoint("TOPLEFT", 6, -64)
@@ -1092,7 +1133,10 @@ local function draw()
 	local inView = state.view and drawPlayer(state.view)
 	cParty.text:SetText(L.RC_PARTY)
 	cParty:SetChecked(d.party and true or false)
-	for _, f in ipairs({ scanBtn, mGear, mVz, edBtn, cParty, cParty.text }) do f:SetShown(not inView) end
+	for _, f in ipairs({ scanBtn, mGear, mVz, edBtn }) do f:SetShown(not inView) end
+	local showParty = not inView and state.mode ~= "bisvz"
+	cParty:SetShown(showParty)
+	cParty.text:SetShown(showParty)
 	backBtn:SetShown(inView and true or false)
 	vPreset:SetShown(inView and true or false)
 	if inView then
@@ -1275,3 +1319,10 @@ T.Register({
 		end,
 	},
 })
+
+-- fuer die Einfuehrung (Tour.lua)
+function RC.TourParts()
+	return { scanBtn = scanBtn, mGear = mGear, mVz = mVz, edBtn = edBtn, cParty = cParty, search = search,
+		backBtn = backBtn, vPreset = vPreset, list = list, ep = ep, epList = epList, menu = menu, state = state,
+		epMake = epMake, epRows = epRows }
+end

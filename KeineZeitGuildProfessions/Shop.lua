@@ -1,5 +1,5 @@
 -- Keine Zeit Guild Professions: Einkaufszettel. Rezepte draufpacken, Material zusammenrechnen, Kosten, an Auctionator.
--- Der Zettel gilt pro Char und ist nach dem Ausloggen leer. Gemerkte Eintraege bleiben gespeichert und gelten fuer alle Chars.
+-- Der Zettel gilt fuer alle Chars und bleibt gespeichert (man wechselt oft zwischen Chars). Leeren mit "Alles loeschen".
 -- Wird ein Rezept hergestellt, zaehlt der Zettel runter und nimmt es weg, wenn es fertig ist.
 local NS = KeineZeitGuild
 if not NS then return end
@@ -14,37 +14,67 @@ local QUALITY = {
 -- Daten: { rid = Rezept, n = wie oft herstellen }
 ------------------------------------------------------------
 local function me() return NS.Me and NS.Me() or "?" end
--- Zettel dieses Chars (bleibt bei /reload, wird beim neuen Einloggen geleert)
-local function charList()
-	if not NS.db then return {} end
-	NS.db.shopChar = NS.db.shopChar or {}
-	local k = me()
-	NS.db.shopChar[k] = NS.db.shopChar[k] or {}
-	return NS.db.shopChar[k]
+-- Name zum Anzeigen: Vorname, ausser ein anderer eigener Char hat denselben Vornamen, dann mit Nachnamen
+local function nameOf(full)
+	if type(full) ~= "string" then return tostring(full) end
+	full = NS.Short and NS.Short(full) or full
+	local first = full:match("^(%S+)") or full
+	local function clash(other)
+		other = NS.Short and NS.Short(other) or other
+		return other ~= full and (other:match("^(%S+)") or other) == first
+	end
+	for n in pairs(NS.db and NS.db.myChars or {}) do
+		if clash(n) then return full end
+	end
+	local C = NS.Tools and NS.Tools.Consumables
+	local inv = C and C.AllChars and C.AllChars()
+	for n in pairs(inv or {}) do
+		if clash(n) then return full end
+	end
+	return first
 end
--- gemerkte Eintraege: fuer alle Chars
-local function keptList()
+NS.ShopName = nameOf
+-- ein Zettel fuer alle Chars, bleibt gespeichert. Frueher gab es einen pro Char und gemerkte Eintraege:
+-- beim ersten Mal alles zusammenlegen
+local function shopList()
 	if not NS.db then return {} end
-	NS.db.shopKeep = NS.db.shopKeep or {}
-	return NS.db.shopKeep
+	local db = NS.db
+	if not db.shopList then
+		local out, byRid = {}, {}
+		local function take(list)
+			for _, e in ipairs(list or {}) do
+				if type(e) == "table" and e.rid then
+					local have = byRid[e.rid]
+					if have then
+						have.n = math.min(999, (have.n or 1) + (e.n or 1))
+					else
+						local x = { rid = e.rid, n = e.n or 1 }
+						byRid[e.rid] = x
+						out[#out + 1] = x
+					end
+				end
+			end
+		end
+		take(db.shopKeep)
+		for _, list in pairs(db.shopChar or {}) do take(list) end
+		db.shopList = out
+		db.shopKeep, db.shopChar = nil, nil
+	end
+	return db.shopList
 end
--- alle Eintraege: gemerkte zuerst
 local function entries()
 	local out = {}
-	for _, e in ipairs(keptList()) do out[#out + 1] = { e = e, keep = true } end
-	for _, e in ipairs(charList()) do out[#out + 1] = { e = e, keep = false } end
+	for _, e in ipairs(shopList()) do out[#out + 1] = { e = e } end
 	return out
 end
 local function find(rid)
-	for i, e in ipairs(keptList()) do
-		if e.rid == rid then return e, keptList(), i end
-	end
-	for i, e in ipairs(charList()) do
-		if e.rid == rid then return e, charList(), i end
+	local list = shopList()
+	for i, e in ipairs(list) do
+		if e.rid == rid then return e, list, i end
 	end
 end
 function NS.ShopCount()
-	return #keptList() + #charList()
+	return #shopList()
 end
 
 local draw -- kommt weiter unten
@@ -60,11 +90,40 @@ function NS.ShopAdd(rid, n)
 	if e then
 		e.n = math.min(999, (e.n or 0) + n)
 	else
-		local l = charList()
-		l[#l + 1] = { rid = rid, n = n }
+		local l = shopList()
+		-- by: wer es bestellt hat. Stellt es ein Twink her, kann er das Ergebnis dorthin zurueckschicken
+		l[#l + 1] = { rid = rid, n = n, by = NS.Me and NS.Me() or nil }
 	end
 	if NS.ShowShop then NS.ShowShop() end
 	changed()
+end
+-- bestellte fertige Items sind beim Besteller angekommen (aus der Post geholt): Bestellung erledigt
+function NS.ShopArrived(id, units)
+	local mine = NS.Short(me())
+	for _, x in ipairs(entries()) do
+		if units <= 0 then break end
+		local e = x.e
+		if (e.shipped or 0) > 0 and e.by and NS.Short(e.by) == mine then
+			local _, outId, qMin = NS.RecipeMats(e.rid)
+			if outId == id then
+				local yield = math.max(1, tonumber(qMin) or 1)
+				local take = math.min(units, e.shipped)
+				units = units - take
+				e.shipped = e.shipped - take
+				local done = math.floor(take / yield)
+				if done > 0 then
+					e.n = (e.n or 1) - done
+					if e.n <= 0 then
+						local list = NS.db and NS.db.shopList or {}
+						for i, y in ipairs(list) do
+							if y == e then table.remove(list, i) break end
+						end
+					end
+				end
+			end
+		end
+	end
+	if NS.DrawShop then NS.DrawShop() end
 end
 local function setCount(rid, n)
 	local e, list, i = find(rid)
@@ -77,58 +136,501 @@ local function remove(rid)
 	if list then table.remove(list, i) end
 	changed()
 end
--- merken: zwischen Char Zettel und gemerkten Eintraegen verschieben
-local function toggleKeep(rid)
-	local e, list, i = find(rid)
-	if not e then return end
-	table.remove(list, i)
-	if list == keptList() then
-		local l = charList()
-		l[#l + 1] = e
-	else
-		local l = keptList()
-		l[#l + 1] = e
-	end
+-- alles vom Zettel nehmen
+-- schon an Twinks geschickt: db.shopSent[Twink][Item] = Anzahl. Zaehlt beim Schicken und in der Anzeige mit
+local function sentFor(who, id)
+	local s = NS.db and NS.db.shopSent and NS.db.shopSent[who]
+	return s and s[id] or 0
+end
+local function addSent(who, id, n)
+	if not NS.db then return end
+	NS.db.shopSent = NS.db.shopSent or {}
+	local s = NS.db.shopSent[who] or {}
+	NS.db.shopSent[who] = s
+	s[id] = (s[id] or 0) + n
+end
+-- hergestellt fuer einen anderen eigenen Char: db.shopReturn[Besteller][Item] = Anzahl, bis es geschickt ist
+local function addReturn(who, id, n)
+	if not NS.db or not who or not id then return end
+	NS.db.shopReturn = NS.db.shopReturn or {}
+	local r = NS.db.shopReturn[who] or {}
+	NS.db.shopReturn[who] = r
+	r[id] = (r[id] or 0) + n
+end
+local function subReturn(who, id, n)
+	local r = NS.db and NS.db.shopReturn and NS.db.shopReturn[who]
+	if not r or not r[id] then return end
+	r[id] = r[id] - n
+	if r[id] <= 0 then r[id] = nil end
+	if not next(r) then NS.db.shopReturn[who] = nil end
+end
+local function clearAll()
+	if NS.db then NS.db.shopList, NS.db.shopSent, NS.db.shopReturn = {}, nil, nil end
 	changed()
+end
+
+------------------------------------------------------------
+-- Post: was in den Briefen liegt, wird beim Briefkasten gelesen und pro Char gemerkt
+-- (Nachnahme Briefe zaehlen nicht, die kosten Gold)
+------------------------------------------------------------
+local mailOpen = false
+local mailPos, mailFrameSeen
+local function myPos()
+	if not UnitPosition then return nil end
+	local ok, y, x, _, map = pcall(UnitPosition, "player")
+	if ok and type(x) == "number" and type(y) == "number" then return x, y, map end
+end
+-- ist der Briefkasten wirklich offen. Auf kommt nur ueber das Ereignis beim Oeffnen,
+-- zu geht es auch, wenn das Spiel sagt, dass kein Briefkasten offen ist, oder wenn man weggelaufen ist
+local function mailIsOpen()
+	if not mailOpen then return false end
+	local pim = C_PlayerInteractionManager
+	local t = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo
+	if pim and pim.IsInteractingWithNpcOfType and t then
+		local ok, v = pcall(pim.IsInteractingWithNpcOfType, t)
+		if ok and v == false then mailOpen = false end
+	end
+	-- war das Briefkasten Fenster des Spiels beim Oeffnen da und ist jetzt zu: Briefkasten zu
+	-- (mit TSM ist es oft gar nicht da, dann zaehlt das nicht)
+	if mailOpen and mailFrameSeen and MailFrame and not MailFrame:IsShown() then mailOpen = false end
+	if mailOpen and mailPos then
+		local x, y, map = myPos()
+		if x and map == mailPos[3] and ((x - mailPos[1]) ^ 2 + (y - mailPos[2]) ^ 2) > 100 then mailOpen = false end
+	end
+	return mailOpen
+end
+local function mailItem(i, a)
+	local x1, x2, x3, x4 = GetInboxItem(i, a)
+	if x1 == nil then return nil end
+	local link = GetInboxItemLink and GetInboxItemLink(i, a)
+	local id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+	local cnt
+	if type(x2) == "number" and (id == nil or x2 == id) and type(x4) == "number" then
+		-- name, itemID, textur, anzahl
+		id, cnt = id or x2, x4
+	else
+		-- aeltere Form: name, textur, anzahl
+		cnt = x3
+	end
+	if not id then return nil end
+	return id, tonumber(cnt) or 1
+end
+local function mailCOD(i)
+	local _, _, _, _, _, cod = GetInboxHeaderInfo(i)
+	return type(cod) == "number" and cod > 0
+end
+local function scanMail()
+	if not (NS.db and GetInboxNumItems) or NS.demoWorld then return end
+	local items = {}
+	local n = GetInboxNumItems() or 0
+	for i = 1, n do
+		if not mailCOD(i) then
+			for a = 1, (ATTACHMENTS_MAX_RECEIVE or 12) do
+				local id, cnt = mailItem(i, a)
+				if id then items[id] = (items[id] or 0) + cnt end
+			end
+		end
+	end
+	NS.db.shopMail = NS.db.shopMail or {}
+	-- weniger in der Post als vorher: was davon fuer mich unterwegs war, ist jetzt in den Taschen
+	local old = NS.db.shopMail[me()] or {}
+	NS.db.shopMail[me()] = items
+	for id, n in pairs(old) do
+		local dec = n - (items[id] or 0)
+		if dec > 0 and NS.ShopArrived then NS.ShopArrived(id, dec) end
+	end
+end
+local function mailCount(id)
+	local m = NS.db and NS.db.shopMail and NS.db.shopMail[me()]
+	return m and m[id] or 0
+end
+-- Bestand der eigenen Twinks (Taschen, Bank, Post), so wie ihn die Tools pro Char merken:
+-- { { name =, n =, where = { "Taschen 6", ... } }, ... }, die meisten zuerst. Ohne Tools: leer
+function NS.TwinkStock(id)
+	local C = NS.Tools and NS.Tools.Consumables
+	if not (C and C.Where) then return {} end
+	local ok, list = pcall(C.Where, id)
+	if not ok or type(list) ~= "table" then return {} end
+	local mine = NS.Short(me())
+	local by, out = {}, {}
+	for _, w in ipairs(list) do
+		local name = w[1]
+		if not w[4] and name and NS.Short(name) ~= mine and (tonumber(w[3]) or 0) > 0 then
+			local e = by[name]
+			if not e then
+				e = { name = name, n = 0, where = {} }
+				by[name] = e
+				out[#out + 1] = e
+			end
+			e.n = e.n + w[3]
+			e.where[#e.where + 1] = tostring(w[2]) .. " " .. w[3]
+		end
+	end
+	table.sort(out, function(a, b) return a.n > b.n end)
+	return out
 end
 
 ------------------------------------------------------------
 -- Material zusammenrechnen
 ------------------------------------------------------------
-local function plan()
-	local out = { mats = {}, order = {}, total = 0, noPrice = 0 }
-	for _, x in ipairs(entries()) do
-		local mats = NS.RecipeMats(x.e.rid)
-		for _, m in ipairs(mats or {}) do
-			local t = out.mats[m.id]
-			if not t then
-				t = { id = m.id, need = 0 }
-				out.mats[m.id] = t
-				out.order[#out.order + 1] = m.id
+------------------------------------------------------------
+-- Selbst herstellen: fehlt ein Reagenz und ein eigener Char kann es herstellen (Erz zu Barren, Stoff zu Ballen,
+-- auch lange Ketten), rechnet der Zettel, was guenstiger ist. Umschaltbar pro Item (db.shopMode: "buy"/"make",
+-- leer = das Guenstigere), wer herstellt waehlbar (db.shopWho), sonst der aktuelle Char zuerst
+------------------------------------------------------------
+local MAXDEPTH = 6
+local function isMe(n)
+	local mine = NS.Short and NS.Short(me()) or me()
+	return n == me() or (NS.Short and NS.Short(n) == mine)
+end
+local function ownMakers(rid, line)
+	local out = {}
+	local ok, idx = pcall(NS.WhoIndex, line)
+	for _, n in ipairs(ok and idx and idx[rid] or {}) do
+		if isMe(n) then
+			table.insert(out, 1, n)
+		elseif NS.db.myChars[n] then
+			out[#out + 1] = n
+		end
+	end
+	return out
+end
+local makeCache, costCache
+local canCraftFwd -- kommt weiter unten (canCraft)
+-- eigenes Rezept fuer ein Item: { rid, line, yield, mats, who = { Namen } }
+local function makeOption(id)
+	local hit = makeCache[id]
+	if hit ~= nil then return hit or nil end
+	local best
+	for _, rid in ipairs(NS.RecipesForItem and NS.RecipesForItem(id) or {}) do
+		local line = NS.LineOf(rid)
+		if line then
+			local who = ownMakers(rid, line)
+			if #who > 0 then
+				local mats, _, qMin = NS.RecipeMats(rid)
+				if mats and #mats > 0 then
+					best = { rid = rid, line = line, yield = math.max(1, tonumber(qMin) or 1), mats = mats, who = who }
+					if isMe(who[1]) then break end
+				end
 			end
-			t.need = t.need + m.count * (x.e.n or 1)
+		end
+	end
+	makeCache[id] = best or false
+	return best
+end
+-- Preis pro Stueck: kaufen oder selbst herstellen, das Guenstigere
+-- "Sukunami 12, Bank 8": welcher Twink wie viel hat (fuer die zweite Zeile)
+local function twinkText(id)
+	local parts = {}
+	for _, e in ipairs(NS.TwinkStock(id)) do parts[#parts + 1] = nameOf(e.name) .. " " .. e.n end
+	return table.concat(parts, ", ")
+end
+
+-- fuer Vorschau und Rundgang (Test Addon): ein Rezept, bei dem eigene Chars Teile selbst herstellen koennen
+-- (am liebsten mit Kette, zb Erz zu Barren zu Schleifstein), und ob ein Item selbst herstellbar ist
+function NS.ShopMakeable(id)
+	makeCache = makeCache or {}
+	return makeOption(id) ~= nil
+end
+function NS.ShopDemoRecipe()
+	makeCache, costCache = {}, {}
+	local lines = {}
+	for _, c in pairs(NS.Chars and NS.Chars() or {}) do
+		for line in pairs(c.profs or {}) do lines[line] = true end
+	end
+	local best, bestScore
+	for line in pairs(lines) do
+		local ok, idx = pcall(NS.WhoIndex, line)
+		for rid in pairs(ok and idx or {}) do
+			local mats = NS.RecipeMats(rid)
+			if mats and #mats >= 2 and #mats <= 5 then
+				local score, buy = 0, 0
+				for _, m in ipairs(mats) do
+					local o = makeOption(m.id)
+					if o then
+						score = score + 2
+						for _, m2 in ipairs(o.mats) do
+							if makeOption(m2.id) then score = score + 1 end
+						end
+					else
+						buy = buy + 1
+					end
+				end
+				-- auch etwas zum Kaufen dabei, damit beide Teile zu sehen sind
+				if buy > 0 then score = score + 1 end
+				if score > 2 and (not bestScore or score > bestScore or (score == bestScore and rid < best)) then
+					best, bestScore = rid, score
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function unitCost(id, depth, seen)
+	local hit = costCache[id]
+	if hit ~= nil then return hit or nil end
+	local best = NS.Price(id)
+	if depth < MAXDEPTH and not seen[id] then
+		local opt = makeOption(id)
+		if opt then
+			seen[id] = true
+			local sum, ok = 0, true
+			for _, m in ipairs(opt.mats) do
+				local c = unitCost(m.id, depth + 1, seen)
+				if not c then ok = false break end
+				sum = sum + c * m.count
+			end
+			seen[id] = nil
+			if ok and (not best or sum / opt.yield < best) then best = sum / opt.yield end
+		end
+	end
+	costCache[id] = best or false
+	return best
+end
+
+local function plan()
+	local out = { mats = {}, order = {}, total = 0, noPrice = 0, steps = {} }
+	makeCache, costCache = {}, {}
+	local modes = NS.db.shopMode or {}
+	local whoSel = NS.db.shopWho or {}
+	local used = {}
+	-- von Twinks genommen: pro Item und Twink. out.pull[Twink][Item] = Anzahl (was er schicken soll)
+	out.pull = {}
+	local twCache, twUsed = {}, {}
+	local function twinkList(id)
+		local l = twCache[id]
+		if not l then
+			l = NS.TwinkStock(id)
+			twCache[id] = l
+		end
+		return l
+	end
+	local function twinkTake(id, want, reserve)
+		local taken = 0
+		reserve = reserve or 0
+		for _, e in ipairs(twinkList(id)) do
+			if taken >= want then break end
+			local key = id .. "\1" .. e.name
+			local avail = e.n - (twUsed[key] or 0)
+			-- schon fuer mich Hergestelltes, das noch zurueck soll, zaehlt nicht als Vorrat
+			local r = math.min(reserve, avail)
+			avail, reserve = avail - r, reserve - r
+			local g = math.min(avail, want - taken)
+			if g > 0 then
+				twUsed[key] = (twUsed[key] or 0) + g
+				local k = NS.Short(e.name)
+				out.pull[k] = out.pull[k] or {}
+				out.pull[k][id] = (out.pull[k][id] or 0) + g
+				taken = taken + g
+			end
+		end
+		return taken
+	end
+	local function mat(id, depth)
+		local t = out.mats[id]
+		if not t then
+			local bags, bank = NS.Stock(id)
+			t = { id = id, need = 0, buy = 0, make = 0, depth = depth, bags = bags or 0, bank = bank or 0, mail = mailCount(id), fromTw = 0 }
+			local tw = 0
+			for _, e in ipairs(twinkList(id)) do tw = tw + e.n end
+			t.tw = tw
+			t.guild = NS.GuildStock and NS.GuildStock(id) or nil
+			local p, _, _, vend = NS.Price(id)
+			t.price, t.vendor = p, vend
+			out.mats[id] = t
+			out.order[#out.order + 1] = id
+		end
+		return t
+	end
+	-- src: "rec" (Rezept auf dem Zettel) oder "cons" (Consumables), fuer die Reiter
+	local function add(id, count, depth, seen, noTw, src)
+		local t = mat(id, depth)
+		t.need = t.need + count
+		if src then
+			t.src = t.src or {}
+			t.src[src] = true
+		end
+		local free = math.max(0, t.bags + t.bank + t.mail - (used[id] or 0))
+		local take = math.min(free, count)
+		used[id] = (used[id] or 0) + take
+		local missing = count - take
+		if missing <= 0 then return end
+		-- dann was die Twinks haben (die schicken es). Nicht, wenn ein Twink das Rezept herstellt:
+		-- dann gehen die Sachen zu ihm (dafuer gibt es "An <Twink>")
+		local tw = noTw and 0 or twinkTake(id, missing)
+		if tw > 0 then
+			t.fromTw = t.fromTw + tw
+			missing = missing - tw
+			if missing <= 0 then return end
+		end
+		local opt = depth < MAXDEPTH and not seen[id] and makeOption(id) or nil
+		t.opt = opt or t.opt
+		local make = false
+		if opt then
+			local mode = modes[id]
+			if mode == "make" then
+				make = true
+			elseif mode ~= "buy" then
+				-- selbst herstellen fuer genau diese Menge: was von den Zutaten schon da ist, kostet nichts
+				local crafts = math.ceil(missing / opt.yield)
+				local mk, ok = 0, true
+				for _, m in ipairs(opt.mats) do
+					local mt = out.mats[m.id]
+					local have
+					if mt then
+						have = mt.bags + mt.bank + mt.mail
+					else
+						local b1, b2 = NS.Stock(m.id)
+						have = (b1 or 0) + (b2 or 0) + mailCount(m.id)
+					end
+					local rest = math.max(0, m.count * crafts - math.max(0, have - (used[m.id] or 0)))
+					if rest > 0 then
+						local c = unitCost(m.id, depth + 1, seen)
+						if not c then ok = false break end
+						mk = mk + c * rest
+					end
+				end
+				local price = t.price
+				if ok then make = not price or mk < price * missing else make = not price end
+				t.costMake, t.costBuy = ok and mk or nil, price and price * missing or nil
+			end
+		end
+		if make then
+			local crafts = math.ceil(missing / opt.yield)
+			local who = opt.who[1]
+			for _, n in ipairs(opt.who) do
+				if n == whoSel[id] then who = n end
+			end
+			t.make, t.who = t.make + missing, who
+			if t.step then
+				t.step.crafts = t.step.crafts + crafts
+			else
+				t.step = { item = id, rid = opt.rid, line = opt.line, crafts = crafts, who = who, depth = depth }
+				out.steps[#out.steps + 1] = t.step
+			end
+			seen[id] = true
+			for _, m in ipairs(opt.mats) do add(m.id, m.count * crafts, depth + 1, seen, noTw, src) end
+			seen[id] = nil
+		else
+			t.buy = t.buy + missing
+			if t.price then out.total = out.total + t.price * missing else out.noPrice = out.noPrice + 1 end
+		end
+	end
+	-- hat ein Twink das fertige Item schon, muss weniger hergestellt werden (er schickt es).
+	-- Was ein Twink schon fuer mich hergestellt hat und noch zurueckschicken soll, zaehlt nicht doppelt
+	-- Was schon fuer diesen Eintrag hergestellt wurde (e.made), steckt im Bestand und ist auf dem Zettel
+	-- schon abgezaehlt: das zaehlt nicht nochmals
+	out.prod = {}
+	for _, x in ipairs(entries()) do
+		local n = x.e.n or 1
+		local mats, outId, qMin = NS.RecipeMats(x.e.rid)
+		local crafts = n
+		if outId then
+			local yield = math.max(1, tonumber(qMin) or 1)
+			local b1, b2 = NS.Stock(outId)
+			local own = math.max(0, (b1 or 0) + (b2 or 0) + mailCount(outId) - (used[outId] or 0))
+			-- beim Besteller liegt das Verschickte schon in der Post: nicht doppelt zaehlen
+			if x.e.by and isMe(x.e.by) then own = math.max(0, own - (x.e.shipped or 0)) end
+			local twAll = 0
+			for _, e in ipairs(twinkList(outId)) do twAll = twAll + e.n end
+			-- schon an den Besteller unterwegs (oder in seiner Post): zaehlt zuerst
+			local ship = math.min(n * yield, x.e.shipped or 0)
+			local avail = math.max(0, own + twAll - (x.e.made or 0) * yield)
+			local cover = math.min(n * yield - ship, avail)
+			if cover > 0 or ship > 0 then
+				local takeOwn = math.min(own, cover)
+				used[outId] = (used[outId] or 0) + takeOwn
+				local tw = twinkTake(outId, cover - takeOwn)
+				crafts = math.max(0, n - math.floor((ship + takeOwn + tw) / yield))
+				out.prod[x.e.rid] = { own = takeOwn, tw = tw, ship = ship, crafts = crafts, out = outId }
+			end
+		end
+		-- stellt nur ein Twink das Rezept her, kommen die Sachen der Twinks nicht zu mir
+		local line = NS.LineOf(x.e.rid)
+		local noTw = false
+		if line and canCraftFwd and not canCraftFwd(x.e.rid, line) then
+			noTw = #ownMakers(x.e.rid, line) > 0
+		end
+		for _, m in ipairs(mats or {}) do
+			if crafts > 0 then add(m.id, m.count * crafts, 1, {}, noTw, "rec") end
+		end
+	end
+	-- Consumables (Tools): was an Traenken, Elixieren usw. fehlt, kommt wie ein Rezept Material dazu.
+	-- Gerechnet wird mit dem ganzen Soll, der Zettel zieht Taschen, Bank, Post und Twinks selbst ab
+	out.cons = {}
+	local C = NS.Tools and NS.Tools.Consumables
+	if C and C.ZettelNeeds then
+		local ok, list = pcall(C.ZettelNeeds)
+		for _, it in ipairs(ok and list or {}) do
+			local b1, b2 = NS.Stock(it.id)
+			local st = (b1 or 0) + (b2 or 0) + mailCount(it.id)
+			for _, e in ipairs(twinkList(it.id)) do st = st + e.n end
+			-- Schutz: Twinks brauchen ihre Traenke oft selbst. Nur wenn fuer dieses Item erlaubt, holt der Zettel
+			-- bei ihnen, sonst wird gekauft oder hergestellt, was mir fehlt
+			local allowTw = NS.db.consTw and NS.db.consTw[it.id]
+			-- herstellen lassen (Rezept aus den Tools, auch von Gildies) oder fertig kaufen. Kann es ein eigener
+			-- Char, rechnet der Zettel selbst (Zwischenprodukte). Sonst: Wahl pro Item, Standard das Guenstigere
+			local rec = it.rec
+			it.isMake = nil
+			if rec and rec.mats and #rec.mats > 0 and not makeOption(it.id) then
+				local mode = NS.db.consMode and NS.db.consMode[it.id]
+				it.canMake = true
+				it.isMake = mode == "make" or (mode ~= "buy" and not it.buyCheaper)
+			end
+			if it.isMake then
+				local twSt = 0
+				for _, e in ipairs(twinkList(it.id)) do twSt = twSt + e.n end
+				local missEff = it.miss + (allowTw and 0 or twSt)
+				it.makeN = math.ceil(missEff / math.max(1, rec.per or 1))
+				for _, m in ipairs(rec.mats) do add(m.id, m.count * it.makeN, 2, {}, nil, "cons") end
+			else
+				add(it.id, it.miss + st, 1, {}, not allowTw, "cons")
+			end
+			out.cons[#out.cons + 1] = it
+		end
+	end
+	-- was die Twinks mir schicken sollen, fuer sie gemerkt (dort steht dann "An <mich>")
+	if NS.db and not NS.shopFake then
+		NS.db.shopPull = NS.db.shopPull or {}
+		NS.db.shopPull[NS.Short(me())] = out.pull
+	end
+	-- Anzeige: oberste Stufe sortiert (was noch fehlt zuerst, dann Name), die Zwischenschritte gleich unter dem Item
+	local top, kids = {}, {}
+	local parentOf = {}
+	for _, st in ipairs(out.steps) do
+		local opt = out.mats[st.item].opt
+		for _, m in ipairs(opt and opt.mats or {}) do
+			if not parentOf[m.id] and out.mats[m.id] and out.mats[m.id].depth > 1 then parentOf[m.id] = st.item end
 		end
 	end
 	for _, id in ipairs(out.order) do
-		local t = out.mats[id]
-		local bags, bank = NS.Stock(id)
-		t.bags, t.bank = bags or 0, bank or 0
-		t.guild = NS.GuildStock and NS.GuildStock(id) or nil
-		t.buy = math.max(0, t.need - t.bags - t.bank)
-		local p, _, _, vend = NS.Price(id)
-		t.price, t.vendor = p, vend
-		if t.buy > 0 then
-			if p then out.total = out.total + p * t.buy else out.noPrice = out.noPrice + 1 end
+		local par = parentOf[id]
+		if par and out.mats[id].depth > 1 then
+			kids[par] = kids[par] or {}
+			table.insert(kids[par], id)
+		else
+			top[#top + 1] = id
 		end
 	end
-	-- was noch fehlt zuerst, dann nach Name
-	table.sort(out.order, function(a, b)
+	local function missingOf(t) return t.buy > 0 or t.make > 0 end
+	table.sort(top, function(a, b)
 		local x, y = out.mats[a], out.mats[b]
-		if (x.buy > 0) ~= (y.buy > 0) then return x.buy > 0 end
+		if missingOf(x) ~= missingOf(y) then return missingOf(x) end
 		local na = NS.Call("C_Item.GetItemNameByID", a) or ""
 		local nb = NS.Call("C_Item.GetItemNameByID", b) or ""
 		return tostring(na) < tostring(nb)
 	end)
+	local order, done = {}, {}
+	local function put(id, depth)
+		if done[id] then return end
+		done[id] = true
+		out.mats[id].show = depth
+		order[#order + 1] = id
+		for _, k in ipairs(kids[id] or {}) do put(k, depth + 1) end
+	end
+	for _, id in ipairs(top) do put(id, 1) end
+	out.order = order
 	return out
 end
 
@@ -212,13 +714,51 @@ grip:SetPoint("BOTTOMRIGHT", -2, 2)
 grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
 grip:SetScript("OnMouseDown", function() shop:StartSizing("BOTTOMRIGHT") end)
 grip:SetScript("OnMouseUp", savePos)
+-- Reiter: Alles, Rezepte, Consumables. Sie zeigen nur einen Teil, gerechnet wird immer alles zusammen
+local tabBtns = {}
+for i, key in ipairs({ "all", "rec", "cons" }) do
+	local b = NS.MakeToggle(shop, 96, 18)
+	b:SetPoint("TOPLEFT", 8 + (i - 1) * 100, -28)
+	b.key = key
+	b:SetScript("OnClick", function()
+		NS.db.shopTab = key ~= "all" and key or nil
+		if draw then draw() end
+	end)
+	tabBtns[#tabBtns + 1] = b
+end
 local area = CreateFrame("Frame", nil, shop)
-area:SetPoint("TOPLEFT", 2, -28)
+area:SetPoint("TOPLEFT", 2, -50)
 area:SetPoint("BOTTOMRIGHT", -2, 40)
 local list = NS.MakeList(area, 34, true)
+-- kleinere Schrift fuer die Zutaten unter den Zwischenprodukten
+local tinyFont = CreateFont("KeineZeitShopTinyFont")
+do
+	local f, _, fl = GameFontHighlightSmall:GetFont()
+	tinyFont:SetFont(f, 9, fl or "")
+end
+-- alles vom Zettel nehmen (mit Rueckfrage)
+local clearBtn = NS.MakeButton(shop, 110, 20)
+clearBtn:SetPoint("BOTTOMRIGHT", -20, 18)
+StaticPopupDialogs["KEINEZEIT_SHOP_CLEAR"] = {
+	text = "%s",
+	button1 = YES or "Ja",
+	button2 = NO or "Nein",
+	OnAccept = function() clearAll() end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+clearBtn:SetScript("OnClick", function() StaticPopup_Show("KEINEZEIT_SHOP_CLEAR", L.SHOP_CLEAR_ASK) end)
+clearBtn:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(L.SHOP_CLEAR_TIP, 1, 1, 1, true)
+	GameTooltip:Show()
+end)
+clearBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 local foot = shop:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 foot:SetPoint("BOTTOMLEFT", 10, 22)
-foot:SetPoint("RIGHT", -20, 0)
+foot:SetPoint("RIGHT", clearBtn, "LEFT", -6, 0)
 foot:SetJustifyH("LEFT")
 foot:SetWordWrap(false)
 local foot2 = shop:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -258,33 +798,70 @@ local function cAPI(name, ...)
 	if _G[name] then return _G[name](...) end
 end
 -- Taschen und Bank Plaetze
-local function bagIds()
-	local out = {}
-	for b = 0, (NUM_BAG_SLOTS or 4) do out[#out + 1] = b end
-	return out
-end
-local function bankIds()
-	local out = { BANK_CONTAINER or -1 }
-	local first, last
-	if Enum and Enum.BagIndex and Enum.BagIndex.BankBag_1 then
-		first = Enum.BagIndex.BankBag_1
-		last = first + (NUM_BANKBAGSLOTS or 7) - 1
-	else
-		first = (NUM_BAG_SLOTS or 4) + 1
-		last = first + (NUM_BANKBAGSLOTS or 6) - 1
-	end
-	for b = first, last do out[#out + 1] = b end
-	return out
-end
+-- (mit der Reagenzientasche, siehe Grundfenster)
+local function bagIds() return NS.BagIds() end
+local function bankIds() return NS.BankBagIds() end
 -- was fehlt in den Taschen und liegt in der Bank: id -> Anzahl
-local function bankWants()
+-- was dieser Char fuer andere eigene Chars in den Taschen haben soll (zum Schicken):
+-- was sie bei ihm bestellt haben ("An <Char>") und was er fuer sie hergestellt hat ("Zurueck an")
+local function forOthers()
+	local out, mine = {}, NS.Short(me())
+	local db = NS.db or {}
+	for who, per in pairs(db.shopPull or {}) do
+		if NS.Short(who) ~= mine then
+			for id, n in pairs(per[mine] or {}) do out[id] = (out[id] or 0) + n end
+		end
+	end
+	for who, items in pairs(db.shopReturn or {}) do
+		if NS.Short(who) ~= mine then
+			for id, n in pairs(items) do out[id] = (out[id] or 0) + n end
+		end
+	end
+	return out
+end
+-- was in die Taschen soll: eigener Zettel plus das fuer andere Chars. { id = { need, bags, bank, mail } }
+local function bagNeeds()
 	local p = plan()
-	local out, any = {}, false
+	local out = {}
 	for _, id in ipairs(p.order) do
 		local t = p.mats[id]
-		local want = t.need - t.bags
-		if want > 0 and t.bank > 0 then
-			out[id] = math.min(want, t.bank)
+		out[id] = { t.need, t.bags, t.bank, t.mail }
+	end
+	-- fertige Items fuer meine Bestellungen (auch die an mich verschickten)
+	local prodNeed = {}
+	for _, x in ipairs(entries()) do
+		local pr = p.prod and p.prod[x.e.rid]
+		if pr then
+			local n = (pr.own or 0) + ((x.e.by and isMe(x.e.by)) and (pr.ship or 0) or 0)
+			if n > 0 then prodNeed[pr.out] = (prodNeed[pr.out] or 0) + n end
+		end
+	end
+	for id, n in pairs(prodNeed) do
+		local e = out[id]
+		if e then
+			e[1] = e[1] + n
+		else
+			local bags, bank = NS.Stock(id)
+			out[id] = { n, bags or 0, bank or 0, mailCount(id) }
+		end
+	end
+	for id, n in pairs(forOthers()) do
+		local e = out[id]
+		if e then
+			e[1] = e[1] + n
+		else
+			local bags, bank = NS.Stock(id)
+			out[id] = { n, bags or 0, bank or 0, mailCount(id) }
+		end
+	end
+	return out
+end
+local function bankWants()
+	local out, any = {}, false
+	for id, e in pairs(bagNeeds()) do
+		local want = e[1] - e[2]
+		if want > 0 and e[3] > 0 then
+			out[id] = math.min(want, e[3])
 			any = true
 		end
 	end
@@ -333,9 +910,220 @@ local function fromBank()
 		print("|cffffd100Keine Zeit:|r " .. L.SHOP_BANK_NONE)
 	end
 end
+------------------------------------------------------------
+-- Post: was in den Taschen noch fehlt und in der Post liegt, Anhang fuer Anhang holen
+-- (nur ganze Stapel, das Spiel kann Anhaenge nicht teilen)
+------------------------------------------------------------
+local function mailWants()
+	local out, any = {}, false
+	for id, e in pairs(bagNeeds()) do
+		local want = e[1] - e[2]
+		if want > 0 and e[4] > 0 then
+			out[id] = want
+			any = true
+		end
+	end
+	return out, any
+end
+local function freeBagSlots()
+	local n = 0
+	for _, b in ipairs(bagIds()) do
+		for s = 1, numSlots(b) do
+			if not bagInfo(b, s) then n = n + 1 end
+		end
+	end
+	return n
+end
+-- wie viel von einem Item gerade in der Post liegt (ohne Nachnahme)
+local function inMail(want)
+	local n = 0
+	for i = 1, (GetInboxNumItems() or 0) do
+		if not mailCOD(i) then
+			for a = 1, (ATTACHMENTS_MAX_RECEIVE or 12) do
+				local id, cnt = mailItem(i, a)
+				if id == want then n = n + cnt end
+			end
+		end
+	end
+	return n
+end
+local taking = false
+local function fromMail(only, after)
+	if taking or not mailIsOpen() or InCombatLockdown() then return end
+	-- only: nur diese Items (zb vor dem Schicken), after: danach weiter
+	local wants = only or mailWants()
+	local took, tries = 0, 0
+	taking = true
+	local function done(msg)
+		taking = false
+		if msg then print("|cffffd100Keine Zeit:|r " .. msg) end
+		if took > 0 then print("|cffffd100Keine Zeit:|r " .. L.SHOP_MAIL_DONE:format(took)) end
+		scanMail()
+		draw()
+		if after then C_Timer.After(0.5, after) end
+	end
+	local function step()
+		if not mailIsOpen() then return done() end
+		-- naechsten passenden Anhang suchen (die Nummern verschieben sich, wenn ein Brief leer wird)
+		local mi, ma, mid, mcnt
+		for i = 1, (GetInboxNumItems() or 0) do
+			if not mailCOD(i) then
+				for a = 1, (ATTACHMENTS_MAX_RECEIVE or 12) do
+					local id, cnt = mailItem(i, a)
+					if id and (wants[id] or 0) > 0 then
+						mi, ma, mid, mcnt = i, a, id, cnt
+						break
+					end
+				end
+			end
+			if mi then break end
+		end
+		if not mi then return done(took == 0 and L.SHOP_MAIL_NONE or nil) end
+		if freeBagSlots() == 0 then return done(L.SHOP_BANK_FULL) end
+		local before = inMail(mid)
+		TakeInboxItem(mi, ma)
+		-- warten, bis der Anhang weg ist (Postfach beschaeftigt: nochmals versuchen)
+		local waited = 0
+		local function check()
+			waited = waited + 1
+			local gone = inMail(mid) < before
+			if gone or waited > 12 then
+				if gone then
+					took = took + 1
+					wants[mid] = (wants[mid] or 0) - mcnt
+				else
+					tries = tries + 1
+					if tries > 3 then return done(L.SHOP_MAIL_BUSY) end
+				end
+				C_Timer.After(0.3, step)
+			else
+				C_Timer.After(0.25, check)
+			end
+		end
+		C_Timer.After(0.25, check)
+	end
+	step()
+end
+
+------------------------------------------------------------
+-- Haendler: was auf dem Zettel noch fehlt und dieser Haendler verkauft, mit einem Klick kaufen
+------------------------------------------------------------
+local merchOpen, buying = false, false
+local function merchWants()
+	local n = NS.Call("GetMerchantNumItems")
+	if not merchOpen or type(n) ~= "number" then return {}, false end
+	local p = plan()
+	local out, any = {}, false
+	for i = 1, n do
+		local id, price, qty, avail, ext = NS.MerchantItem(i)
+		local t = type(id) == "number" and p.mats[id]
+		if t and t.buy > 0 then
+			-- nur normale Ware fuer Gold, ohne Begrenzung
+			if type(price) == "number" and price > 0 and not ext and (avail == -1 or avail == nil) then
+				out[#out + 1] = { i = i, id = id, want = t.buy, price = price, qty = math.max(1, tonumber(qty) or 1) }
+				any = true
+			end
+		end
+	end
+	return out, any
+end
+-- Kaufen: wie die Menge gezaehlt wird, ist bei Ware in Paketen (zb 5 Phiolen) nicht klar.
+-- Darum erst 1 kaufen und schauen, was in den Taschen ankommt: 1 Stueck = Menge in Stueck (dann geht
+-- genau die fehlende Zahl), ein ganzes Paket = Menge in Paketen (dann ganze Pakete).
+local function bagCount(id)
+	local fn = _G.GetItemCount and "GetItemCount" or "C_Item.GetItemCount"
+	return tonumber(NS.Call(fn, id)) or 0
+end
+local function money() return tonumber(NS.Call("GetMoney")) or 0 end
+local function buyAll()
+	if buying or not merchOpen or InCombatLockdown() then return end
+	local wants = merchWants()
+	if #wants == 0 then
+		print("|cffffd100Keine Zeit:|r " .. L.SHOP_MERCH_NONE)
+		return
+	end
+	buying = true
+	local startMoney = money()
+	local k = 0
+	local function done(msg)
+		buying = false
+		if msg then print("|cffffd100Keine Zeit:|r " .. msg) end
+		local spent = startMoney - money()
+		if spent > 0 then print("|cffffd100Keine Zeit:|r " .. L.SHOP_MERCH_DONE:format(NS.Money(spent))) end
+		if draw then draw() end
+	end
+	local nextItem
+	-- n Mal "per" kaufen, je ein Aufruf, mit kurzer Pause
+	local function buyRest(w, calls, per)
+		local c = 0
+		local function step()
+			c = c + 1
+			if c > #calls or not merchOpen then return nextItem() end
+			if money() < calls[c] * per then return done(L.SHOP_MERCH_MONEY) end
+			NS.Call("BuyMerchantItem", w.i, calls[c])
+			C_Timer.After(0.25, step)
+		end
+		step()
+	end
+	nextItem = function()
+		k = k + 1
+		local w = wants[k]
+		if not w or not merchOpen then return done() end
+		local each = w.price / w.qty -- Preis pro Stueck
+		local max = math.max(1, tonumber(NS.Call("GetMerchantItemMaxStack", w.i)) or 20)
+		local function chunks(total)
+			local out = {}
+			while total > 0 do
+				local n = math.min(total, max)
+				out[#out + 1] = n
+				total = total - n
+			end
+			return out
+		end
+		if w.qty == 1 then return buyRest(w, chunks(w.want), each) end
+		-- Paket Ware: erst 1 probieren
+		if money() < w.price then return done(L.SHOP_MERCH_MONEY) end
+		local before = bagCount(w.id)
+		NS.Call("BuyMerchantItem", w.i, 1)
+		local waited = 0
+		local function check()
+			local got = bagCount(w.id) - before
+			if got <= 0 and waited < 6 then
+				waited = waited + 1
+				return C_Timer.After(0.25, check)
+			end
+			local left = w.want - math.max(0, got)
+			if got <= 0 or left <= 0 then return nextItem() end
+			if got >= w.qty then
+				-- Menge zaehlt in Paketen: ganze Pakete nachkaufen
+				local calls = {}
+				for _ = 1, math.ceil(left / w.qty) do calls[#calls + 1] = 1 end
+				return buyRest(w, calls, w.price)
+			end
+			-- Menge zaehlt in Stueck: genau den Rest
+			buyRest(w, chunks(left), each)
+		end
+		C_Timer.After(0.25, check)
+	end
+	nextItem()
+end
+local merchBtn = NS.MakeButton(shop, 120, 20)
+merchBtn:SetPoint("RIGHT", auct, "LEFT", -4, 0)
+merchBtn:SetScript("OnClick", function() buyAll() end)
+merchBtn:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(L.SHOP_MERCH_TIP, 1, 1, 1, true)
+	local wants = merchWants()
+	for _, w in ipairs(wants) do
+		GameTooltip:AddDoubleLine(w.want .. "x " .. itemName(w.id), NS.Money(w.price / w.qty * w.want), 0.9, 0.9, 0.9, 1, 1, 1)
+	end
+	GameTooltip:Show()
+end)
+merchBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+merchBtn:Hide()
 local bankBtn = NS.MakeButton(shop, 120, 20)
 bankBtn:SetPoint("RIGHT", auct, "LEFT", -4, 0)
-bankBtn:SetScript("OnClick", fromBank)
+bankBtn:SetScript("OnClick", function() fromBank() end)
 bankBtn:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_TOP")
 	GameTooltip:AddLine(L.SHOP_BANK_TIP, 1, 1, 1, true)
@@ -344,10 +1132,37 @@ end)
 bankBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 bankBtn:Hide()
 
+-- ein Knopf fuer alles am Briefkasten: aus der Post holen, dann allen Chars schicken (mehrere Briefe wenn noetig)
+local sendAllBtn = NS.MakeButton(shop, 120, 20)
+sendAllBtn:Hide()
+local mailBtn = NS.MakeButton(shop, 120, 20)
+mailBtn:SetPoint("RIGHT", auct, "LEFT", -4, 0)
+mailBtn:SetScript("OnClick", function() fromMail() end)
+mailBtn:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(L.SHOP_MAIL_TIP, 1, 1, 1, true)
+	local wants = mailWants()
+	for id, n in pairs(wants) do
+		GameTooltip:AddDoubleLine(itemName(id), L.SHOP_MAIL_HAS:format(math.min(n, mailCount(id)), mailCount(id)), 0.9, 0.9, 0.9, 0.7, 0.7, 0.7)
+	end
+	GameTooltip:Show()
+end)
+mailBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+mailBtn:Hide()
+-- Briefkasten zu: Knopf gleich weg
+local mailTick = 0
+mailBtn:SetScript("OnUpdate", function(self, el)
+	mailTick = mailTick + el
+	if mailTick < 0.5 then return end
+	mailTick = 0
+	if not taking and not mailIsOpen() and NS.shopFake ~= "mail" then self:Hide() end
+end)
+
 ------------------------------------------------------------
 -- Herstellen: erst den Beruf oeffnen, ist er offen, stellt der gleiche Knopf her
 ------------------------------------------------------------
-local function canCraft(rid, line)
+local canCraft
+function canCraft(rid, line)
 	if not line or not NS.WhoIndex then return false end
 	local ok, idx = pcall(NS.WhoIndex, line)
 	local who = ok and idx and idx[rid]
@@ -357,6 +1172,7 @@ local function canCraft(rid, line)
 	end
 	return false
 end
+canCraftFwd = canCraft
 local function profOpen(line)
 	if not ProfessionsFrame or not ProfessionsFrame:IsShown() then
 		if not TradeSkillFrame or not TradeSkillFrame:IsShown() then return false end
@@ -382,6 +1198,615 @@ local function craftClick(rid, line, n)
 	end)
 end
 
+------------------------------------------------------------
+-- An einen Twink schicken: stellt ein anderer eigener Char etwas her, legt ein Klick am Briefkasten alles,
+-- was er dafuer braucht und in den Taschen liegt, in einen Brief und schickt ihn ab (mit Frage vorher)
+------------------------------------------------------------
+-- wer ein Rezept oben auf dem Zettel herstellt: ich, sonst der erste eigene Twink, der es kann
+local function recMaker(rid, line)
+	if canCraft(rid, line) then return me() end
+	return line and ownMakers(rid, line)[1] or nil
+end
+-- Briefkasten offen (oder im Rundgang vorgespielt)
+local function sendReady()
+	return mailIsOpen() or NS.shopFake == "mail" or NS.shopFake == "send"
+end
+-- was der Twink braucht und in meinen Taschen liegt: { { id, n }, ... }
+local function sendWants(who, raw)
+	local p = plan()
+	local need = {}
+	local function addMats(rid, times)
+		for _, m in ipairs(NS.RecipeMats(rid) or {}) do need[m.id] = (need[m.id] or 0) + m.count * times end
+	end
+	for _, st in ipairs(p.steps) do
+		if st.who == who then addMats(st.rid, st.crafts) end
+	end
+	for _, x in ipairs(entries()) do
+		local line = NS.LineOf(x.e.rid)
+		-- hat ein Twink das fertige Item schon, wird nur der Rest hergestellt
+		local pr = p.prod and p.prod[x.e.rid]
+		local crafts = pr and pr.crafts or (x.e.n or 1)
+		if recMaker(x.e.rid, line) == who and crafts > 0 then addMats(x.e.rid, crafts) end
+	end
+	-- was er selbst herstellt, muss nicht hin (dafuer zaehlen dessen Teile)
+	for id in pairs(need) do
+		local t = p.mats[id]
+		if t and t.step and t.step.who == who then need[id] = nil end
+	end
+	local out, dbg = {}, {}
+	for id, n0 in pairs(need) do
+		local n = math.max(0, n0 - sentFor(who, id))
+		local bags = NS.Stock(id)
+		local give = raw and n or math.min(n, tonumber(bags) or 0)
+		dbg[#dbg + 1] = n .. "x" .. id .. " T" .. tostring(bags)
+		if give > 0 then out[#out + 1] = { id = id, n = give } end
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return out, table.concat(dbg, ", ")
+end
+-- Zurueckschicken: was fuer den Besteller hergestellt wurde und in meinen Taschen liegt
+local function returnWants(who)
+	local out = {}
+	for id, n in pairs(NS.db and NS.db.shopReturn and NS.db.shopReturn[who] or {}) do
+		local give = math.min(n, tonumber((NS.Stock(id))) or 0)
+		if give > 0 then out[#out + 1] = { id = id, n = give } end
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return out, ""
+end
+-- An den Char schicken, der es auf seinem Zettel von mir braucht
+local function pullItems(who)
+	local p = NS.db and NS.db.shopPull and NS.db.shopPull[NS.Short(who)]
+	return p and p[NS.Short(me())] or nil
+end
+local function pullWants(who)
+	local out = {}
+	for id, n in pairs(pullItems(who) or {}) do
+		local give = math.min(n, tonumber((NS.Stock(id))) or 0)
+		if give > 0 then out[#out + 1] = { id = id, n = give } end
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return out, ""
+end
+local function subPull(who, id, n)
+	local items = pullItems(who)
+	if not items or not items[id] then return end
+	items[id] = items[id] - n
+	if items[id] <= 0 then items[id] = nil end
+end
+local MAXATT = ATTACHMENTS_MAX_SEND or 12
+-- legt die Sachen in den Brief und schickt ihn ab. Alles im selben Klick, das Spiel will es so
+-- ist ein Anhang Platz belegt (das Spiel liefert je nach Version verschieden)
+local function attSlotUsed(i)
+	if HasSendMailItem then return HasSendMailItem(i) == true end
+	local link = GetSendMailItemLink and GetSendMailItemLink(i)
+	if type(link) == "string" and link ~= "" then return true end
+	local name, id = GetSendMailItem and GetSendMailItem(i)
+	return (type(name) == "string" and name ~= "") or (type(id) == "number" and id > 0)
+end
+-- freie Taschen Plaetze, normale Taschen zuerst (in die Reagenzientasche passen nur Reagenzien)
+local function freeSlots()
+	local out, reagent = {}, {}
+	local normal = NUM_BAG_SLOTS or 4
+	for _, b in ipairs(bagIds()) do
+		for sl = 1, numSlots(b) do
+			if not bagInfo(b, sl) then
+				if b <= normal then out[#out + 1] = { b, sl } else reagent[#reagent + 1] = { b, sl } end
+			end
+		end
+	end
+	for _, x in ipairs(reagent) do out[#out + 1] = x end
+	return out
+end
+local function usedAtt()
+	local n = 0
+	for i = 1, MAXATT do if attSlotUsed(i) then n = n + 1 end end
+	return n
+end
+-- Ablauf wie von Hand: zuerst Stapel auf die genaue Menge teilen (in einen freien Platz), warten bis das
+-- Spiel fertig ist, dann ganze Stapel in den Brief legen, pruefen, erst dann abschicken
+local sending = false
+local sentInfo  -- { an, Anzahl }: gemeldet wird erst, wenn das Spiel den Versand bestaetigt
+local function sendNow(who, list, ret, after)
+	local function stop() if after then after(false) end end
+	if sending or not mailIsOpen() or InCombatLockdown() then return stop() end
+	-- ein Brief ist noch unterwegs (Spiel hat noch nicht bestaetigt): nicht doppelt schicken
+	if sentInfo then
+		print(NS.CHAT_PROF .. L.SHOP_SEND_WAIT)
+		return stop()
+	end
+	if not ClickSendMailItemButton then
+		print(NS.CHAT_PROF .. "ClickSendMailItemButton fehlt im Spiel, Anhängen geht so nicht.")
+		return stop()
+	end
+	-- normales Briefkasten Fenster: auf Senden wechseln, dort landen die Anhaenge
+	if MailFrame and MailFrame:IsShown() and SendMailFrame and not SendMailFrame:IsShown() and MailFrameTab_OnClick then
+		pcall(MailFrameTab_OnClick, MailFrameTab2, 2)
+	end
+	local room = MAXATT - usedAtt()
+	local free = freeSlots()
+	local stacks, waitFor, rest, noRoom = {}, {}, false, false
+	for _, w in ipairs(list) do
+		local left = w.n
+		for _, b in ipairs(bagIds()) do
+			for sl = 1, numSlots(b) do
+				if left <= 0 then break end
+				local id, cnt, locked = bagInfo(b, sl)
+				if id == w.id and cnt and cnt > 0 and not locked then
+					if #stacks >= room then rest = true break end
+					if cnt <= left then
+						stacks[#stacks + 1] = { b, sl }
+						left = left - cnt
+					else
+						-- nur ein Teil: spaeter abteilen in einen freien Platz (einer nach dem anderen)
+						local dst = table.remove(free, 1)
+						if not dst then noRoom = true break end
+						stacks[#stacks + 1] = { dst[1], dst[2] }
+						waitFor[#waitFor + 1] = { dst[1], dst[2], w.id, b, sl, left }
+						left = 0
+					end
+				end
+			end
+			if rest or noRoom then break end
+		end
+		if rest or noRoom then break end
+	end
+	if #stacks == 0 then
+		print(NS.CHAT_PROF .. (noRoom and L.SHOP_SEND_NOROOM or L.SHOP_SEND_NONE))
+		return stop()
+	end
+	sending = true
+	local tries = 0
+	local function finish(msg)
+		sending = false
+		if msg then
+			print(NS.CHAT_PROF .. msg)
+			stop()
+		end
+		if draw then draw() end
+	end
+	local function send()
+		if not mailIsOpen() then return finish(L.SHOP_SEND_CLOSED) end
+		local n = usedAtt()
+		if n == 0 then return finish(L.SHOP_SEND_FAIL2) end
+		-- auf Forever braucht die Post den vollen Namen mit Nachnamen (ohne Realm)
+		local to = NS.Short(who) or who
+		-- was im Brief liegt, merken: nach dem Versand zaehlt es als geschickt
+		local items = {}
+		for i = 1, MAXATT do
+			local _, iid, _, cnt = GetSendMailItem(i)
+			if type(iid) ~= "number" then
+				local link = GetSendMailItemLink and GetSendMailItemLink(i)
+				iid = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+			end
+			if iid then items[iid] = (items[iid] or 0) + (tonumber(cnt) or 1) end
+		end
+		local info = { to, n, who = who, items = items, ret = ret, after = after }
+		sentInfo = info
+		SendMail(to, L.SHOP_SEND_SUBJ, "")
+		-- kommt keine Bestaetigung, nach 15 Sekunden wieder freigeben
+		C_Timer.After(15, function()
+			if sentInfo == info then
+				sentInfo = nil
+				if after then after(false) end
+			end
+		end)
+		finish()
+		if rest or noRoom then print(NS.CHAT_PROF .. L.SHOP_SEND_MORE) end
+	end
+	-- einer nach dem anderen in den Brief, jeder in einen eigenen Platz. Das Spiel meldet einen Platz erst
+	-- etwas spaeter als belegt: darum selber mitzaehlen, sonst landet der naechste auf demselben Platz
+	local function attach()
+		local taken, idx = {}, 0
+		for i = 1, MAXATT do if attSlotUsed(i) then taken[i] = true end end
+		local function one()
+			if not mailIsOpen() then return finish(L.SHOP_SEND_CLOSED) end
+			idx = idx + 1
+			local st = stacks[idx]
+			if not st then return C_Timer.After(0.4, send) end
+			local id, cnt, locked = bagInfo(st[1], st[2])
+			if id and not locked then
+				local at
+				for i = 1, MAXATT do
+					if not taken[i] and not attSlotUsed(i) then at = i break end
+				end
+				if not at then
+					rest = true
+					return C_Timer.After(0.4, send)
+				end
+				taken[at] = true
+				cAPI("PickupContainerItem", st[1], st[2])
+				ClickSendMailItemButton(at)
+				ClearCursor()
+			end
+			C_Timer.After(0.15, one)
+		end
+		one()
+	end
+	-- abteilen, einer nach dem anderen: teilen, in den freien Platz legen, warten bis er fertig dort liegt
+	local si = 0
+	local function nextSplit()
+		si = si + 1
+		local x = waitFor[si]
+		if not x then return attach() end
+		cAPI("SplitContainerItem", x[4], x[5], x[6])
+		cAPI("PickupContainerItem", x[1], x[2])
+		ClearCursor()
+		tries = 0
+		local function waitOne()
+			tries = tries + 1
+			local id, cnt, locked = bagInfo(x[1], x[2])
+			if id == x[3] and not locked then return nextSplit() end
+			if tries > 20 then return finish(L.SHOP_SEND_SPLIT) end
+			C_Timer.After(0.2, waitOne)
+		end
+		C_Timer.After(0.2, waitOne)
+	end
+	nextSplit()
+end
+StaticPopupDialogs["KEINEZEIT_SHOP_SEND"] = {
+	text = "%s",
+	button1 = YES or "Ja",
+	button2 = NO or "Nein",
+	-- beim Ja frisch rechnen: inzwischen kann schon ein Brief raus sein
+	OnAccept = function(self, data) if data and NS.ShopSendNow then NS.ShopSendNow(data.who) end end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+-- alles fuer einen Char zusammen (damit es ein Brief wird): was er herstellt, was er bei mir bestellt hat,
+-- was ich fuer ihn hergestellt habe. id -> Anzahl
+-- fertige Items, die ich fuer eine Bestellung von "who" schon habe (die geht dann mit): id -> Anzahl
+local function ordersFor(who)
+	local out = {}
+	local p = plan()
+	for _, x in ipairs(entries()) do
+		local pr = p.prod and p.prod[x.e.rid]
+		if x.e.by and NS.Short(x.e.by) == NS.Short(who) and pr and (pr.own or 0) > 0 then
+			out[pr.out] = (out[pr.out] or 0) + pr.own
+		end
+	end
+	return out
+end
+local function allNeed(who)
+	local need = {}
+	for _, w in ipairs(sendWants(who, true)) do need[w.id] = (need[w.id] or 0) + w.n end
+	for id, n in pairs(NS.db and NS.db.shopReturn and NS.db.shopReturn[who] or {}) do need[id] = (need[id] or 0) + n end
+	-- bestellte fertige Items, die ich schon habe: nicht doppelt mit dem, was er von mir will
+	local ord = ordersFor(who)
+	for id, n in pairs(pullItems(who) or {}) do
+		if not ord[id] then need[id] = (need[id] or 0) + n end
+	end
+	for id, n in pairs(ord) do need[id] = math.max(need[id] or 0, n) end
+	return need
+end
+local allWants
+function NS.ShopSendNow(who)
+	local list = allWants(who)
+	if #list == 0 then
+		print(NS.CHAT_PROF .. L.SHOP_SEND_NONE)
+		return
+	end
+	sendNow(who, list)
+end
+function allWants(who)
+	local out = {}
+	for id, n in pairs(allNeed(who)) do
+		local give = math.min(n, tonumber((NS.Stock(id))) or 0)
+		if give > 0 then out[#out + 1] = { id = id, n = give } end
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return out, ""
+end
+-- erst herstellen, dann schicken: stelle ich noch etwas her, das dieser Char bestellt hat? Rezept Name oder nil
+local function craftFirst(who)
+	local p = plan()
+	for _, x in ipairs(entries()) do
+		local pr = p.prod and p.prod[x.e.rid]
+		local crafts = pr and pr.crafts or (x.e.n or 1)
+		if crafts > 0 and x.e.by and NS.Short(x.e.by) == NS.Short(who) and canCraft(x.e.rid, NS.LineOf(x.e.rid)) then
+			return (NS.RecipeInfo(x.e.rid))
+		end
+	end
+end
+local function sendClick(who, ret, mailDone)
+	-- im Rundgang nur vorgespielt
+	if NS.shopFake then return end
+	-- Reihenfolge wie von Hand: liegt etwas davon in der eigenen Post, zuerst aus der Post holen
+	if not mailDone and mailIsOpen() then
+		local need = allNeed(who)
+		local only, any = {}, false
+		for id, n in pairs(need) do
+			local bags = tonumber((NS.Stock(id))) or 0
+			if bags < n and mailCount(id) > 0 then
+				only[id] = n - bags
+				any = true
+			end
+		end
+		if any then
+			print(NS.CHAT_PROF .. L.SHOP_SEND_MAILFIRST)
+			fromMail(only, function() sendClick(who, ret, true) end)
+			return
+		end
+	end
+	local list, dbg = allWants(who)
+	if #list == 0 then
+		-- mit Angaben, was gesucht wurde (hilft beim Testen)
+		print(NS.CHAT_PROF .. L.SHOP_SEND_NONE .. " |cff808080(" .. tostring(who) .. ": " .. (dbg ~= "" and dbg or "nichts gesucht") .. ")|r")
+		return
+	end
+	local n = math.min(#list, MAXATT)
+	local name = nameOf(who)
+	local dlg = StaticPopup_Show("KEINEZEIT_SHOP_SEND", L.SHOP_SEND_ASK:format(n, name))
+	if dlg then dlg.data = { who = who, list = list, ret = ret } end
+end
+-- Knopf "An X" oder grau "auf X" fuer einen Twink
+-- Knopf Schrift faerben (und die normale Farbe zurueck)
+local function btnColor(cb, r, g, b)
+	local fs = cb.GetFontString and cb:GetFontString()
+	if not fs then return end
+	if not cb.kzCol then cb.kzCol = { fs:GetTextColor() } end
+	if r then fs:SetTextColor(r, g, b) else fs:SetTextColor(unpack(cb.kzCol)) end
+end
+local function twinkButton(cb, who, offText, offTip)
+	local name = nameOf(who)
+	btnColor(cb)
+	-- alles fuer ihn ist geschickt: gruen "geschickt"
+	local left, anySent = 0, false
+	for _, n in pairs(allNeed(who)) do left = left + n end
+	for _ in pairs(NS.db and NS.db.shopSent and NS.db.shopSent[who] or {}) do anySent = true end
+	if left == 0 and anySent then
+		cb:SetText(L.SHOP_SENT_BTN)
+		btnColor(cb, 0.3, 1, 0.3)
+		cb:Disable()
+		cb:SetAlpha(1)
+		cb:SetScript("OnClick", nil)
+		if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end
+		cb:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(L.SHOP_SENT_BTN_TIP:format(name), 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		return
+	end
+	local first = sendReady() and craftFirst(who)
+	if first then
+		-- zuerst herstellen, dann alles in einem Brief
+		cb:SetText(L.SHOP_CRAFT_FIRST)
+		cb:Disable()
+		cb:SetAlpha(0.55)
+		cb:SetScript("OnClick", nil)
+		if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end
+		cb:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(L.SHOP_CRAFT_FIRST_TIP:format(first, name), 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	elseif sendReady() then
+		-- nur Anzeige: geschickt wird mit dem einen Knopf oben (Alles schicken)
+		cb:SetText(L.SHOP_SEND:format(name))
+		btnColor(cb, 0.85, 0.6, 1)
+		cb:Disable()
+		cb:SetAlpha(1)
+		cb:SetScript("OnClick", nil)
+		if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end
+		cb:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(L.SHOP_SEND_TIP:format(name), 1, 1, 1, true)
+			for _, w in ipairs(allWants(who)) do
+				GameTooltip:AddLine(w.n .. "x " .. (NS.Call("C_Item.GetItemNameByID", w.id) or ("Item " .. w.id)), 0.8, 0.8, 0.8)
+			end
+			GameTooltip:Show()
+		end)
+		cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	else
+		cb:SetText(offText or L.SHOP_ON_CHAR:format(name))
+		cb:Disable()
+		cb:SetAlpha(0.55)
+		cb:SetScript("OnClick", nil)
+		if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end
+		cb:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine((offTip or L.SHOP_ON_CHAR_TIP):format(name), 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	end
+end
+
+------------------------------------------------------------
+-- Alles schicken: alle eigenen Chars, die etwas von diesem Char brauchen
+------------------------------------------------------------
+local function recipients()
+	local set = {}
+	local function addWho(n)
+		if n and not isMe(n) then set[NS.Short(n)] = n end
+	end
+	for _, x in ipairs(entries()) do
+		addWho(recMaker(x.e.rid, NS.LineOf(x.e.rid)))
+		addWho(x.e.by)
+	end
+	local p = plan()
+	for _, st in ipairs(p.steps or {}) do addWho(st.who) end
+	for who in pairs(NS.db and NS.db.shopPull or {}) do addWho(who) end
+	for who in pairs(NS.db and NS.db.shopReturn or {}) do addWho(who) end
+	local out = {}
+	for _, full in pairs(set) do
+		-- was davon ich in Taschen oder Post habe
+		local n = 0
+		for id, want in pairs(allNeed(full)) do
+			local bags = tonumber((NS.Stock(id))) or 0
+			if math.min(want, bags + mailCount(id)) > 0 then n = n + 1 end
+		end
+		if n > 0 then out[#out + 1] = { who = full, n = n, first = craftFirst(full) } end
+	end
+	table.sort(out, function(a, b) return a.who < b.who end)
+	return out
+end
+local sendingAll = false
+local function sendAll()
+	if sendingAll or NS.shopFake then return end
+	local todo = {}
+	for _, r in ipairs(recipients()) do
+		if not r.first then todo[#todo + 1] = r.who end
+	end
+	if #todo == 0 then return end
+	sendingAll = true
+	local function done(msg)
+		sendingAll = false
+		if msg then print(NS.CHAT_PROF .. msg) end
+		if draw then draw() end
+	end
+	local i, letters, lastLeft = 0, 0, nil
+	local function nextWho()
+		i, letters, lastLeft = i + 1, 0, nil
+		local who = todo[i]
+		if not who then return done(L.SHOP_SENDALL_DONE) end
+		local function oneLetter()
+			if not mailIsOpen() then return done(L.SHOP_SEND_CLOSED) end
+			local list = allWants(who)
+			local left = 0
+			for _, w in ipairs(list) do left = left + w.n end
+			-- nichts mehr, oder es wird nicht weniger (dann lieber aufhoeren als endlos schicken)
+			if #list == 0 or letters >= 5 or (lastLeft and left >= lastLeft) then return nextWho() end
+			lastLeft, letters = left, letters + 1
+			sendNow(who, list, nil, function(ok)
+				if ok then oneLetter() else done() end
+			end)
+		end
+		oneLetter()
+	end
+	-- zuerst aus der Post holen, was fuer die anderen gebraucht wird
+	local only, any = {}, false
+	for _, who in ipairs(todo) do
+		for id, want in pairs(allNeed(who)) do
+			local bags = tonumber((NS.Stock(id))) or 0
+			if bags < want and mailCount(id) > 0 then
+				only[id] = math.max(only[id] or 0, want - bags)
+				any = true
+			end
+		end
+	end
+	if any then
+		fromMail(only, nextWho)
+	else
+		nextWho()
+	end
+end
+StaticPopupDialogs["KEINEZEIT_SHOP_SENDALL"] = {
+	text = "%s",
+	button1 = YES or "Ja",
+	button2 = NO or "Nein",
+	OnAccept = function() sendAll() end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+sendAllBtn:SetScript("OnClick", function()
+	if NS.shopFake then return end
+	local lines = {}
+	for _, r in ipairs(recipients()) do
+		if not r.first then lines[#lines + 1] = L.SHOP_SENDALL_LINE:format(nameOf(r.who), r.n) end
+	end
+	if #lines == 0 then return end
+	StaticPopup_Show("KEINEZEIT_SHOP_SENDALL", L.SHOP_SENDALL_ASK .. "\n" .. table.concat(lines, "\n"))
+end)
+sendAllBtn:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(L.SHOP_SENDALL_TIP, 1, 1, 1, true)
+	for _, r in ipairs(recipients()) do
+		if r.first then
+			GameTooltip:AddLine(L.SHOP_SENDALL_FIRST:format(nameOf(r.who), r.first), 1, 0.7, 0.3, true)
+		else
+			GameTooltip:AddLine(L.SHOP_SENDALL_LINE:format(nameOf(r.who), r.n), 0.85, 0.6, 1)
+		end
+	end
+	GameTooltip:Show()
+end)
+sendAllBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+-- kleiner lila Hinweis "auf Twinks [+]" in der zweiten Zeile: Klick klappt die Liste der Twinks auf
+local function twOpen(key) return NS.db and NS.db.shopTwOpen and NS.db.shopTwOpen[key] end
+local function twLink(r, key)
+	r.xb = r.xb or {}
+	local b = r.xb.twLink
+	if not b then
+		b = CreateFrame("Button", nil, r)
+		b:SetHeight(14)
+		b.t = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		b.t:SetPoint("LEFT")
+		b:SetScript("OnLeave", function(self) self.t:SetAlpha(1) GameTooltip:Hide() end)
+		r.xb.twLink = b
+	end
+	local open = twOpen(key)
+	b.t:SetText("|cffd9a0ff" .. L.SHOP_ON_TW .. (open and " [-]" or " [+]") .. "|r")
+	b:SetWidth((b.t:GetStringWidth() or 60) + 4)
+	local sw = r.sub.GetUnboundedStringWidth and r.sub:GetUnboundedStringWidth() or r.sub:GetStringWidth() or 0
+	b:ClearAllPoints()
+	b:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 33 + sw + 8, 3)
+	b:SetScript("OnClick", function()
+		NS.db.shopTwOpen = NS.db.shopTwOpen or {}
+		NS.db.shopTwOpen[key] = not open or nil
+		draw()
+	end)
+	b:SetScript("OnEnter", function(self)
+		self.t:SetAlpha(0.7)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(L.SHOP_ON_TW_TIP, 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	b:Show()
+end
+-- "Gilde: 3 [>]": in der Gilde kann es jemand herstellen, Klick zeigt das Rezept in den Berufen
+local function guildLink(r, rid, line, n)
+	r.xb = r.xb or {}
+	local b = r.xb.gLink
+	if not b then
+		b = CreateFrame("Button", nil, r)
+		b:SetHeight(14)
+		b.t = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		b.t:SetPoint("LEFT")
+		b:SetScript("OnLeave", function(self) self.t:SetAlpha(1) GameTooltip:Hide() end)
+		r.xb.gLink = b
+	end
+	b.t:SetText("|cff66ff99" .. L.SHOP_GUILD_CAN:format(n) .. " >|r")
+	b:SetWidth((b.t:GetStringWidth() or 60) + 4)
+	-- hinter dem Twink Hinweis, falls der da ist
+	local x
+	local tl = r.xb.twLink
+	if tl and tl:IsShown() then
+		x = (tl:GetLeft() or 0) - (r:GetLeft() or 0) + tl:GetWidth() + 8
+	end
+	if not x or x < 40 then
+		local sw = r.sub.GetUnboundedStringWidth and r.sub:GetUnboundedStringWidth() or r.sub:GetStringWidth() or 0
+		x = 33 + sw + 8 + ((tl and tl:IsShown()) and (tl:GetWidth() + 8) or 0)
+	end
+	b:ClearAllPoints()
+	b:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", x, 3)
+	b:SetScript("OnClick", function()
+		if NS.ShowTab then NS.ShowTab("search", line, rid) end
+		if NS.Open then NS.Open("prof") end
+	end)
+	b:SetScript("OnEnter", function(self)
+		self.t:SetAlpha(0.7)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(L.SHOP_GUILD_CAN_TIP, 1, 1, 1, true)
+		local who = NS.WhoIndex(line)[rid] or {}
+		for i = 1, math.min(8, #who) do GameTooltip:AddLine(nameOf(who[i]), 0.4, 1, 0.6) end
+		GameTooltip:Show()
+	end)
+	b:Show()
+end
+-- aufgeklappt: pro Twink eine kleine Zeile, wo es liegt
+local function twRows(rows, key, id)
+	if not twOpen(key) then return end
+	for _, e in ipairs(NS.TwinkStock(id)) do rows[#rows + 1] = { kind = "tw", id = id, e = e } end
+end
+
 local function rowButton(r, key, w, text)
 	r.xb = r.xb or {}
 	local b = r.xb[key]
@@ -390,6 +1815,7 @@ local function rowButton(r, key, w, text)
 		r.xb[key] = b
 	end
 	b:SetText(text)
+	btnColor(b)
 	b:SetScript("OnEnter", nil)
 	b:SetScript("OnLeave", nil)
 	b:Show()
@@ -418,27 +1844,351 @@ draw = function()
 	if not shop:IsShown() then return end
 	title:SetText(L.SHOP_TITLE)
 	auct:SetText(L.SHOP_AUCT)
+	-- ohne Auctionator (oder zu alt fuer Einkaufslisten) gibt es den Knopf nicht
+	auct:SetShown(Auctionator ~= nil and Auctionator.API ~= nil and Auctionator.API.v1 ~= nil)
+	clearBtn:SetText(L.SHOP_CLEAR)
+	clearBtn:SetShown(NS.ShopCount() > 0)
+	local anchor = auct:IsShown() and auct or close
+	for _, btn in ipairs({ merchBtn, bankBtn, mailBtn }) do
+		btn:ClearAllPoints()
+		btn:SetPoint("RIGHT", anchor, "LEFT", -4, 0)
+	end
 	bankBtn:SetText(L.SHOP_BANK)
 	local _, anyBank = bankWants()
 	bankBtn:SetShown(bankOpen and anyBank)
+	merchBtn:SetText(L.SHOP_MERCH)
+	local _, anyMerch = merchWants()
+	merchBtn:SetShown(merchOpen and anyMerch and not bankBtn:IsShown())
+	mailBtn:SetText(L.SHOP_MAIL)
+	local _, anyMail = mailWants()
+	mailBtn:SetShown(mailIsOpen() and anyMail and not bankBtn:IsShown() and not merchBtn:IsShown())
+	-- Alles schicken links daneben
+	sendAllBtn:SetText(L.SHOP_SENDALL)
+	local canAll = false
+	if mailIsOpen() and not sendingAll then
+		for _, r in ipairs(recipients()) do
+			if not r.first then canAll = true break end
+		end
+	end
+	sendAllBtn:ClearAllPoints()
+	sendAllBtn:SetPoint("RIGHT", mailBtn:IsShown() and mailBtn or anchor, "LEFT", -4, 0)
+	sendAllBtn:SetShown(canAll or NS.shopFake == "send")
+	-- Rundgang (Test Addon): Bank oder Haendler nur vorspielen, die Knoepfe tun dabei nichts
+	if NS.shopFake == "bank" then
+		bankBtn:Show()
+		merchBtn:Hide()
+		mailBtn:Hide()
+	elseif NS.shopFake == "merch" then
+		merchBtn:Show()
+		bankBtn:Hide()
+		mailBtn:Hide()
+	elseif NS.shopFake == "mail" then
+		mailBtn:Show()
+		bankBtn:Hide()
+		merchBtn:Hide()
+	elseif NS.shopFake == "send" then
+		mailBtn:Hide()
+		bankBtn:Hide()
+		merchBtn:Hide()
+	end
 	local ents = entries()
 	local p = plan()
+	local tab = NS.db and NS.db.shopTab or "all"
+	local TAB_TEXT = { all = L.SHOP_TAB_ALL, rec = L.SHOP_TAB_REC, cons = L.SHOP_TAB_CONS }
+	for _, b in ipairs(tabBtns) do
+		b:SetText(TAB_TEXT[b.key])
+		b:SetActive(tab == b.key)
+	end
+	-- im Reiter nur zeigen, was dazu gehoert (Material nach Herkunft)
+	local function inTab(t)
+		if tab == "all" then return true end
+		return t.src and t.src[tab] or false
+	end
+	local showCons, showRec = tab ~= "rec", tab ~= "cons"
 	local rows = {}
-	if #ents > 0 then
-		rows[#rows + 1] = { kind = "head", text = L.SHOP_RECIPES }
-		for _, x in ipairs(ents) do rows[#rows + 1] = { kind = "rec", x = x } end
-		if #p.order > 0 then
-			rows[#rows + 1] = { kind = "head", text = L.SHOP_MATS }
-			for _, id in ipairs(p.order) do rows[#rows + 1] = { kind = "mat", t = p.mats[id] } end
+	-- fuer andere eigene Chars hergestellt: zurueckschicken
+	for who, items in pairs(NS.db and NS.db.shopReturn or {}) do
+		if NS.Short(who) ~= NS.Short(me()) and next(items) then
+			rows[#rows + 1] = { kind = "ret", who = who, items = items }
+			for id, n in pairs(items) do rows[#rows + 1] = { kind = "comp", id = id, n = n, send = who, ret = true } end
+		end
+	end
+	-- ein anderer eigener Char braucht fuer seinen Zettel Sachen, die dieser Char hat
+	local makers = {}
+	for _, x in ipairs(ents) do
+		local mk = recMaker(x.e.rid, NS.LineOf(x.e.rid))
+		if mk then makers[NS.Short(mk)] = true end
+	end
+	for who in pairs(NS.db and NS.db.shopPull or {}) do
+		local items = NS.Short(who) ~= NS.Short(me()) and not makers[NS.Short(who)] and pullItems(who)
+		if items and next(items) then
+			rows[#rows + 1] = { kind = "ret", who = who, items = items, mode = "pull" }
+			for id, n in pairs(items) do rows[#rows + 1] = { kind = "comp", id = id, n = n, send = who, ret = true } end
+		end
+	end
+	if #ents > 0 or #p.cons > 0 then
+		-- Consumables: was fehlt (Soll aus den Tools), dann die Rezepte
+		if #p.cons > 0 and showCons then
+			local fold = NS.db.shopFold or {}
+			rows[#rows + 1] = { kind = "head", text = L.SHOP_CONS, fold = "cons", n = #p.cons }
+			if not fold.cons then
+				for _, it in ipairs(p.cons) do rows[#rows + 1] = { kind = "cons", it = it } end
+			end
+		end
+		if #ents > 0 and showRec then rows[#rows + 1] = { kind = "head", text = L.SHOP_RECIPES } end
+		for _, x in ipairs(showRec and ents or {}) do
+			rows[#rows + 1] = { kind = "rec", x = x }
+			local pr0 = p.prod and p.prod[x.e.rid]
+			if pr0 and (pr0.tw or 0) > 0 then twRows(rows, "r" .. x.e.rid, pr0.out) end
+			-- stellt es ein Twink her: darunter klein, was ihm geschickt wird
+			local line = NS.LineOf(x.e.rid)
+			local maker = recMaker(x.e.rid, line)
+			if maker and not isMe(maker) then
+				for _, m in ipairs(NS.RecipeMats(x.e.rid) or {}) do
+					local pr = p.prod and p.prod[x.e.rid]
+					local crafts = pr and pr.crafts or (x.e.n or 1)
+					if crafts > 0 then
+						rows[#rows + 1] = { kind = "comp", id = m.id, n = m.count * crafts, t = p.mats[m.id], send = maker }
+					end
+				end
+			end
+		end
+		-- Material: was gekauft wird oder schon da ist. Zwischenprodukte: was selbst hergestellt wird,
+		-- in der Reihenfolge zum Herstellen (unterste Stufe zuerst). Beide Teile auf und zu klappbar
+		local buyL, makeL = {}, {}
+		for _, id in ipairs(p.order) do
+			local t = p.mats[id]
+			if inTab(t) then
+				if t.make > 0 then makeL[#makeL + 1] = t end
+				if t.buy > 0 or t.make == 0 then buyL[#buyL + 1] = t end
+			end
+		end
+		local function nm(t) return tostring(NS.Call("C_Item.GetItemNameByID", t.id) or "") end
+		table.sort(buyL, function(a, b)
+			if (a.buy > 0) ~= (b.buy > 0) then return a.buy > 0 end
+			return nm(a) < nm(b)
+		end)
+		table.sort(makeL, function(a, b)
+			if a.depth ~= b.depth then return a.depth > b.depth end
+			return nm(a) < nm(b)
+		end)
+		local fold = NS.db.shopFold or {}
+		if #buyL > 0 then
+			rows[#rows + 1] = { kind = "head", text = L.SHOP_MATS, fold = "mats", n = #buyL }
+			if not fold.mats then
+				for _, t in ipairs(buyL) do
+					rows[#rows + 1] = { kind = "mat", t = t, part = "buy" }
+					if (t.tw or 0) > 0 then twRows(rows, "m" .. t.id, t.id) end
+				end
+			end
+		end
+		if #makeL > 0 then
+			rows[#rows + 1] = { kind = "head", text = L.SHOP_INTER, fold = "inter", n = #makeL }
+			if not fold.inter then
+				for _, t in ipairs(makeL) do
+					rows[#rows + 1] = { kind = "mat", t = t, part = "make" }
+					-- darunter klein was dafuer gebraucht wird
+					local st = t.step
+					if st then
+						for _, m in ipairs(NS.RecipeMats(st.rid) or {}) do
+							rows[#rows + 1] = { kind = "comp", id = m.id, n = m.count * (st.crafts or 1), t = p.mats[m.id],
+								send = (t.who and not isMe(t.who)) and t.who or nil }
+						end
+					end
+				end
+			end
+		end
+	end
+	-- Geschicktes vergessen, sobald kein Rezept auf dem Zettel diesen Twink mehr braucht
+	if NS.db and NS.db.shopSent then
+		local used = {}
+		for _, x in ipairs(ents) do
+			local mk = recMaker(x.e.rid, NS.LineOf(x.e.rid))
+			if mk then used[mk] = true end
+		end
+		for _, st in ipairs(p.steps or {}) do if st.who then used[st.who] = true end end
+		for who in pairs(NS.db.shopSent) do
+			if not used[who] then NS.db.shopSent[who] = nil end
 		end
 	end
 	list:Set(#rows, function(r, i)
 		local d = rows[i]
-		if d.kind == "head" then
+		r.text:SetFontObject(GameFontHighlightSmall)
+		r.right:SetFontObject(GameFontHighlightSmall)
+		if d.kind == "tw" then
+			-- Twink und wo es bei ihm liegt
+			r.two = false
+			r.h = 15
+			r.indent = 30
+			r.text:SetFontObject(tinyFont)
+			r.right:SetFontObject(tinyFont)
+			r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", d.id) or 134400)
+			r.text:SetText("|cffd9a0ff" .. nameOf(d.e.name) .. "|r  " .. table.concat(d.e.where, "  "))
+			r.text:SetTextColor(0.8, 0.8, 0.8)
+			r.right:SetText(d.e.n)
+			r.right:SetTextColor(0.85, 0.6, 1)
+			r.rightPad = 6
+		elseif d.kind == "comp" then
+			-- Zutat eines Zwischenprodukts: klein und eingerueckt
+			r.two = false
+			r.h = 15
+			r.indent = 30
+			r.text:SetFontObject(tinyFont)
+			r.right:SetFontObject(tinyFont)
+			r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", d.id) or 134400)
+			r.text:SetText(d.n .. "x " .. itemName(d.id))
+			r.text:SetTextColor(0.75, 0.75, 0.75)
+			local t = d.t
+			local bagsN = d.send and (tonumber((NS.Stock(d.id))) or 0) or 0
+			-- schon geschickt zaehlt ab, es fehlt nur noch der Rest
+			local sent = (d.send and not d.ret) and sentFor(d.send, d.id) or 0
+			local want = math.max(0, d.n - sent)
+			if t and t.make > 0 and t.buy == 0 and t.step and d.send and t.step.who == d.send then
+				-- stellt der Twink selbst her
+				r.right:SetText(L.SHOP_COMP_MAKE)
+				r.right:SetTextColor(0.4, 0.75, 1)
+			elseif d.send and want == 0 then
+				r.right:SetText(L.SHOP_COMP_SENT)
+				r.right:SetTextColor(0.3, 0.9, 0.3)
+			elseif d.send and sent > 0 and bagsN >= want then
+				r.right:SetText(L.SHOP_COMP_SEND_REST:format(want))
+				r.right:SetTextColor(0.85, 0.6, 1)
+			elseif d.send and bagsN >= want then
+				-- liegt in den Taschen: geht mit "An <Twink>" in den Brief
+				r.right:SetText(L.SHOP_COMP_SEND)
+				r.right:SetTextColor(0.85, 0.6, 1)
+			elseif d.send and mailCount(d.id) > 0 then
+				-- erst aus der eigenen Post holen (macht der Knopf am Briefkasten von selbst)
+				r.right:SetText(L.SHOP_COMP_FROM_MAIL)
+				r.right:SetTextColor(1, 0.7, 0.3)
+			elseif d.send and (select(2, NS.Stock(d.id)) or 0) > 0 then
+				-- liegt auf der Bank: dort zuerst In Taschen holen
+				r.right:SetText(L.SHOP_COMP_FROM_BANK)
+				r.right:SetTextColor(1, 0.7, 0.3)
+			elseif d.send and bagsN > 0 then
+				r.right:SetText(L.SHOP_COMP_SEND_PART:format(bagsN, want))
+				r.right:SetTextColor(1, 0.7, 0.3)
+			elseif t and t.make > 0 and t.buy == 0 then
+				r.right:SetText(L.SHOP_COMP_MAKE)
+				r.right:SetTextColor(0.4, 0.75, 1)
+			elseif t and t.buy > 0 then
+				r.right:SetText(L.SHOP_COMP_BUY)
+				r.right:SetTextColor(1, 0.5, 0.5)
+			else
+				r.right:SetText(L.SHOP_OK)
+				r.right:SetTextColor(0.3, 0.9, 0.3)
+			end
+			r.rightPad = 6
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+				pcall(GameTooltip.SetItemByID, GameTooltip, d.id)
+				if d.send then
+					GameTooltip:AddLine(L.SHOP_COMP_SEND_TIP:format(nameOf(d.send), bagsN), 0.85, 0.6, 1, true)
+					if sent > 0 then GameTooltip:AddLine(L.SHOP_COMP_SENT_TIP:format(sent), 0.3, 0.9, 0.3, true) end
+				end
+				GameTooltip:Show()
+			end)
+		elseif d.kind == "cons" then
+			-- Consumable, das fehlt: im Material und bei den Zwischenprodukten steht, woher es kommt
+			local it = d.it
+			r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", it.id) or 134400)
+			r.text:SetText(itemName(it.id))
+			r.text:SetTextColor(1, 0.82, 0)
+			r.sub:SetText(L.SHOP_CONS_MISS:format(it.miss) .. (it.isMake and ("  |cff66bbff" .. L.SHOP_CONS_MAKEN:format(it.makeN or 0) .. "|r") or ""))
+			local C = NS.Tools and NS.Tools.Consumables
+			local trading = TradeFrame and TradeFrame:IsShown()
+			-- von Twinks holen erlaubt? Standard nein (die brauchen es oft selbst)
+			local allow = NS.db.consTw and NS.db.consTw[it.id]
+			local tb = rowToggle(r, "constw", 70)
+			tb:SetPoint("RIGHT", -4, 0)
+			tb:SetText(L.SHOP_CONS_TW)
+			tb:SetActive(allow and true or false)
+			tb:SetScript("OnClick", function()
+				NS.db.consTw = NS.db.consTw or {}
+				NS.db.consTw[it.id] = not allow or nil
+				draw()
+			end)
+			btnTip(tb, allow and L.SHOP_CONS_TW_ON or L.SHOP_CONS_TW_OFF)
+			r.rightPad = 78
+			local leftOf = tb
+			-- herstellen lassen oder kaufen (Klick legt fest, Rechtsklick wieder automatisch das Guenstigere)
+			if it.canMake then
+				local mode = NS.db.consMode and NS.db.consMode[it.id]
+				local mb = rowToggle(r, "consmode", 74)
+				mb:SetPoint("RIGHT", tb, "LEFT", -4, 0)
+				mb:SetText(it.isMake and L.SHOP_CONS_MAKE or L.SHOP_MODE_BUY)
+				mb:SetActive(mode ~= nil)
+				mb:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+				mb:SetScript("OnClick", function(_, btn)
+					NS.db.consMode = NS.db.consMode or {}
+					if btn == "RightButton" then
+						NS.db.consMode[it.id] = nil
+					else
+						NS.db.consMode[it.id] = it.isMake and "buy" or "make"
+					end
+					draw()
+				end)
+				mb:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_TOP")
+					GameTooltip:AddLine(L.SHOP_MODE_HEAD, 1, 0.82, 0)
+					GameTooltip:AddDoubleLine(L.SHOP_MODE_BUYC, it.price and NS.Money(it.price * it.miss) or "?", 1, 1, 1, 1, 1, 1)
+					GameTooltip:AddDoubleLine(L.SHOP_CONS_MAKEC, it.matCost and NS.Money(it.matCost) or "?", 1, 1, 1, 1, 1, 1)
+					GameTooltip:AddLine(mode and L.SHOP_MODE_FIXED or L.SHOP_MODE_AUTO, 0.6, 0.8, 1, true)
+					GameTooltip:Show()
+				end)
+				mb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				leftOf = mb
+				r.rightPad = 156
+			end
+			if it.isMake and C and C.FillTradeFor then
+				-- jemand anderes stellt es her: im Handelsfenster die Mats einlegen
+				local b = rowButton(r, "trade", 84, L.SHOP_CONS_TRADE)
+				b:SetPoint("RIGHT", leftOf, "LEFT", -4, 0)
+				b:Enable()
+				b:SetAlpha(trading and 1 or 0.45)
+				b:SetScript("OnClick", function() C.FillTradeFor(it.id) end)
+				btnTip(b, L.SHOP_CONS_TRADE_TIP)
+				r.rightPad = 244
+			end
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+				pcall(GameTooltip.SetItemByID, GameTooltip, it.id)
+				GameTooltip:AddLine(L.SHOP_CONS_TIP, 0.6, 0.8, 1, true)
+				GameTooltip:Show()
+			end)
+			r:SetScript("OnClick", function()
+				local T = NS.Tools
+				if T and T.State then T.State.sel, T.State.help = "cs", false end
+				if NS.Open then NS.Open("tools") end
+			end)
+		elseif d.kind == "ret" then
+			-- Ergebnis fuer einen anderen eigenen Char: am Briefkasten mit einem Klick zurueck
+			local name = nameOf(d.who)
+			local first = next(d.items)
+			r.icon:SetTexture(first and NS.Call("C_Item.GetItemIconByID", first) or 134400)
+			local pull = d.mode == "pull"
+			r.text:SetText((pull and L.SHOP_PULL_HEAD or L.SHOP_RET_HEAD):format(name))
+			r.text:SetTextColor(0.85, 0.6, 1)
+			r.sub:SetText((pull and L.SHOP_PULL_SUB or L.SHOP_RET_SUB):format(name))
+			local cb = rowButton(r, "ret", 100, "")
+			cb:SetPoint("RIGHT", -4, 0)
+			twinkButton(cb, d.who, L.SHOP_RET_MAIL, L.SHOP_RET_MAIL_TIP)
+			r.rightPad = 104
+		elseif d.kind == "head" then
 			r.hasIcon = false
 			r.two = false
 			r.h = 22
-			r.text:SetText(d.text)
+			if d.fold then
+				local closed = (NS.db.shopFold or {})[d.fold]
+				r.text:SetText((closed and "|cff59a6ff[+]|r " or "|cff59a6ff[-]|r ") .. d.text .. "  |cff808080(" .. d.n .. ")|r")
+				r:SetScript("OnClick", function()
+					NS.db.shopFold = NS.db.shopFold or {}
+					NS.db.shopFold[d.fold] = not closed or nil
+					draw()
+				end)
+			else
+				r.text:SetText(d.text)
+			end
 			r.text:SetTextColor(1, 0.82, 0)
 		elseif d.kind == "rec" then
 			local e = d.x.e
@@ -448,40 +2198,121 @@ draw = function()
 			r.text:SetText(name)
 			r.text:SetTextColor(q[1], q[2], q[3])
 			local line = NS.LineOf and NS.LineOf(e.rid)
-			r.sub:SetText(L.SHOP_CRAFTS:format(e.n or 1) .. (line and ("  |cff808080" .. NS.ProfName(line) .. "|r") or ""))
-			-- rechts: weniger, mehr, merken, weg
+			local pr = p.prod and p.prod[e.rid]
+			-- hat ein Twink schon welche: "noch 1 herstellen"
+			local craftsText = L.SHOP_CRAFTS:format(e.n or 1)
+			if pr and pr.crafts == 0 then
+				craftsText = L.SHOP_CRAFTS_HAVE:format(e.n or 1)
+			elseif pr and pr.crafts < (e.n or 1) then
+				craftsText = L.SHOP_CRAFTS_LEFT:format(pr.crafts, e.n or 1)
+			end
+			r.sub:SetText(craftsText .. (line and ("  |cff808080" .. NS.ProfName(line) .. "|r") or ""))
+			if pr and (pr.tw or 0) > 0 then twLink(r, "r" .. e.rid) end
+			-- rechts: weniger, mehr, weg
 			local del = rowButton(r, "del", 20, "x")
 			del:SetPoint("RIGHT", -4, 0)
 			del:SetScript("OnClick", function() remove(e.rid) end)
 			btnTip(del, L.SHOP_REMOVE)
-			local keep = rowToggle(r, "keep", 74)
-			keep:SetPoint("RIGHT", del, "LEFT", -4, 0)
-			keep:SetText(d.x.keep and L.SHOP_KEPT or L.SHOP_KEEP)
-			keep:SetActive(d.x.keep)
-			keep:SetScript("OnClick", function() toggleKeep(e.rid) end)
-			btnTip(keep, L.SHOP_KEEP_TIP)
 			local plus = rowButton(r, "plus", 20, "+")
-			plus:SetPoint("RIGHT", keep, "LEFT", -6, 0)
+			plus:SetPoint("RIGHT", del, "LEFT", -6, 0)
 			plus:SetScript("OnClick", function() setCount(e.rid, (e.n or 1) + 1) end)
 			local minus = rowButton(r, "minus", 20, "-")
 			minus:SetPoint("RIGHT", plus, "LEFT", -2, 0)
 			minus:SetScript("OnClick", function() setCount(e.rid, (e.n or 1) - 1) end)
-			r.rightPad = 150
+			r.rightPad = 76
 			-- selbst herstellen, wenn ich das Rezept kann
-			if canCraft(e.rid, line) then
+			local maker = recMaker(e.rid, line)
+			local crafts = pr and pr.crafts or (e.n or 1)
+			-- liegt etwas fuer dieses Rezept in meiner Post (zb von einem Twink geschickt): zuerst holen
+			local need = {}
+			if crafts > 0 and maker and isMe(maker) then
+				for _, m in ipairs(NS.RecipeMats(e.rid) or {}) do need[m.id] = (need[m.id] or 0) + m.count * crafts end
+			end
+			if pr and (pr.own or 0) > 0 then need[pr.out] = (need[pr.out] or 0) + pr.own end
+			-- an mich unterwegs: liegt in meiner Post, zuerst holen
+			if pr and (pr.ship or 0) > 0 and isMe(e.by or "") then need[pr.out] = (need[pr.out] or 0) + pr.ship end
+			local inMail, anyMail = {}, false
+			for id, n in pairs(need) do
+				local bags = tonumber((NS.Stock(id))) or 0
+				if bags < n and mailCount(id) > 0 then
+					inMail[id] = n - bags
+					anyMail = true
+				end
+			end
+			if anyMail then
+				local cb = rowButton(r, "craft", 84, "")
+				cb:SetPoint("RIGHT", minus, "LEFT", -6, 0)
+				-- nur Anzeige: geholt wird mit dem einen Knopf oben (Aus Post holen)
+				btnColor(cb, 1, 0.82, 0)
+				cb:SetText(L.SHOP_IN_MAIL)
+				cb:Disable()
+				cb:SetAlpha(1)
+				cb:SetScript("OnClick", nil)
+				if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end
+				btnTip(cb, L.SHOP_IN_MAIL_TIP)
+				r.rightPad = 166
+			elseif crafts == 0 and pr and (pr.ship or 0) > 0 and (pr.own or 0) == 0 and (pr.tw or 0) == 0 then
+				-- unterwegs: beim Absender gruen "geschickt", beim Besteller "unterwegs" bis es in der Post ist
+				local mineOrder = isMe(e.by or "")
+				local cb = rowButton(r, "craft", 84, mineOrder and L.SHOP_ON_WAY or L.SHOP_SENT_BTN)
+				cb:SetPoint("RIGHT", minus, "LEFT", -6, 0)
+				btnColor(cb, 0.3, 1, 0.3)
+				cb:Disable()
+				cb:SetAlpha(1)
+				cb:SetScript("OnClick", nil)
+				if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end
+				btnTip(cb, mineOrder and L.SHOP_ON_WAY_TIP or L.SHOP_SHIPPED_TIP)
+				r.rightPad = 166
+			elseif crafts == 0 and e.by and not isMe(e.by) and pr and (pr.own or 0) > 0 then
+				-- fuer einen anderen Char bestellt und ich habe es: an ihn schicken
+				local cb = rowButton(r, "craft", 84, "")
+				cb:SetPoint("RIGHT", minus, "LEFT", -6, 0)
+				twinkButton(cb, e.by, L.SHOP_RET_MAIL, L.SHOP_RET_MAIL_TIP)
+				r.rightPad = 166
+			elseif crafts == 0 and pr and (pr.tw or 0) > 0 then
+				-- ist da, liegt aber noch bei einem Twink: der schickt es (bei ihm steht "An <mich>")
+				local cb = rowButton(r, "craft", 84, L.SHOP_FROM_TW_BTN)
+				cb:SetPoint("RIGHT", minus, "LEFT", -6, 0)
+				btnColor(cb, 0.85, 0.6, 1)
+				cb:Disable()
+				cb:SetAlpha(1)
+				cb:SetScript("OnClick", nil)
+				if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end
+				btnTip(cb, L.SHOP_FROM_TW_BTN_TIP)
+				r.rightPad = 166
+			elseif crafts == 0 then
+				-- alles schon da
+				local cb = rowButton(r, "craft", 84, L.SHOP_DONE_BTN)
+				cb:SetPoint("RIGHT", minus, "LEFT", -6, 0)
+				btnColor(cb, 0.3, 1, 0.3)
+				cb:Disable()
+				cb:SetAlpha(1)
+				cb:SetScript("OnClick", nil)
+				if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end
+				btnTip(cb, L.SHOP_DONE_BTN_TIP)
+				r.rightPad = 166
+			elseif maker and isMe(maker) then
 				local open = profOpen(line)
 				local cb = rowButton(r, "craft", 84, open and L.SHOP_CRAFT or L.SHOP_CRAFT_OPEN)
 				cb:SetPoint("RIGHT", minus, "LEFT", -6, 0)
-				cb:SetScript("OnClick", function() craftClick(e.rid, line, e.n or 1) end)
-				btnTip(cb, open and L.SHOP_CRAFT_TIP:format(e.n or 1) or L.SHOP_CRAFT_OPEN_TIP)
-				r.rightPad = 240
+				cb:Enable()
+				cb:SetAlpha(1)
+				cb:SetScript("OnClick", function() craftClick(e.rid, line, crafts) end)
+				btnTip(cb, open and L.SHOP_CRAFT_TIP:format(crafts) or L.SHOP_CRAFT_OPEN_TIP)
+				r.rightPad = 166
+			elseif maker then
+				-- kann nur ein Twink: grau "auf X", am Briefkasten "An X" zum Schicken
+				local cb = rowButton(r, "craft", 84, "")
+				cb:SetPoint("RIGHT", minus, "LEFT", -6, 0)
+				twinkButton(cb, maker)
+				r.rightPad = 166
 			elseif r.xb and r.xb.craft then
 				r.xb.craft:Hide()
 			end
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 				if link then pcall(GameTooltip.SetHyperlink, GameTooltip, link) else pcall(GameTooltip.SetSpellByID, GameTooltip, e.rid) end
-				GameTooltip:AddLine(d.x.keep and L.SHOP_KEPT_INFO or L.SHOP_CHAR_INFO, 0.6, 0.8, 1, true)
+				GameTooltip:AddLine(L.SHOP_LIST_INFO, 0.6, 0.8, 1, true)
 				GameTooltip:Show()
 			end)
 			-- Klick: im Berufe Fenster zum Rezept
@@ -494,22 +2325,138 @@ draw = function()
 		else
 			local t = d.t
 			local name = itemName(t.id)
+			local part = d.part or "buy"
 			r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", t.id) or 134400)
 			local mq = NS.Call("C_Item.GetItemQualityByID", t.id)
 			local q = QUALITY[type(mq) == "number" and mq or 1] or QUALITY[1]
 			r.text:SetText(t.need .. "x " .. name)
 			r.text:SetTextColor(q[1], q[2], q[3])
-			local stock = L.SHOP_STOCK:format(t.bags, t.bank) .. (t.guild and t.guild > 0 and L.SHOP_GUILD:format(t.guild) or "")
+			local stock = L.SHOP_STOCK:format(t.bags, t.bank) .. (t.mail > 0 and L.SHOP_MAIL_STOCK:format(t.mail) or "")
+
+				.. (t.guild and t.guild > 0 and L.SHOP_GUILD:format(t.guild) or "")
+			-- wer herstellt: bei mehreren eigenen Chars zum Anklicken (wechselt), sonst nur Text
+			local multi = part == "make" and t.opt and #t.opt.who > 1
+			if part == "make" and t.who and not multi then
+				stock = stock .. "  |cff66bbff" .. L.SHOP_MAKE_BY:format(nameOf(t.who)) .. "|r"
+			end
 			r.sub:SetText(stock)
-			if t.buy > 0 then
+			if part == "buy" and (t.tw or 0) > 0 then twLink(r, "m" .. t.id) end
+			-- muss gekauft werden, aber in der Gilde kann es jemand herstellen: Klick springt zum Rezept
+			if part == "buy" and t.buy > 0 then
+				local rid, gline, gwho = NS.RecipeFor(t.id)
+				if rid and gline and (gwho or 0) > 0 then
+					guildLink(r, rid, gline, gwho)
+				end
+			end
+			if multi then
+				local opt = t.opt
+				local cur = t.who or opt.who[1]
+				r.xb = r.xb or {}
+				local wl = r.xb.whoLink
+				if not wl then
+					wl = CreateFrame("Button", nil, r)
+					wl:SetHeight(14)
+					wl.t = wl:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+					wl.t:SetPoint("LEFT")
+					wl:SetScript("OnLeave", function(self)
+						self.t:SetAlpha(1)
+						GameTooltip:Hide()
+					end)
+					r.xb.whoLink = wl
+				end
+				wl.t:SetText("|cff66bbff" .. L.SHOP_MAKE_BY:format(nameOf(cur)) .. "|r |TInterface\\ChatFrame\\ChatFrameExpandArrow:10:10|t")
+				wl:SetWidth((wl.t:GetStringWidth() or 80) + 4)
+				local sw = r.sub.GetUnboundedStringWidth and r.sub:GetUnboundedStringWidth() or r.sub:GetStringWidth() or 0
+				wl:ClearAllPoints()
+				wl:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 33 + sw + 8, 3)
+				wl:SetScript("OnClick", function()
+					local nxt = opt.who[1]
+					for i, n in ipairs(opt.who) do
+						if n == cur then nxt = opt.who[i % #opt.who + 1] end
+					end
+					NS.db.shopWho = NS.db.shopWho or {}
+					NS.db.shopWho[t.id] = nxt
+					draw()
+				end)
+				wl:SetScript("OnEnter", function(self)
+					self.t:SetAlpha(0.7)
+					GameTooltip:SetOwner(self, "ANCHOR_TOP")
+					GameTooltip:AddLine(L.SHOP_WHO_TIP, 1, 1, 1, true)
+					GameTooltip:Show()
+				end)
+				wl:Show()
+			end
+			if part == "buy" and t.buy > 0 then
 				r.right:SetText(L.SHOP_BUY:format(t.buy))
 				r.right:SetTextColor(1, 0.4, 0.4)
 				if t.price then
 					r.price:SetText(NS.Money(t.price * t.buy) .. (t.vendor and " |cffd0b070H|r" or ""))
 				end
+			elseif part == "make" then
+				r.right:SetText(L.SHOP_MAKE:format(t.make))
+				r.right:SetTextColor(0.4, 0.75, 1)
+				if t.costMake and t.costMake > 0 then r.price:SetText("|cff808080" .. NS.Money(t.costMake) .. "|r") end
+			elseif (t.fromTw or 0) > 0 then
+				-- kommt von Twinks: die schicken es (bei ihnen steht dann "An <mich>")
+				local who = {}
+				for k, items in pairs(p.pull or {}) do
+					if items[t.id] then who[#who + 1] = nameOf(k) end
+				end
+				table.sort(who)
+				r.right:SetText(L.SHOP_FROM_TW:format(t.fromTw, #who > 0 and table.concat(who, ", ") or "Twinks"))
+				r.right:SetTextColor(0.85, 0.6, 1)
 			else
 				r.right:SetText(L.SHOP_OK)
 				r.right:SetTextColor(0.3, 1, 0.3)
+			end
+			-- kann ein eigener Char es herstellen: Selbst oder Kaufen, wer, Herstellen
+			local opt = t.opt
+			if opt then
+				local modes = NS.db.shopMode or {}
+				local mode = modes[t.id]
+				local mb = rowToggle(r, "mode", 60)
+				mb:SetPoint("RIGHT", -4, 0)
+				mb:SetText(t.make > 0 and L.SHOP_MODE_MAKE or L.SHOP_MODE_BUY)
+				mb:SetActive(mode ~= nil)
+				mb:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+				mb:SetScript("OnClick", function(_, btn)
+					NS.db.shopMode = NS.db.shopMode or {}
+					if btn == "RightButton" then
+						NS.db.shopMode[t.id] = nil
+					else
+						NS.db.shopMode[t.id] = t.make > 0 and "buy" or "make"
+					end
+					draw()
+				end)
+				mb:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_TOP")
+					GameTooltip:AddLine(L.SHOP_MODE_HEAD, 1, 0.82, 0)
+					GameTooltip:AddDoubleLine(L.SHOP_MODE_BUYC, t.costBuy and NS.Money(t.costBuy) or "?", 1, 1, 1, 1, 1, 1)
+					GameTooltip:AddDoubleLine(L.SHOP_MODE_MAKEC, t.costMake and NS.Money(t.costMake) or "?", 1, 1, 1, 1, 1, 1)
+					GameTooltip:AddLine(mode and L.SHOP_MODE_FIXED or L.SHOP_MODE_AUTO, 0.6, 0.8, 1, true)
+					GameTooltip:Show()
+				end)
+				mb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				-- Herstellen mit dem Char, mit dem ich spiele. Ist ein Twink gewaehlt: grau "auf <Twink>"
+				local st = t.step
+				local w = 66
+				if part == "make" and st and t.who then
+					local cb = rowButton(r, "mcraft", 84, "")
+					cb:SetPoint("RIGHT", mb, "LEFT", -4, 0)
+					if isMe(t.who) then
+						local open = profOpen(st.line)
+						cb:SetText(open and L.SHOP_CRAFT or L.SHOP_CRAFT_OPEN)
+						cb:Enable()
+						cb:SetAlpha(1)
+						cb:SetScript("OnClick", function() craftClick(st.rid, st.line, st.crafts) end)
+						btnTip(cb, open and L.SHOP_CRAFT_TIP:format(st.crafts) or L.SHOP_CRAFT_OPEN_TIP)
+					else
+						twinkButton(cb, t.who)
+					end
+					w = w + 88
+				end
+				-- Menge und Preis ruecken links neben die Knoepfe
+				r.rightPad = w
 			end
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -517,11 +2464,17 @@ draw = function()
 				if t.price then
 					GameTooltip:AddLine((t.vendor and (t.vendor == "est" and L.COST_VENDOR_EST or L.COST_VENDOR) or L.COST_EACH):format(NS.Money(t.price)), 1, 1, 1)
 				end
+				if t.make > 0 and t.who then GameTooltip:AddLine(L.SHOP_MAKE_INFO:format(t.make, t.who), 0.4, 0.75, 1, true) end
+				-- wo es bei den Twinks liegt
+				for _, e in ipairs(NS.TwinkStock(t.id)) do
+					GameTooltip:AddDoubleLine(nameOf(e.name), table.concat(e.where, "  "), 0.85, 0.6, 1, 0.8, 0.8, 0.8)
+				end
+				if (t.fromTw or 0) > 0 then GameTooltip:AddLine(L.SHOP_FROM_TW_TIP, 0.85, 0.6, 1, true) end
 				GameTooltip:Show()
 			end)
 		end
 	end, L.SHOP_EMPTY)
-	if #ents == 0 then
+	if #ents == 0 and #p.cons == 0 then
 		foot:SetText("")
 		foot2:SetText("")
 	else
@@ -547,6 +2500,18 @@ function NS.ToggleShop()
 	if shop:IsShown() then shop:Hide() else NS.ShowShop() end
 end
 shop:SetScript("OnSizeChanged", function() draw() end)
+-- Briefkasten auf oder zu: "An <Twink>" oder grau "auf <Twink>" gleich nachziehen
+local lastSend, sendTick = nil, 0
+shop:SetScript("OnUpdate", function(_, el)
+	sendTick = sendTick + el
+	if sendTick < 0.5 then return end
+	sendTick = 0
+	local now = sendReady()
+	if now ~= lastSend then
+		lastSend = now
+		draw()
+	end
+end)
 
 ------------------------------------------------------------
 -- Hergestellt: runterzaehlen. Beim neuen Einloggen ist der Zettel des Chars leer
@@ -569,7 +2534,15 @@ local function crafted(spellID)
 			end
 		end
 	end
-	if e then setCount(e.rid, (e.n or 1) - 1) end
+	if e then
+		-- fuer einen anderen eigenen Char bestellt: das Ergebnis merken, damit es zurueckgeschickt werden kann
+		if e.by and NS.Short(e.by) ~= NS.Short(me()) then
+			local _, out, qMin = NS.RecipeMats(e.rid)
+			if out then addReturn(e.by, out, tonumber(qMin) or 1) end
+		end
+		e.made = (e.made or 0) + 1
+		setCount(e.rid, (e.n or 1) - 1)
+	end
 end
 local pending
 local ev = CreateFrame("Frame")
@@ -577,21 +2550,94 @@ ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("BANKFRAME_OPENED")
 ev:RegisterEvent("BANKFRAME_CLOSED")
+ev:RegisterEvent("MERCHANT_SHOW")
+ev:RegisterEvent("MERCHANT_CLOSED")
+ev:RegisterEvent("MAIL_SHOW")
+ev:RegisterEvent("MAIL_CLOSED")
+ev:RegisterEvent("MAIL_INBOX_UPDATE")
+ev:RegisterEvent("MAIL_SEND_SUCCESS")
+ev:RegisterEvent("MAIL_FAILED")
+pcall(ev.RegisterEvent, ev, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
 pcall(ev.RegisterEvent, ev, "TRADE_SKILL_SHOW")
 pcall(ev.RegisterEvent, ev, "TRADE_SKILL_CLOSE")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
+	-- der Zettel bleibt beim Einloggen, wie er war. Was an diesen Char geschickt wurde, ist jetzt bei ihm
 	if event == "PLAYER_ENTERING_WORLD" then
-		-- neu eingeloggt (nicht nur /reload): der Zettel dieses Chars faengt leer an
-		if a1 == true and NS.db then
-			NS.db.shopChar = NS.db.shopChar or {}
-			NS.db.shopChar[me()] = {}
-		end
+		if NS.db and NS.db.shopSent then NS.db.shopSent[me()] = nil end
+		-- die eigenen Wuensche an die Twinks werden beim ersten Zeichnen neu gerechnet
+		if NS.db and NS.db.shopPull then NS.db.shopPull[NS.Short(me())] = nil end
 		return
 	end
 	if event == "BANKFRAME_OPENED" then bankOpen = true end
 	if event == "BANKFRAME_CLOSED" then bankOpen = false end
+	if event == "MERCHANT_SHOW" then merchOpen = true end
+	if event == "MERCHANT_CLOSED" then merchOpen = false end
+	-- Versand bestaetigt oder abgelehnt (zb falscher Name)
+	if event == "MAIL_SEND_SUCCESS" and sentInfo then
+		print(NS.CHAT_PROF .. L.SHOP_SEND_DONE:format(sentInfo[1], sentInfo[2]))
+		-- zuerst Zurueckgeschicktes, dann Bestellungen (die sind damit erledigt und gehen vom Zettel),
+		-- dann was er von mir wollte, der Rest zaehlt als geschickt
+		for iid, n in pairs(sentInfo.items or {}) do
+			local who = sentInfo.who
+			local r = NS.db.shopReturn and NS.db.shopReturn[who] and NS.db.shopReturn[who][iid] or 0
+			local a = math.min(n, r)
+			if a > 0 then subReturn(who, iid, a) end
+			n = n - a
+			for _, x in ipairs(entries()) do
+				if n <= 0 then break end
+				local e = x.e
+				if e.by and NS.Short(e.by) == NS.Short(who) then
+					local _, outId, qMin = NS.RecipeMats(e.rid)
+					if outId == iid then
+						-- erst unterwegs: vom Zettel geht es, wenn der Besteller es aus der Post holt
+						local yield = math.max(1, tonumber(qMin) or 1)
+						local room = (e.n or 1) * yield - (e.shipped or 0)
+						local done = math.min(room, n)
+						if done > 0 then
+							n = n - done
+							e.shipped = (e.shipped or 0) + done
+						end
+					end
+				end
+			end
+			local pi = pullItems(who)
+			local b = math.min(n, pi and pi[iid] or 0)
+			if b > 0 then subPull(who, iid, b) end
+			n = n - b
+			if n > 0 then addSent(who, iid, n) end
+		end
+		local cb = sentInfo.after
+		sentInfo = nil
+		if cb then C_Timer.After(0.6, function() cb(true) end) end
+	elseif event == "MAIL_FAILED" and sentInfo then
+		print(NS.CHAT_PROF .. L.SHOP_SEND_FAILED:format(sentInfo[1]))
+		local cb = sentInfo.after
+		sentInfo = nil
+		if cb then cb(false) end
+	end
+	if event == "MAIL_SHOW" then
+		mailOpen = true
+		mailFrameSeen = false
+		C_Timer.After(0.5, function() mailFrameSeen = mailOpen and MailFrame and MailFrame:IsShown() or false end)
+		local x, y, map = myPos()
+		mailPos = x and { x, y, map } or nil
+	end
+	if event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+		local t = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo
+		if t and a1 == t then
+			mailOpen = false
+			mailBtn:Hide()
+		end
+		return
+	end
+	if event == "MAIL_CLOSED" then
+		mailOpen = false
+		mailBtn:Hide()
+	end
+	-- Post neu lesen, solange der Briefkasten offen ist (auch wenn von Hand genommen wird)
+	if (event == "MAIL_INBOX_UPDATE" or event == "MAIL_SHOW") and mailOpen and not taking then scanMail() end
 	if event == "UNIT_SPELLCAST_SUCCEEDED" then
 		if a1 == "player" and NS.ShopCount() > 0 then pcall(crafted, a3) end
 		return
@@ -604,3 +2650,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 		draw()
 	end)
 end)
+
+-- Teile des Zettels fuer den Rundgang (Test Addon)
+function NS.ShopParts()
+	return { shop = shop, bankBtn = bankBtn, merchBtn = merchBtn, mailBtn = mailBtn, auct = auct, list = list, clearBtn = clearBtn, sendAllBtn = sendAllBtn }
+end

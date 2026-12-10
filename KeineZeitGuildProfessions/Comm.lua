@@ -84,6 +84,12 @@ local function encodeChar(name, c)
 			end
 			out[#out + 1] = ("P%d.%d.%d.%s.%s"):format(line, p.rank or 0, p.max or 0, to36(p.scanned), table.concat(enc, ","))
 		end
+		-- Spezialisierungen (ab 1.4.2, aeltere Versionen ueberspringen den Teil)
+		if type(c.spec) == "table" and #c.spec > 0 then
+			local sp = {}
+			for i, id in ipairs(c.spec) do sp[i] = to36(id) end
+			out[#out + 1] = "S" .. table.concat(sp, ",")
+		end
 		local cds = {}
 		if db.myChars[name] == nil or db.opts.shareCD ~= false then
 			for id, finish in pairs(c.cds or {}) do cds[#cds + 1] = to36(id) .. "." .. to36(finish) end
@@ -121,6 +127,13 @@ local function decodeChar(text)
 			end
 		elseif kind == "C" then
 			for id, finish in body:gmatch("(%w+)%.(%w+)") do c.cds[from36(id)] = from36(finish) end
+		elseif kind == "S" then
+			local sp = {}
+			for d in body:gmatch("%w+") do
+				local id = from36(d)
+				if NS.SPEC_LINE and NS.SPEC_LINE[id] and #sp < 8 then sp[#sp + 1] = id end
+			end
+			c.spec = #sp > 0 and sp or nil
 		end
 	end
 	return f[1], c
@@ -735,7 +748,7 @@ end
 local TAG = "KeineZeitGP1 "
 local pq, lastSend = {}, 0
 local function sendPing(kind)
-	if not NS.db or not NS.db.multiGuild then return end
+	if not NS.db or not NS.db.multiGuild or NS.demoWorld then return end
 	for g, mode in pairs(wanted()) do
 		local name = chans[g]
 		-- melden nur, wo man nicht Mitglied ist (in der eigenen Gilde sieht man es an der Gildenliste)

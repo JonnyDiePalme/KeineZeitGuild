@@ -275,7 +275,8 @@ syncBtn:SetScript("OnClick", function()
 end)
 G.Tip(syncBtn, function() return L.GB_SYNC_TIP end)
 local helpBtn = G.MakeButton(page, 24, 22)
-helpBtn:SetPoint("TOPRIGHT", G.MainWin, "TOPRIGHT", -4, -30)
+-- oben in der Knopfzeile, darunter der Knopf der Einfuehrung (Grundaddon)
+helpBtn:SetPoint("TOPRIGHT", G.MainWin, "TOPRIGHT", -4, -15)
 helpBtn:SetText("?")
 local function toggle(which)
 	if state.tab == which then
@@ -1377,6 +1378,13 @@ end)
 page:SetScript("OnHide", function() fmenu:Hide() end)
 page:SetScript("OnSizeChanged", function() if page:IsShown() then draw() end end)
 
+-- fuer die Einfuehrung (Tour.lua)
+function GB.TourParts()
+	return { page = page, listTabs = listTabs, listItems = listItems, searchBox = searchBox, fltBtn = fltBtn, fmenu = fmenu,
+		markBtn = markBtn, logBtns = logBtns, modeBtns = modeBtns, backBtn = backBtn, exportBtn = exportBtn,
+		listLog = listLog, listStats = listStats, rangeBtns = rangeBtns, syncBtn = syncBtn, helpBtn = helpBtn,
+		histBox = histBox, state = state, listFlt = listFlt }
+end
 G.AddModule({
 	key = "bank",
 	order = 2,

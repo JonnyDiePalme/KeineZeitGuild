@@ -4,7 +4,7 @@ local L = NS.L
 
 local win = NS.MainWin
 local page = CreateFrame("Frame", nil, win)
-page:SetPoint("TOPLEFT", NS.MAIN_LEFT, -NS.MAIN_TOP)
+page:SetPoint("TOPLEFT", NS.MAIN_LEFT, -NS.MAIN_TOP - (NS.PROF_TOP_EXTRA or 0))
 page:SetPoint("BOTTOMRIGHT", -8, NS.MAIN_BOTTOM)
 page:Hide()
 NS.OptionsPage = page
@@ -307,7 +307,7 @@ NS.RefreshOptions = function() refresh() end
 -- Hilfe Seite im Hauptfenster
 ------------------------------------------------------------
 local help = NS.Panel(win)
-help:SetPoint("TOPLEFT", NS.MAIN_LEFT, -NS.MAIN_TOP)
+help:SetPoint("TOPLEFT", NS.MAIN_LEFT, -NS.MAIN_TOP - (NS.PROF_TOP_EXTRA or 0))
 help:SetPoint("BOTTOMRIGHT", -8, NS.MAIN_BOTTOM)
 help:Hide()
 NS.HelpPage = help
@@ -328,6 +328,8 @@ local HELP_IMG = {
 	mitglieder_elvui = { w = 1024, h = 326, u = 1, v = 0.6367 },
 	mitglieder_classic = { w = 1024, h = 326, u = 1, v = 0.6367 },
 }
+-- neue Bilder aus dem Test Addon (HilfeBilder.lua, schreibt zusatz tools\screenshots_zuschneiden.py)
+for k, v in pairs(NS.PROF_HELP_IMG or {}) do HELP_IMG[k] = v end
 local hTexts, hImages = {}, {}
 
 local function layoutHelp()
@@ -389,4 +391,9 @@ NS.RefreshHelp = function()
 	C_Timer.After(0.05, function()
 		if help:IsShown() then layoutHelp() end
 	end)
+end
+
+-- Teile der Einstellungen fuer den Rundgang (Test Addon)
+function NS.OptParts()
+	return { wBox = wBox, hMain = hMain, rows = rows }
 end

@@ -1744,3 +1744,9 @@ T.Register({
 	desc = function() return L.RB_DESC end,
 	enable = function(on) R.Enable(on) end,
 })
+
+-- fuer die Einfuehrung (Tour.lua)
+function R.TourParts()
+	return { state = state, partBtns = partBtns, specBtn = specBtn, search = search, list = list, cShow = cShow,
+		cRaid = cRaid, cDung = cDung, cAll = cAll, lockBtn = lockBtn, resetBtn = resetBtn, prevBtn = prevBtn }
+end

@@ -63,6 +63,9 @@ local VENDOR_ITEMS = {
 	[4399] = true, [4400] = true, [4470] = true, [11291] = true, [6217] = true,         -- Schaefte, Holz, Kupferrute
 }
 NS.VENDOR_ITEMS = VENDOR_ITEMS
+-- bekannte Haendler Preise pro Stueck, wo das Vierfache nicht stimmt
+-- (Magieerfuellte Phiole: 5 Stueck fuer 2 Gold, verkauft wird sie fuer 15 Silber)
+local VENDOR_KNOWN = { [18256] = 4000 }
 local function vendorDB()
 	if not NS.db then return nil end
 	NS.db.vendor = NS.db.vendor or {}
@@ -75,6 +78,7 @@ function NS.VendorPrice(itemID)
 	-- die Tools lernen auch Haendler Preise
 	local t = KeineZeitGuildToolsDB and KeineZeitGuildToolsDB.vendor
 	if type(t) == "table" and ok(t[itemID]) then return t[itemID] end
+	if VENDOR_KNOWN[itemID] then return VENDOR_KNOWN[itemID], "est" end
 	if VENDOR_ITEMS[itemID] then
 		local sell = select(11, NS.Call("C_Item.GetItemInfo", itemID))
 		if not ok(sell) then sell = select(11, NS.Call("GetItemInfo", itemID)) end
@@ -82,17 +86,30 @@ function NS.VendorPrice(itemID)
 	end
 	return nil
 end
+-- Ware Nummer i beim offenen Haendler: Item, Preis pro Kauf, Stueck pro Kauf, Vorrat (-1 = unbegrenzt), andere Waehrung
+-- Neuer Client: C_MerchantFrame.GetItemInfo (Tabelle), alter: GetMerchantItemInfo
+function NS.MerchantItem(i)
+	local price, qty, avail, ext
+	local info = NS.Call("C_MerchantFrame.GetItemInfo", i)
+	if type(info) == "table" then
+		price, qty, avail, ext = info.price, info.stackCount, info.numAvailable, info.hasExtendedCost
+	else
+		local _, _, p, q, a, _, _, e = NS.Call("GetMerchantItemInfo", i)
+		price, qty, avail, ext = p, q, a, e
+	end
+	local id = NS.Call("GetMerchantItemID", i)
+	if type(id) ~= "number" then
+		local link = NS.Call("GetMerchantItemLink", i)
+		id = type(link) == "string" and not NS.Secret(link) and tonumber(link:match("item:(%d+)")) or nil
+	end
+	return id, price, qty, avail, ext
+end
 local function scanMerchant()
 	local v = vendorDB()
 	local n = NS.Call("GetMerchantNumItems")
 	if not v or type(n) ~= "number" then return end
 	for i = 1, n do
-		local _, _, price, qty, avail, _, _, ext = NS.Call("GetMerchantItemInfo", i)
-		local id = NS.Call("GetMerchantItemID", i)
-		if type(id) ~= "number" then
-			local link = NS.Call("GetMerchantItemLink", i)
-			id = type(link) == "string" and not NS.Secret(link) and tonumber(link:match("item:(%d+)")) or nil
-		end
+		local id, price, qty, avail, ext = NS.MerchantItem(i)
 		-- nur normale Ware ohne Begrenzung (keine Abzeichen, keine begrenzten Rezepte)
 		if id and ok(price) and not ext and (avail == -1 or avail == nil) then
 			v[id] = price / math.max(1, type(qty) == "number" and qty or 1)

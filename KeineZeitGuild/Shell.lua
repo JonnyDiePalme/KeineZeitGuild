@@ -259,6 +259,8 @@ local function makeList(parent, rowH, twoLine)
 	-- nur die Zeilen im sichtbaren Bereich (mit Puffer) bekommen ein Element. Die Hoehe jeder Zeile wird gemerkt,
 	-- unbekannte zaehlen mit der Standardhoehe. So bleibt es auch bei 500 Rezepten fluessig
 	local pool, used = {}, {}
+	-- sichtbare Zeilen, fuer den Rundgang (Maus zu einer Zeile fahren)
+	list.used = used
 	local function newRow()
 		local r
 		r = CreateFrame("Button", nil, content)
@@ -497,7 +499,10 @@ local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 title:SetPoint("LEFT", logo, "RIGHT", 8, 0)
 
 local close = NS.MakeClose(win)
-close:SetPoint("TOPRIGHT", 2, 2)
+-- etwas hoeher und kleiner: darunter hat oben rechts das ? der Teile Platz
+close:SetSize(24, 24)
+close:SetPoint("TOPRIGHT", 2, 6)
+close:SetHitRectInsets(0, 0, 0, 6)
 
 -- Klappfenster (Filter, Menues): alle gleich gebaut. Fester dunkler Grund, damit nichts durchscheint,
 -- und immer ueber dem Fenster, auch wenn es in OneForAll liegt
@@ -596,11 +601,14 @@ end)
 win:HookScript("OnHide", function() guildMenu:Hide() end)
 tip(guildBtn, function() return L.GUILD_VIEW_TIP end)
 
+
 local shell = { module = nil, cur = nil }
 local refresh
 
 -- der Knopf Einstellungen gehoert immer zum gerade gewaehlten Teil
 local setBtn = NS.MakeButton(win, 120, 22)
+-- fuer den Rundgang (Test Addon)
+NS.GuildBtn, NS.SetBtn = guildBtn, setBtn
 setBtn:SetPoint("TOPRIGHT", -34, -15)
 setBtn:SetScript("OnClick", function()
 	local m = shell.cur
@@ -667,6 +675,13 @@ local function drawRail()
 	end
 end
 
+-- Knopf eines Teils in der Leiste (fuer die Einfuehrungen)
+function NS.RailButton(key)
+	for i, m in ipairs(modules) do
+		if m.key == key then return modButtons[i] end
+	end
+end
+
 -- Ein Teil traegt sich ein:
 -- key      eindeutiger Name
 -- icon     viereckiges Bild fuer die Leiste
@@ -684,7 +699,8 @@ function NS.AddModule(m)
 	if m.frame then
 		m.frame:SetParent(win)
 		m.frame:ClearAllPoints()
-		m.frame:SetPoint("TOPLEFT", win, "TOPLEFT", LEFT, -54)
+		-- oben rechts Platz fuer das ? und darunter den Knopf der Einfuehrung
+		m.frame:SetPoint("TOPLEFT", win, "TOPLEFT", LEFT, -68)
 		m.frame:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -8, 8)
 		m.frame:Hide()
 	end
@@ -702,7 +718,8 @@ function NS.CurrentModule() return shell.cur and shell.cur.key or shell.module e
 NS.Window = win
 NS.Open = function(key)
 	if key then shell.module = key end
-	if NS.Hosted() then
+	-- ist das eigene Fenster schon offen, bleibt es dort (nicht nach OneForAll springen)
+	if NS.Hosted() and not (win:IsShown() and not docked) then
 		-- Teile ohne Karte (Allgemein) laufen im eigenen Fenster
 		if NS.HasCard(shell.module) then
 			NS.OpenInOFA(shell.module)
@@ -1185,6 +1202,11 @@ local function drawGeneral()
 	histText:SetText(table.concat(out, "\n"))
 	histChild:SetHeight(math.max(10, (histText:GetStringHeight() or 10) + 12))
 end
+-- fuer die Einfuehrung Mitglieder und Allgemein
+function NS.GeneralParts()
+	return { lang = langBtns, theme = themeBtns, minus = minus, plus = plus, reset = resetBtn, minimap = mmCheck,
+		ofa = ofaCheck, hist = histBtn, err = errBg }
+end
 NS.AddModule({ key = "general", bottom = true, icon = "Interface\\Icons\\INV_Misc_Gear_01",
 	name = function() return L.GENERAL end, frame = gen, refresh = drawGeneral })
 
@@ -1337,7 +1359,7 @@ function NS.ShowNews(seen)
 			fs:SetPoint("TOPLEFT", 4, -y)
 			fs:Show()
 			y = y + (fs:GetStringHeight() or 20) + 8
-			local im = b.img and NEWS_IMG[b.img]
+			local im = b.img and (NEWS_IMG[b.img] or (NS.NEWS_IMG_EXTRA or {})[b.img])
 			if im then
 				ii = ii + 1
 				local tex = newsImgs[ii]

@@ -988,7 +988,8 @@ local draws = {}
 -- Hilfe: "?" oben rechts wie bei Berufe und Gildenbank, zeigt die Hilfe zum gewaehlten Tool
 ------------------------------------------------------------
 local helpBtn = G.MakeButton(page, 24, 22)
-helpBtn:SetPoint("TOPRIGHT", G.MainWin, "TOPRIGHT", -4, -30)
+-- oben in der Knopfzeile, darunter der Knopf der Einfuehrung (Grundaddon)
+helpBtn:SetPoint("TOPRIGHT", G.MainWin, "TOPRIGHT", -4, -15)
 helpBtn:SetText("?")
 helpBtn:SetScript("OnClick", function()
 	state.help = not state.help
@@ -1016,6 +1017,8 @@ for _, k in ipairs({ "cp", "cs", "cscraft", "rb", "lr" }) do
 end
 -- Import Fenster der Loot Regeln, in Originalgroesse
 for _, look in ipairs({ "elvui", "classic" }) do HELP_IMG["lrimp_" .. look] = { w = 790, h = 705, u = 0.7715, v = 0.6885 } end
+-- neue Bilder aus dem Test Addon (HilfeBilder.lua, schreibt zusatz tools\screenshots_zuschneiden.py)
+for k, v in pairs(G.TOOLS_HELP_IMG or {}) do HELP_IMG[k] = v end
 local function drawHelp()
 	local all = L.KT_HELP
 	local secs = type(all) == "table" and (all[state.sel] or all.__set) or {}
@@ -1144,3 +1147,11 @@ G.AddModule({
 	end,
 	settingsOn = function() return state.sel == "__set" end,
 })
+
+-- fuer die Einfuehrungen (Tour.lua)
+function T.UI.TourParts()
+	return { state = state, listTools = listTools, helpBtn = helpBtn, setBtn = setBtn, setBtns = setBtns,
+		autoCheck = autoCheck, useBtn = useBtn, raidBtn = raidBtn, sendBtn = sendBtn, rowsPanel = rowsPanel,
+		rowsContent = rowsContent, wsBtn = wsBtn, side = side, raidPop = raidPop, wsPop = wsPop, picker = picker,
+		pickBack = pickBack, cpPage = cpPage }
+end

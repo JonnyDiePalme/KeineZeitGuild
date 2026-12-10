@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.2
+- New: tours for Professions, Members with General, Guild bank and the tools Consumables, Raid consumables, Raid buffs and Loot rules. The arrow button below the ? at the top right shows everything step by step with made up demo data. Nothing is sent and none of your data changes
+- Professions: specializations (weaponsmith with master swordsmith, hammersmith and axesmith, armorsmith, dragonscale, elemental and tribal leatherworking, gnomish and goblin engineering). Click them under the profession on the left to see only the people who have it and only the recipes that need it. Also in the search filter, as an icon next to the skill and on the profession icon in members. Recipes from plans are recognized in game from the plan tooltip
+- Professions: drag the columns wider or narrower with the mouse, the width is remembered (right click = default)
+- Shopping list: new Buy here button at the vendor, buys exactly what is still missing. Imbued vials show the right vendor price, vendor prices are read correctly on the current client
+- Shopping list: crafting chains. If one of your chars can make a material (ore to bars, cloth to bolts, also long chains), the list works out whether buying or making it is cheaper, switchable per item, pick which char crafts and craft it with one button. Split into Materials and Intermediates (in crafting order, with the parts listed below in small), both foldable
+- Shopping list: one list for all your chars that stays saved, also after logout. Keep is gone, instead there is Clear all (with a question first)
+- Shopping list: if one of your alts crafts something, the button at the mailbox sends it everything it needs from your bags (split to the exact amount, max 12 attachments per mail, asks first). What was sent is remembered. Once the alt crafted it, Back to sends the result to the char who ordered it
+- Shopping list: tabs All, Recipes and Consumables (only filter what is shown, everything is calculated together). Materials to buy that someone in the guild can craft show Guild, a click jumps to the recipe in Professions
+- Shopping list: merged with the consumables shopping list. Missing consumables show as their own part and run like materials (vendor, mail, crafting yourself, alts). Alts keep their own consumables unless you allow it per item. The consumables button and menu open this list
+- Shopping list: bags, bank and mail of your alts count too (needs the Tools, they remember every char). The alt shows To <you> and sends it with one click at the mailbox. If an alt already has the finished item, less is crafted
+- Shopping list: mail counts too. At the mailbox the list reads what is in your mail, and Take from mail takes only the attachments that are still missing (whole stacks, never COD)
+- Professions: help updated with specializations and the shopping list
+- Consumables: the on screen window option is now "only show what is not green" and uses your Yellow below limit, so a few missing no longer show up
+- The ? of every part now sits in the top row, the tour arrow right below it
+- Loot Rules: Keep also counts equipped items and those in the bank. Selling tries again when an item was not loaded yet and reports items that cannot be sold
+- Professions: unlearned professions of people without the addon disappear again
+
 ## 1.4.1
 - New tool Loot Rules: items go on a list with a rule. In the game's roll window it picks need, greed or pass automatically, sells it at the next vendor, or deletes it from your bags with a button (never epics, warning before deleting valuable items). Groups you can switch on and off and drag items into, exceptions per char, share and import lists as text with search and filter. List for all chars or per char, sortable by added, name, rule or rarity. Keep a number of an item in your bags and sell or delete the rest
 - Tools: drag the tools on the left into your own order

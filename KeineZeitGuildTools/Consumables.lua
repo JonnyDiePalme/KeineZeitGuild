@@ -411,6 +411,26 @@ function C.Plan()
 	return out
 end
 
+-- fuer den Einkaufszettel der Berufe: was fehlt (Item, Menge, wird es hergestellt)
+function C.ZettelNeeds()
+	local out = {}
+	-- Consumables in den Tools ausgeschaltet: nichts davon auf den Zettel
+	if T.Enabled and not T.Enabled("cs") then return out end
+	for _, it in ipairs(C.Plan().items) do
+		-- rec: Rezept (auch von Gildies, dann mit Handeln), buyCheaper: fertig kaufen ist billiger als die Mats
+		out[#out + 1] = { id = it.id, miss = it.miss, crafts = it.crafts, rec = it.rec, price = it.price,
+			matCost = it.matCost, buyCheaper = it.buyCheaper }
+	end
+	return out
+end
+-- mit den Berufen gibt es nur einen Einkaufszettel: dann der, sonst das eigene Fenster
+local function zettel() return G.ToggleShop and G.ShowShop and _G.KeineZeitGPShop end
+function C.ShopShown()
+	local z = zettel()
+	if z then return z:IsShown() end
+	return C.Shop and C.Shop:IsShown()
+end
+
 ------------------------------------------------------------
 -- An Auctionator: fehlende Mats (und was nicht herstellbar ist) als Einkaufsliste
 ------------------------------------------------------------
@@ -560,17 +580,9 @@ local function scan(bags)
 	end
 	return out
 end
-local function bagList()
-	local t = {}
-	for b = 0, NUM_BAG_SLOTS or 4 do t[#t + 1] = b end
-	return t
-end
-local function bankList()
-	local t = { BANK_CONTAINER or -1 }
-	local first = (NUM_BAG_SLOTS or 4) + 1
-	for b = first, first + (NUM_BANKBAGSLOTS or 6) - 1 do t[#t + 1] = b end
-	return t
-end
+-- Taschen mit Reagenzientasche, Bank Taschen danach (Grundfenster)
+local function bagList() return G.BagIds() end
+local function bankList() return G.BankBagIds() end
 function C.ScanBags()
 	local m = C.MyInv()
 	if not m then return end
@@ -621,6 +633,8 @@ function C.Elsewhere(id)
 	elseCache[id] = n
 	return n
 end
+-- alle gemerkten Chars dieses Kontos (Name -> Taschen, Bank, Post), zb fuer gleiche Vornamen
+function C.AllChars() return invRoot() or {} end
 -- Wo liegt was: { { who, where, n }, ... }, dieser Char zuerst
 function C.Where(id)
 	local out = {}
@@ -731,7 +745,7 @@ function C.FillTrade()
 	local placed = 0
 	for id, n in pairs(need) do
 		local rest = n - (g[id] or 0) - (inWin[id] or 0)
-		for bag = 0, 4 do
+		for _, bag in ipairs(G.BagIds()) do
 			for slot = 1, numSlots(bag) do
 				if rest <= 0 or #free == 0 then break end
 				local iid, cnt, locked = bagInfo(bag, slot)
@@ -969,8 +983,9 @@ function C.LayoutWin()
 			local b = C.Have(id)
 			if b > most then showId, most = id, b end
 		end
-		-- nur was fehlt: genug in den Taschen faellt raus
-		if not (o.missing and bags >= (e.want or 0)) then
+		-- nur was fehlt: ab "Gelb unter" (ab da gruen) in den Taschen faellt raus, ein paar weniger stoeren nicht
+		local enough = (e.want or 0) <= 0 or bags * 100 / e.want >= (db().yellow or 70)
+		if not (o.missing and enough) then
 			n = n + 1
 			local v = icons[n] or makeIcon(n)
 			v:SetSize(size, size)
@@ -1015,7 +1030,7 @@ local function menuEntries()
 	local o = d and d.win
 	local out = {}
 	out[#out + 1] = { text = (o and o.show) and L.CS_MENU_HIDE or L.CS_MENU_SHOW, fn = function() C.ToggleWin() end }
-	out[#out + 1] = { text = (C.Shop and C.Shop:IsShown()) and L.CS_MENU_SHOP_HIDE or L.CS_MENU_SHOP, fn = function() if C.ToggleShop then C.ToggleShop() end end }
+	out[#out + 1] = { text = C.ShopShown() and L.CS_MENU_SHOP_HIDE or L.CS_MENU_SHOP, fn = function() if C.ToggleShop then C.ToggleShop() end end }
 	for s = 1, 2 do
 		local name = P.SpecName and P.SpecName(s)
 		local t = P.SpecLabel(s)
@@ -1099,7 +1114,7 @@ function C.FillTradeFor(id)
 	local placed = 0
 	for _, m in ipairs(it.rec.mats) do
 		local rest = m.count * it.crafts - (inWin[m.id] or 0)
-		for bag = 0, 4 do
+		for _, bag in ipairs(G.BagIds()) do
 			for slot = 1, numSlots(bag) do
 				if rest <= 0 or #free == 0 then break end
 				local iid, cnt, locked = bagInfo(bag, slot)
@@ -1181,6 +1196,9 @@ shopArea:SetPoint("BOTTOMRIGHT", -2, 18)
 local shopList = G.MakeList(shopArea, 34, true)
 
 function C.DrawShop()
+	-- mit den Berufen: deren Zettel nachfuehren
+	local z = zettel()
+	if z and z:IsShown() and G.DrawShop then pcall(G.DrawShop) end
 	if not shop:IsShown() then return end
 	shopTitle.text:SetText(L.CS_SHOP_TITLE)
 	shopAuct:SetText(L.CS_AUCT)
@@ -1262,6 +1280,11 @@ function C.DrawShop()
 	end, L.CS_ALL_THERE)
 end
 function C.ToggleShop()
+	if zettel() then
+		shop:Hide()
+		G.ToggleShop()
+		return
+	end
 	if shop:IsShown() then
 		shop:Hide()
 	else
@@ -1380,6 +1403,9 @@ local function stepper(y, key, labelKey)
 	minus:SetText("-")
 	plus:SetText("+")
 	for _, w in ipairs({ lab, minus, plus, txt }) do setWidgets[#setWidgets + 1] = w end
+	-- fuer die Einfuehrung
+	C.stepBtns = C.stepBtns or {}
+	C.stepBtns[key] = { minus = minus, plus = plus, txt = txt }
 	local function step(dv)
 		local d = db()
 		d[key] = math.max(5, math.min(100, (d[key] or 0) + dv))
@@ -1996,7 +2022,7 @@ local function draw()
 		drop:SetWidth(bw)
 		specBtn:SetWidth(bw * 2 + 4)
 	end
-	shopBtn:SetActive(C.Shop and C.Shop:IsShown())
+	shopBtn:SetActive(C.ShopShown())
 	auctBtn:SetShown(state.craft)
 	dropLabel:SetText("")
 	drop.plus:SetText(L.CS_DROP_SHORT)
@@ -2040,3 +2066,10 @@ T.Register({
 	enable = function(on) C.Enable(on) end,
 	receive = function(picks, spec) return C.Receive(picks, spec) end,
 })
+
+-- fuer die Einfuehrung (Tour.lua)
+function C.TourParts()
+	return { addBtn = addBtn, craftBtn = craftBtn, shopBtn = shopBtn, specBtn = specBtn, auctBtn = auctBtn, drop = drop,
+		list = list, side = side, cWin = cWin, cMiss = cMiss, winLock = winLock, clearBtn = clearBtn, picker = picker,
+		pickBack = pickBack, search = search, whoList = whoList, state = state }
+end

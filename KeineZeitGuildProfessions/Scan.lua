@@ -19,7 +19,9 @@ function NS.ItemCD(id)
 end
 
 -- eigener Datensatz, wird bei Bedarf angelegt
+-- Demo Welt (Test Addon): nichts vom echten Char in die erfundenen Daten schreiben
 local function myChar()
+	if NS.demoWorld then return nil end
 	local db, me = NS.db, NS.Me()
 	if not db or not str(me) then return nil end
 	local c = db.chars[me]
@@ -84,6 +86,25 @@ function NS.ScanProfessions()
 			end
 		end
 	end
+	-- Spezialisierungen (Waffenschmied, Goblin usw.): welche Zauber der Char kennt
+	if next(seen) and NS.SPECS then
+		local spec = {}
+		for line, list in pairs(NS.SPECS) do
+			if seen[line] then
+				for _, s in ipairs(list) do
+					if NS.KnownSpell(s.id) then spec[#spec + 1] = s.id end
+					for _, sub in ipairs(s.sub or {}) do
+						if NS.KnownSpell(sub) then spec[#spec + 1] = sub end
+					end
+				end
+			end
+		end
+		table.sort(spec)
+		if table.concat(spec, ",") ~= table.concat(c.spec or {}, ",") then
+			c.spec = #spec > 0 and spec or nil
+			changed = true
+		end
+	end
 	if changed or not c.updated then
 		NS.OwnChanged()
 	elseif next(ranks) then
@@ -94,6 +115,7 @@ end
 -- kleine eigene Aenderung (Skill, neue Rezepte): Zeitstempel setzen und merken, was neu ist,
 -- damit nur das verschickt wird. Mehrere kleine Aenderungen hintereinander werden zusammengefasst
 function NS.OwnDelta(lines)
+	if NS.demoWorld then return end
 	local db, me = NS.db, NS.Me()
 	local c = db.chars[me]
 	if not c then return end
@@ -113,6 +135,7 @@ end
 
 -- eigene Daten haben sich geaendert: Zeitstempel setzen, Fenster und Versand anstossen
 function NS.OwnChanged(all)
+	if NS.demoWorld then return end
 	local db, now = NS.db, NS.Now()
 	-- jetzt geht der ganze Datensatz raus, eine gemerkte kleine Aenderung ist damit erledigt
 	NS.ownDelta = nil
@@ -374,6 +397,11 @@ function NS.LineOf(recipeID)
 	return lineIdx[recipeID]
 end
 
+-- alle Rezepte, die ein Item herstellen
+function NS.RecipesForItem(itemID)
+	NS.RecipeFor(-1)
+	return itemIndex and itemIndex[itemID] or {}
+end
 -- Rezept, das ein Item herstellt: bevorzugt eines, das jemand in der Gilde kann. Gibt Rezept und Beruf zurueck
 function NS.RecipeFor(itemID)
 	if not itemIndex or itemIndexVersion ~= NS.version then
@@ -404,6 +432,7 @@ end
 ------------------------------------------------------------
 local expanded = false
 function NS.ScanBlizzard()
+	if NS.demoWorld then return end
 	local n = Call("GetNumGuildTradeSkill")
 	if not num(n) or n == 0 then return end
 	local db, now, collapsed, changed = NS.db, NS.Now(), {}, false
@@ -433,6 +462,20 @@ function NS.ScanBlizzard()
 			end
 		end
 	end
+	-- Beruf verlernt: steht nicht mehr in der Liste des Spiels. Nur wenn alles aufgeklappt war (sonst fehlen
+	-- Spieler bloss, weil ihr Beruf zu ist): bei jedem, der diesmal drin war, alte Berufe entfernen
+	if #collapsed == 0 then
+		for _, b in pairs(blizz) do
+			if b.seen == now and type(b.profs) == "table" then
+				for line, t in pairs(b.profs) do
+					if t ~= now then
+						b.profs[line] = nil
+						changed = true
+					end
+				end
+			end
+		end
+	end
 	-- zugeklappte Berufe einmal aufklappen, sonst sieht man keine Spieler
 	if #collapsed > 0 and not expanded then
 		expanded = true
@@ -451,6 +494,7 @@ local function guildName()
 end
 
 function NS.ScanGuildBank()
+	if NS.demoWorld then return end
 	local tabs = Call("GetNumGuildBankTabs")
 	if not num(tabs) or tabs == 0 then return end
 	local db, cur = NS.db, Call("GetCurrentGuildBankTab")
@@ -517,6 +561,7 @@ end
 ------------------------------------------------------------
 NS.roster = {}
 function NS.ScanRoster()
+	if NS.demoWorld then return end
 	local n = Call("GetNumGuildMembers")
 	if not num(n) then return end
 	local r = {}
@@ -703,7 +748,7 @@ guildEv:RegisterEvent("PLAYER_GUILD_UPDATE")
 guildEv:RegisterEvent("GUILD_ROSTER_UPDATE")
 guildEv:RegisterEvent("PLAYER_LOGIN")
 guildEv:SetScript("OnEvent", function(_, event)
-	if not NS.db then return end
+	if not NS.db or NS.demoWorld then return end
 	local c = NS.db.chars[NS.Me()]
 	if not c then return end
 	local g = Call("GetGuildInfo", "player")
@@ -803,6 +848,7 @@ function NS.Chars()
 					out[name] = e
 				end
 				if e and e.ext then
+					if info.spec then e.spec = info.spec end
 					for line, p in pairs(info.profs or {}) do
 						e.profs[line] = { rank = p.rank, max = p.max, recipes = p.recipes or {}, scanned = info.synced }
 					end
@@ -913,6 +959,213 @@ function NS.ProfGroup(line)
 	return 1
 end
 
+------------------------------------------------------------
+-- Spezialisierungen (Stand Classic). Waffenschmied hat darunter noch die drei Meister
+------------------------------------------------------------
+NS.SPECS = {
+	[164] = { { id = 9787, sub = { 17039, 17040, 17041 } }, { id = 9788 } }, -- Schmiedekunst: Waffen, Ruestung
+	[165] = { { id = 10656 }, { id = 10658 }, { id = 10660 } },           -- Leder: Drachenschuppen, Elementar, Stammes
+	[202] = { { id = 20219 }, { id = 20222 } },                           -- Ingenieur: Gnom, Goblin
+}
+local SPEC_LINE, SPEC_PARENT = {}, {}
+for line, list in pairs(NS.SPECS) do
+	for _, s in ipairs(list) do
+		SPEC_LINE[s.id] = line
+		for _, sub in ipairs(s.sub or {}) do SPEC_LINE[sub], SPEC_PARENT[sub] = line, s.id end
+	end
+end
+NS.SPEC_LINE, NS.SPEC_PARENT = SPEC_LINE, SPEC_PARENT
+function NS.KnownSpell(id)
+	if Call("IsPlayerSpell", id) == true then return true end
+	return Call("IsSpellKnown", id) == true
+end
+function NS.SpecName(id)
+	local n = Call("C_Spell.GetSpellName", id)
+	if not str(n) then n = Call("GetSpellInfo", id) end
+	return str(n) and n or ("#" .. tostring(id))
+end
+function NS.SpecIcon(id)
+	local t = Call("C_Spell.GetSpellTexture", id)
+	if not t or NS.Secret(t) then t = select(3, Call("GetSpellInfo", id)) end
+	return t or 134400
+end
+-- hat der Char diese Spezialisierung (Waffenschmied zaehlt auch, wenn er schon Meister ist)
+function NS.HasSpec(c, id)
+	for _, s in ipairs(c and c.spec or {}) do
+		if s == id or SPEC_PARENT[s] == id then return true end
+	end
+	return false
+end
+-- genaueste Spezialisierung eines Chars in einem Beruf (Meister vor Waffenschmied)
+function NS.SpecFor(c, line)
+	local best
+	for _, s in ipairs(c and c.spec or {}) do
+		if SPEC_LINE[s] == line and (not best or SPEC_PARENT[s]) then best = s end
+	end
+	return best
+end
+-- Bauplaene und Muster (Item Nummer) -> Rezept: der Name ohne "Muster: " wird mit den Rezepten des Berufs
+-- verglichen. Gefundenes wird gemerkt (db.specMap), Items, die das Spiel noch nicht kennt, werden geladen
+local specTry, specRev = {}, nil
+local function plainName(n)
+	if not str(n) then return nil end
+	return (n:match("^[^:]+:%s*(.+)$") or n):lower()
+end
+local function itemNameOf(id)
+	local n = Call("C_Item.GetItemNameByID", id)
+	if not str(n) then n = Call("GetItemInfo", id) end
+	return str(n) and n or nil
+end
+-- alle Bauplaene mit Spezialisierung: aus der Liste und was der Tooltip im Spiel verraten hat
+local function specItems()
+	local out = {}
+	for item, spec in pairs(NS.SPEC_ITEMS or {}) do out[item] = spec end
+	for item, spec in pairs(NS.db and NS.db.specScan or {}) do
+		if spec ~= 0 then out[item] = spec end
+	end
+	return out
+end
+NS.SpecItems = specItems
+function NS.ResolveSpecItems()
+	if not NS.db then return end
+	local items = specItems()
+	NS.db.specMap = NS.db.specMap or {}
+	local map, byName = NS.db.specMap, {}
+	for item, spec in pairs(items) do
+		local line = SPEC_LINE[spec]
+		if not map[item] and line and (specTry[item] or 0) < 5 then
+			specTry[item] = (specTry[item] or 0) + 1
+			local n = plainName(itemNameOf(item))
+			if not n then
+				Call("C_Item.RequestLoadItemDataByID", item)
+			else
+				if not byName[line] then
+					local t = {}
+					for _, id in ipairs(NS.db.all and NS.db.all[line] or {}) do
+						local sn = plainName(Call("C_Spell.GetSpellName", id) or Call("GetSpellInfo", id))
+						if sn then t[sn] = id end
+						local out = NS.db.out and NS.db.out[id]
+						local inn = type(out) == "number" and out > 0 and plainName(itemNameOf(out)) or nil
+						if inn and not t[inn] then t[inn] = id end
+					end
+					byName[line] = t
+				end
+				local rid = byName[line][n]
+				if rid then
+					map[item] = rid
+					specRev = nil
+				end
+			end
+		end
+	end
+end
+-- Bauplaene aus OXM (NS.RECIPE_ITEMS: Item -> Beruf): im Tooltip steht "Benoetigt Waffenschmied" usw.
+-- Langsam im Hintergrund lesen und merken (db.specScan: Item -> Spezialisierung, 0 = keine)
+local scanTry = {}
+local function scanOne(item, line)
+	local data = Call("C_TooltipInfo.GetItemByID", item)
+	local lines = type(data) == "table" and data.lines or nil
+	if not lines or #lines < 2 then
+		Call("C_Item.RequestLoadItemDataByID", item)
+		return false
+	end
+	-- Meister zuerst, die Namen sind laenger
+	local cands = {}
+	for _, s in ipairs(NS.SPECS[line] or {}) do
+		for _, sub in ipairs(s.sub or {}) do cands[#cands + 1] = sub end
+	end
+	for _, s in ipairs(NS.SPECS[line] or {}) do cands[#cands + 1] = s.id end
+	local found = 0
+	for _, l in ipairs(lines) do
+		local t = l.leftText
+		if str(t) then
+			for _, sp in ipairs(cands) do
+				local n = NS.SpecName(sp)
+				if n and t:find(n, 1, true) then found = sp break end
+			end
+		end
+		if found ~= 0 then break end
+	end
+	NS.db.specScan[item] = found
+	return true
+end
+local scanTicker
+function NS.StartSpecScan()
+	if scanTicker or type(NS.RECIPE_ITEMS) ~= "table" or not NS.db then return end
+	NS.db.specScan = NS.db.specScan or {}
+	scanTicker = C_Timer.NewTicker(1, function()
+		local done, left, any = 0, false, false
+		for item, line in pairs(NS.RECIPE_ITEMS) do
+			if NS.db.specScan[item] == nil and NS.SPECS[line] and (scanTry[item] or 0) < 6 then
+				if done >= 10 then
+					left = true
+					break
+				end
+				done = done + 1
+				scanTry[item] = (scanTry[item] or 0) + 1
+				if scanOne(item, line) then
+					if NS.db.specScan[item] ~= 0 then any = true end
+				else
+					left = true
+				end
+			end
+		end
+		if any then
+			specRev = nil
+			NS.ResolveSpecItems()
+		end
+		if not left then
+			scanTicker:Cancel()
+			scanTicker = nil
+		end
+	end)
+end
+-- braucht dieses Rezept die Spezialisierung? Beim Waffenschmied zaehlen auch die Meister Rezepte
+function NS.NeedsSpec(id, spec)
+	local r = NS.SPEC_RECIPES and NS.SPEC_RECIPES[id]
+	if not r then
+		if not specRev then
+			specRev = {}
+			local items = specItems()
+			for item, rid in pairs(NS.db and NS.db.specMap or {}) do
+				local sp = items[item]
+				if sp then specRev[rid] = sp end
+			end
+		end
+		r = specRev[id]
+	end
+	return r ~= nil and (r == spec or SPEC_PARENT[r] == spec)
+end
+-- nur die Rezepte, die die Spezialisierung brauchen
+function NS.OnlySpec(ids, spec)
+	if not spec then return ids end
+	NS.ResolveSpecItems()
+	local out = {}
+	for _, id in ipairs(ids) do
+		if NS.NeedsSpec(id, spec) then out[#out + 1] = id end
+	end
+	return out
+end
+-- Symbole fuer eine Zeile: "|T..|t |T..|t " (Waffenschmied zuerst, dann Meister)
+function NS.SpecIcons(c, line, size)
+	local list = {}
+	for _, s in ipairs(c and c.spec or {}) do
+		if SPEC_LINE[s] == line then list[#list + 1] = s end
+	end
+	table.sort(list, function(a, b) return (SPEC_PARENT[a] and 1 or 0) < (SPEC_PARENT[b] and 1 or 0) end)
+	local out = ""
+	for _, s in ipairs(list) do out = out .. "|T" .. tostring(NS.SpecIcon(s)) .. ":" .. (size or 14) .. ":" .. (size or 14) .. "|t " end
+	return out
+end
+-- Text fuer Tooltips: "Waffenschmied, Meisterschwertschmied"
+function NS.SpecText(c, line)
+	local out = {}
+	for _, s in ipairs(c and c.spec or {}) do
+		if SPEC_LINE[s] == line then out[#out + 1] = NS.SpecName(s) end
+	end
+	return #out > 0 and table.concat(out, ", ") or nil
+end
+
 -- alle bekannten Berufe: { { line=, name=, count= }, ... }
 function NS.Professions()
 	local names = {}
@@ -953,7 +1206,7 @@ function NS.CharsFor(line, minSkill)
 			have[name] = true
 			if not minSkill or (p.rank or 0) >= minSkill then
 				out[#out + 1] = { name = name, rank = p.rank or 0, max = p.max, addon = true, scanned = p.scanned, ext = c.ext, updated = c.updated,
-					class = NS.ClassOf(name), count = #(p.recipes or {}), main = c.main ~= name and c.main or nil }
+					class = NS.ClassOf(name), count = #(p.recipes or {}), main = c.main ~= name and c.main or nil, spec = c.spec }
 			end
 		end
 	end
@@ -1336,6 +1589,8 @@ function NS.Start()
 	db.opts.test = nil
 	if NS.StartComm then NS.StartComm() end
 	if NS.StartExtern then NS.StartExtern() end
+	-- Bauplaene im Hintergrund auf Spezialisierung pruefen (einmal, danach gemerkt)
+	C_Timer.After(20, function() if NS.StartSpecScan then NS.StartSpecScan() end end)
 end
 ev:SetScript("OnEvent", function(_, event, arg)
 	if event == "SKILL_LINES_CHANGED" then

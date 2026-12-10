@@ -123,6 +123,8 @@ ev:SetScript("OnEvent", function(_, _, prefix, text, chan, sender)
 	if not c then return end
 	if chan ~= "GUILD" and not (chan == "OFFICER" and c.officer) and not (chan == "WHISPER" and c.whisper) then return end
 	if type(text) ~= "string" or type(sender) ~= "string" or NS.Secret(text) or NS.Secret(sender) then return end
+	-- Demo Welt (Test Addon): nichts annehmen und nichts senden, die Daten sind erfunden
+	if NS.demoWorld then return end
 	sender = NS.Short(sender)
 	if sender == NS.Short(NS.Me()) then return end
 	c.Receive(text, sender, chan)
@@ -136,7 +138,7 @@ function NS.NewComm(prefix, handler, opts)
 	comms[prefix] = c
 	function c.Send(kind, payload, chan, small, target)
 		chan = chan or "GUILD"
-		if not IsInGuild() then return end
+		if not IsInGuild() or NS.demoWorld then return end
 		if chan == "OFFICER" and not canOfficer() then return end
 		if chan == "WHISPER" and (type(target) ~= "string" or target == "") then return end
 		payload = payload or ""

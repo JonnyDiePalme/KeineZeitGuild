@@ -3,17 +3,21 @@
 ## Notes: Berufe der Gilde im Fenster von Keine Zeit Guild: wer hat welchen Beruf und welche Rezepte
 ## Notes-enUS: Guild professions inside the Keine Zeit Guild window: who has which profession and recipes
 ## Author: JonnyDiePalme
-## Version: 1.4.1
+## Version: 1.4.2
 ## Dependencies: KeineZeitGuild
 ## OptionalDeps: Auctionator, TradeSkillMaster, Auc-Advanced, OneForAll, ElvUI, KeineZeitGuildExtern
 ## SavedVariables: KeineZeitGP_DB
 
 Locale.lua
 Data.lua
+SpecDaten.lua
 Scan.lua
 Comm.lua
 Extern.lua
 Prices.lua
 UI.lua
 Shop.lua
+HilfeBilder.lua
 Options.lua
+DemoWelt.lua
+Tour.lua

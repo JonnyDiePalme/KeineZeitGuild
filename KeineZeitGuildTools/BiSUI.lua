@@ -2115,3 +2115,12 @@ T.Register({
 		label = function() return L.KT_RANK_OFF:format(B.RankName(B.Threshold())) end,
 	},
 })
+
+-- fuer die Einfuehrungen (Tour.lua)
+function B.TourParts()
+	return { gMs = gMs, gOs = gOs, gImp = gImp, gDoll = gDoll, gProp = gProp, gHint = gHint, pop = pop, imp = imp,
+		search = search, lSideBtn = lSideBtn, lAdd = lAdd, lBack = lBack, lMs = lMs, lOs = lOs, lEdit = lEdit, lImp = lImp,
+		lHist = lHist, lDel = lDel, list = list, lDoll = lDoll, lVz = lVz, drop = drop, popCheck = popCheck,
+		testBtn = testBtn, hist = hist, dw = dw, lstate = lstate, gstate = gstate, lSide = lSide,
+		hDate = hDate, hSlot = hSlot, histList = histList }
+end

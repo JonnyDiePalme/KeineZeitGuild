@@ -15,7 +15,7 @@ G.AddTexts({
 	LR_INST = "Würfeln nur in Instanzen",
 	LR_DEL_BTN = "%d Items löschen", LR_DEL_TIP = "Löscht alle Items aus den Taschen, die auf der Liste auf Löschen stehen. Nie Epics, nie angezogene Items.",
 	LR_FOOT = "Würfelt automatisch beim Würfelfenster vom Spiel (Gruppenloot), beim Plündermeister nicht. Verkaufen beim Öffnen eines Händlers. Löschen nie ab Episch.",
-	LR_ROLLED = "%s: %s gewählt (Loot Regeln)", LR_DELETED = "%s gelöscht (Loot Regeln)", LR_SOLD = "%d Items verkauft für %s (Loot Regeln)",
+	LR_ROLLED = "%s: %s gewählt (Loot Regeln)", LR_DELETED = "%s gelöscht (Loot Regeln)", LR_SOLD = "%d Items verkauft für %s (Loot Regeln)", LR_NOSELL = "%s kann man beim Händler nicht verkaufen, bleibt liegen (Loot Regeln)",
 	LR_CONFIRM_DEL = "Loot Regeln löscht jetzt %d Items aus deinen Taschen, die auf der Liste auf Löschen stehen. Das kann man nicht rückgängig machen. Weiter?",
 	LR_CONFIRM_EXP = "Achtung, darunter sind wertvolle Items:\n\n%s\n\nTrotzdem alle %d löschen?",
 	LR_EPIC = "Epics werden nie gelöscht.",
@@ -23,7 +23,7 @@ G.AddTexts({
 	LR_SORT_H_ADD = "Hinzugefügt", LR_SORT_H_NAME = "Name", LR_SORT_H_RULE = "Regel zuerst", LR_SORT_H_Q = "Seltenheit",
 	LR_SORT_NEW = "Neueste zuerst", LR_SORT_OLD = "Älteste zuerst", LR_SORT_AZ = "A bis Z", LR_SORT_ZA = "Z bis A",
 	LR_SORT_QHI = "Selten zuerst", LR_SORT_QLO = "Gewöhnlich zuerst",
-	LR_KEEP_HEAD = "In den Taschen behalten", LR_KEEP_ASK = "Anzahl einstellen ...", LR_KEEP_SET = "%d behalten (ändern)", LR_KEEP_Q = "Wie viele davon in den Taschen behalten? Der Rest wird verkauft oder gelöscht. 0 = keins.", LR_KEEP_NONE = "Nichts behalten", LR_KEEP_MARK = "behält %d", LR_KEEP_TIP = "Es bleiben mindestens %d in den Taschen. Ganze Stapel werden nicht geteilt, darum können es auch etwas mehr sein.",
+	LR_KEEP_HEAD = "Behalten", LR_KEEP_ASK = "Anzahl einstellen ...", LR_KEEP_SET = "%d behalten (ändern)", LR_KEEP_Q = "Wie viele davon behalten? Angelegte und auf der Bank zählen mit. Der Rest wird verkauft oder gelöscht. 0 = keins.", LR_KEEP_NONE = "Nichts behalten", LR_KEEP_MARK = "behält %d", LR_KEEP_TIP = "Du behältst mindestens %d, angelegte und auf der Bank zählen mit. Ganze Stapel werden nicht geteilt, darum können es ein paar mehr sein.",
 	LR_FOR_CHAR = "Nur für %s", LR_LIKE_ALL = "Wie alle anderen Chars", LR_EXC = "Ausnahmen:",
 	LR_GROUP = "Gruppe", LR_NOGROUP = "Ohne Gruppe", LR_NEWGROUP = "Neue Gruppe", LR_NEWGROUP_ASK = "Name der neuen Gruppe:",
 	LR_RENAME = "Umbenennen", LR_RENAME_ASK = "Neuer Name der Gruppe:", LR_GDEL = "Gruppe löschen (Items bleiben)",
@@ -45,7 +45,7 @@ G.AddTexts({
 	LR_INST = "Roll only in instances",
 	LR_DEL_BTN = "Delete %d items", LR_DEL_TIP = "Deletes all items from your bags that are set to delete on the list. Never epics, never equipped items.",
 	LR_FOOT = "Rolls automatically in the game's roll window (group loot), not with master loot. Sells when you open a vendor. Never deletes epics.",
-	LR_ROLLED = "%s: chose %s (Loot Rules)", LR_DELETED = "%s deleted (Loot Rules)", LR_SOLD = "Sold %d items for %s (Loot Rules)",
+	LR_ROLLED = "%s: chose %s (Loot Rules)", LR_DELETED = "%s deleted (Loot Rules)", LR_SOLD = "Sold %d items for %s (Loot Rules)", LR_NOSELL = "%s cannot be sold to a vendor, it stays (Loot Rules)",
 	LR_CONFIRM_DEL = "Loot Rules now deletes %d items from your bags that are set to delete on the list. This cannot be undone. Continue?",
 	LR_CONFIRM_EXP = "Careful, valuable items among them:\n\n%s\n\nDelete all %d anyway?",
 	LR_EPIC = "Epics are never deleted.",
@@ -53,7 +53,7 @@ G.AddTexts({
 	LR_SORT_H_ADD = "Added", LR_SORT_H_NAME = "Name", LR_SORT_H_RULE = "Rule first", LR_SORT_H_Q = "Rarity",
 	LR_SORT_NEW = "Newest first", LR_SORT_OLD = "Oldest first", LR_SORT_AZ = "A to Z", LR_SORT_ZA = "Z to A",
 	LR_SORT_QHI = "Rare first", LR_SORT_QLO = "Common first",
-	LR_KEEP_HEAD = "Keep in bags", LR_KEEP_ASK = "Set amount ...", LR_KEEP_SET = "Keep %d (change)", LR_KEEP_Q = "How many to keep in your bags? The rest is sold or deleted. 0 = none.", LR_KEEP_NONE = "Keep none", LR_KEEP_MARK = "keeps %d", LR_KEEP_TIP = "At least %d stay in your bags. Whole stacks are not split, so it can be a few more.",
+	LR_KEEP_HEAD = "Keep", LR_KEEP_ASK = "Set amount ...", LR_KEEP_SET = "Keep %d (change)", LR_KEEP_Q = "How many to keep? Equipped and in the bank count too. The rest is sold or deleted. 0 = none.", LR_KEEP_NONE = "Keep none", LR_KEEP_MARK = "keeps %d", LR_KEEP_TIP = "You keep at least %d, equipped and in the bank count too. Whole stacks are not split, so it can be a few more.",
 	LR_FOR_CHAR = "Only for %s", LR_LIKE_ALL = "Same as the other chars", LR_EXC = "Exceptions:",
 	LR_GROUP = "Group", LR_NOGROUP = "No group", LR_NEWGROUP = "New group", LR_NEWGROUP_ASK = "Name of the new group:",
 	LR_RENAME = "Rename", LR_RENAME_ASK = "New name of the group:", LR_GDEL = "Delete group (items stay)",
@@ -219,9 +219,15 @@ local function itemQuality(id)
 	if type(q) ~= "number" then q = select(3, G.Call("GetItemInfo", id)) end
 	return type(q) == "number" and q or 1
 end
+-- Verkaufspreis beim Haendler. nil = das Spiel kennt das Item noch nicht (Laden wird angestossen)
 local function sellPrice(id)
-	local p = select(11, G.Call("GetItemInfo", id))
-	return type(p) == "number" and p or 0
+	local p = select(11, G.Call("C_Item.GetItemInfo", id))
+	if type(p) ~= "number" then p = select(11, G.Call("GetItemInfo", id)) end
+	if type(p) ~= "number" then
+		G.Call("C_Item.RequestLoadItemDataByID", id)
+		return nil
+	end
+	return p
 end
 -- Wert eines Items: Auktionshaus (aus den Berufen, wenn da), sonst Haendler Verkaufspreis
 local function worth(id)
@@ -230,7 +236,7 @@ local function worth(id)
 		local ok, v = pcall(G.Price, id)
 		if ok and type(v) == "number" then p = v end
 	end
-	return math.max(p, sellPrice(id))
+	return math.max(p, sellPrice(id) or 0)
 end
 local function expensive(id)
 	local w = tonumber(LR.Opt().warn) or 0
@@ -299,9 +305,23 @@ function LR.SetKeep(id, n)
 	a.keep[id] = (n and n > 0) and n or nil
 	G.Changed()
 end
+-- Was ausserhalb der Taschen schon da ist: angelegt und auf der Bank (Bank nur, soweit das Spiel sie kennt,
+-- also nachdem man sie einmal offen hatte). Zaehlt beim Behalten mit.
+local function elsewhere(id)
+	local n = 0
+	for slot = 1, 19 do
+		if G.Call("GetInventoryItemID", "player", slot) == id then n = n + 1 end
+	end
+	local fn = _G.GetItemCount and "GetItemCount" or "C_Item.GetItemCount"
+	local bags = tonumber(G.Call(fn, id)) or 0
+	local all = tonumber(G.Call(fn, id, true)) or 0
+	if all > bags then n = n + (all - bags) end
+	return n
+end
+LR.Elsewhere = elsewhere
 local function bagsWith(rule, noEpic)
 	local found, total = {}, {}
-	for bag = 0, (NUM_BAG_SLOTS or 4) do
+	for _, bag in ipairs(G.BagIds()) do
 		for slot = 1, numSlots(bag) do
 			local id, locked, q, count = slotItem(bag, slot)
 			if id and not locked and LR.Rule(id) == rule then
@@ -319,10 +339,11 @@ local function bagsWith(rule, noEpic)
 		if x[3] ~= y[3] then return x[3] < y[3] end
 		return x[4] < y[4]
 	end)
-	local out, gone = {}, {}
+	local out, gone, extra = {}, {}, {}
 	for _, p in ipairs(found) do
 		local keep = LR.Keep(p[3])
-		local left = total[p[3]] - (gone[p[3]] or 0) - p[4]
+		if keep > 0 and not extra[p[3]] then extra[p[3]] = elsewhere(p[3]) end
+		local left = total[p[3]] + (extra[p[3]] or 0) - (gone[p[3]] or 0) - p[4]
 		if keep == 0 or left >= keep then
 			out[#out + 1] = p
 			gone[p[3]] = (gone[p[3]] or 0) + p[4]
@@ -340,26 +361,42 @@ local function useItem(bag, slot)
 	if C_Container and C_Container.UseContainerItem then return C_Container.UseContainerItem(bag, slot) end
 	return UseContainerItem(bag, slot)
 end
+local sellRound, sellSkip = 0, {}
 local function sellAll()
 	if selling or not merchantOpen then return end
 	local list = bagsWith("sell", false)
 	if #list == 0 then return end
 	selling = true
-	local i, n, sum = 0, 0, 0
+	sellRound = sellRound + 1
+	local i, n, sum, later = 0, 0, 0, false
+	local noPrice = {}
 	local function step()
 		i = i + 1
 		local p = list[i]
 		if not p or not merchantOpen then
 			selling = false
 			if n > 0 then chat(L.LR_SOLD:format(n, money(sum))) end
+			-- Items ohne Haendlerpreis einmal pro Besuch melden, damit klar ist, warum sie liegen bleiben
+			for id in pairs(noPrice) do
+				if not sellSkip[id] then
+					sellSkip[id] = true
+					chat(L.LR_NOSELL:format(itemName(id)))
+				end
+			end
+			-- Items, die das Spiel noch nicht kannte (oder noch gesperrt waren): kurz warten, nochmals
+			if (later or n > 0) and merchantOpen and sellRound < 3 then C_Timer.After(1, sellAll) end
 			return
 		end
-		local id = slotItem(p[1], p[2])
+		local id, locked = slotItem(p[1], p[2])
 		local price = sellPrice(p[3])
-		if id == p[3] and price > 0 then
+		if id == p[3] and not locked and price and price > 0 then
 			pcall(useItem, p[1], p[2])
 			n = n + 1
 			sum = sum + price * p[4]
+		elseif id == p[3] and price == 0 then
+			noPrice[p[3]] = true
+		elseif id == p[3] then
+			later = true
 		end
 		C_Timer.After(0.2, step)
 	end
@@ -478,6 +515,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
 		onConfirm(a1, a2)
 	elseif event == "MERCHANT_SHOW" then
 		merchantOpen = true
+		sellRound, sellSkip = 0, {}
 		C_Timer.After(0.3, sellAll)
 	elseif event == "MERCHANT_CLOSED" then
 		merchantOpen = false
@@ -1437,7 +1475,7 @@ if type(L.KT_HELP) == "table" then
 		{ "Löschen", "Items auf Löschen werden beim Würfeln gepasst. Landen sie trotzdem in deinen Taschen, erscheint oben ein Knopf zum Löschen (mit Shift verschiebbar). Ohne Klick lässt das Spiel nicht löschen. Epics und angezogene Items werden nie gelöscht. Items, die mehr wert sind als die Grenze unten, bekommen ein rotes ! und vor dem Löschen eine Warnung." },
 		{ "Gruppen", "Mit Neue Gruppe anlegen. Items per Rechtsklick oder mit der Maus auf die Gruppe ziehen. Aktiv oder Aus schaltet alle Regeln der Gruppe auf einmal. Klick auf die Gruppe klappt sie zu, Rechtsklick zum Umbenennen oder Löschen." },
 		{ "Ausnahmen", "Rechtsklick auf ein Item: eine andere Regel nur für den Char, auf dem du gerade bist. Ein blaues * zeigt, dass es Ausnahmen gibt." },
-		{ "Behalten", "Rechtsklick auf ein Item, In den Taschen behalten: so viele bleiben immer in den Taschen, nur der Rest wird verkauft oder gelöscht. Kleine Stapel gehen zuerst, ganze Stapel werden nicht geteilt. In der Liste steht dann zb (behält 20)." },
+		{ "Behalten", "Rechtsklick auf ein Item, Behalten: so viele behältst du immer, nur der Rest wird verkauft oder gelöscht. Angelegte und welche auf der Bank zählen mit (die Bank, sobald du sie einmal offen hattest). Kleine Stapel gehen zuerst, ganze Stapel werden nicht geteilt. In der Liste steht dann zb (behält 20)." },
 		{ img = "lrimp", "Teilen", "Teilen öffnet ein Fenster mit Suche, Filter und Haken. Den Text unten kopieren und zb in Discord posten. Mit Import fügt ein anderer den Text ein und wählt aus, was er übernimmt." },
 		{ "Einstellungen", "Die Liste gilt für alle deine Chars oder, ohne Haken, pro Char. Dazu ein Hinweis im Chat und auf Wunsch würfeln nur in Instanzen." },
 	} or {
@@ -1447,7 +1485,7 @@ if type(L.KT_HELP) == "table" then
 		{ "Deleting", "Items on delete are passed when rolling. If they still land in your bags, a button to delete them shows at the top (shift drag to move). The game does not allow deleting without a click. Epics and equipped items are never deleted. Items worth more than the limit below get a red ! and a warning before deleting." },
 		{ "Groups", "Create one with New group. Move items with right click or drag them onto the group. Active or Off switches all rules of the group at once. Click the group to fold it, right click to rename or delete." },
 		{ "Exceptions", "Right click an item: a different rule only for the char you are on. A blue * shows there are exceptions." },
-		{ "Keep", "Right click an item, Keep in bags: that many always stay in your bags, only the rest is sold or deleted. Small stacks go first, whole stacks are not split. The list then shows eg (keeps 20)." },
+		{ "Keep", "Right click an item, Keep: you always keep that many, only the rest is sold or deleted. Equipped ones and ones in the bank count too (the bank once you had it open). Small stacks go first, whole stacks are not split. The list then shows eg (keeps 20)." },
 		{ img = "lrimp", "Sharing", "Share opens a window with search, filter and checks. Copy the text at the bottom and post it on Discord. With Import someone else pastes the text and picks what to take." },
 		{ "Settings", "The list applies to all your chars or, unchecked, per char. Plus a chat note and, if you like, roll only in instances." },
 	}
@@ -1461,3 +1499,10 @@ T.Register({
 	desc = function() return L.LR_DESC end,
 	enable = function(on) LR.Enable(on) end,
 })
+
+-- fuer die Einfuehrung (Tour.lua)
+function LR.TourParts()
+	return { drop = drop, search = search, sortBtn = sortBtn, list = list, cAll = cAll, cChat = cChat, cInst = cInst,
+		warnBox = warnBox, delBtn = delBtn, importBtn = importBtn, shareBtn = shareBtn, groupBtn = groupBtn, menu = menu,
+		share = share, warnBg = warnBg }
+end
