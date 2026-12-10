@@ -73,16 +73,67 @@ local function presetE(cls, tree)
 	end
 	return BIS_E
 end
+-- Fenster auf dem Bildschirm liegen sonst hinter dem Hauptfenster: fuer die Einfuehrung nach vorne
+local raised = {}
+local function raise(f)
+	if not f or raised[f] then return end
+	raised[f] = { f:GetFrameStrata(), f:GetFrameLevel() }
+	f:SetFrameStrata("DIALOG")
+	f:SetFrameLevel(50)
+end
+local function lowerAll()
+	for f, v in pairs(raised) do
+		pcall(f.SetFrameStrata, f, v[1])
+		pcall(f.SetFrameLevel, f, v[2])
+	end
+	wipe(raised)
+end
+local function raiseBox()
+	raise(_G.KeineZeitGTBox)
+	for i = 1, 40 do
+		local b = _G["KeineZeitGTBoxB" .. i]
+		if not b then break end
+		raise(b)
+	end
+end
+------------------------------------------------------------
+-- Schutz der echten Daten
+-- 1. Die echten Tabellen werden nur einmal gemerkt (REAL), auch wenn eine Einfuehrung zweimal startet.
+-- 2. Dazu eine volle Kopie auf der Platte (KeineZeitGuildToolsDB.tourBackup). Stuerzt das Spiel mitten drin ab
+--    oder geht beim Zurueckholen etwas schief, holt der naechste Login alles aus dieser Kopie zurueck.
+-- 3. Beim Zurueckholen wird der Inhalt der echten Tabellen aus der Kopie neu geschrieben. So bleibt nichts
+--    von der Einfuehrung haengen, auch wenn etwas direkt in die echten Tabellen geschrieben haette.
+------------------------------------------------------------
+local function deep(t)
+	if type(t) ~= "table" then return t end
+	local o = {}
+	for k, v in pairs(t) do o[k] = deep(v) end
+	return o
+end
+local function fillFrom(dst, src)
+	if type(dst) ~= "table" or type(src) ~= "table" then return end
+	wipe(dst)
+	for k, v in pairs(src) do dst[k] = deep(v) end
+end
+local function charKey() return (GetRealmName() or "") .. "|" .. (UnitName("player") or "") end
+local REAL
+local ACC_KEYS = { "loot", "bis", "rcheck", "off" }
+
 local function demoOn()
-	S = { worldWas = G.Demo and G.Demo.world or false, fn = {} }
-	if G.Demo and G.Demo.World then G.Demo.World(true) end
-	-- Speicher dieses Chars
-	S.char = KeineZeitGuildToolsCharDB
-	KeineZeitGuildToolsCharDB = {}
 	local acc = KeineZeitGuildToolsDB or {}
 	KeineZeitGuildToolsDB = acc
-	S.acc = { loot = acc.loot, bis = acc.bis, rcheck = acc.rcheck, off = acc.off }
+	if not REAL then
+		REAL = { char = KeineZeitGuildToolsCharDB or {} }
+		for _, k in ipairs(ACC_KEYS) do REAL[k] = acc[k] end
+		local bk = { t = time(), key = charKey(), char = deep(REAL.char) }
+		for _, k in ipairs(ACC_KEYS) do bk[k] = deep(acc[k]) end
+		acc.tourBackup = bk
+	end
+	S = { worldWas = G.Demo and G.Demo.world or false, fn = {} }
+	-- Speicher dieses Chars: ab hier nur noch Demo
+	KeineZeitGuildToolsCharDB = {}
 	acc.off = {}
+	if G.Demo and G.Demo.World then G.Demo.World(true) end
 	local now = time()
 	-- Consumables
 	local C = Tools.Consumables
@@ -185,14 +236,35 @@ local function demoOn()
 	acc.loot = { list = list, groups = copy(LR_GROUPS), grp = grp, exc = {}, keep = { [7909] = 1 }, all = true, chat = true, warn = 5 }
 	if G.Changed then G.Changed() end
 end
+local function restoreReal()
+	if not REAL then return end
+	local acc = KeineZeitGuildToolsDB
+	KeineZeitGuildToolsCharDB = REAL.char
+	if acc then
+		for _, k in ipairs(ACC_KEYS) do acc[k] = REAL[k] end
+		if acc.off == nil then acc.off = {} end
+		-- Inhalt aus der Kopie: was die Einfuehrung auch immer angefasst hat, ist wieder wie vorher
+		local bk = acc.tourBackup
+		if bk and bk.key == charKey() then
+			fillFrom(KeineZeitGuildToolsCharDB, bk.char)
+			for _, k in ipairs(ACC_KEYS) do
+				if type(acc[k]) == "table" and type(bk[k]) == "table" then fillFrom(acc[k], bk[k]) end
+			end
+		end
+		acc.tourBackup = nil
+	end
+	REAL = nil
+end
 local function demoOff()
 	lowerAll()
+	pcall(restoreReal)
+	-- falls das schiefging: wenigstens die echten Tabellen zurueck
+	if REAL then
+		KeineZeitGuildToolsCharDB = REAL.char
+		REAL = nil
+	end
 	if not S then return end
 	local acc = KeineZeitGuildToolsDB
-	if acc and S.acc then
-		acc.loot, acc.bis, acc.rcheck, acc.off = S.acc.loot, S.acc.bis, S.acc.rcheck, S.acc.off or {}
-	end
-	KeineZeitGuildToolsCharDB = S.char
 	local C, B, R = Tools.Consumables, Tools.BiS, Tools.Raidbuffs
 	if C and S.fn.C then for k, f in pairs(S.fn.C) do C[k] = f end end
 	if B and S.fn.B then for k, f in pairs(S.fn.B) do B[k] = f end end
@@ -226,29 +298,6 @@ local function openTool(key)
 	H.jump(G.MainWin, 0, -40)
 	local tr = p and row(p.listTools, nil, function(r) return r.sel and r.sel:IsShown() end)
 	if tr then moveTo(tr) end
-end
--- Fenster auf dem Bildschirm liegen sonst hinter dem Hauptfenster: fuer die Einfuehrung nach vorne
-local raised = {}
-local function raise(f)
-	if not f or raised[f] then return end
-	raised[f] = { f:GetFrameStrata(), f:GetFrameLevel() }
-	f:SetFrameStrata("DIALOG")
-	f:SetFrameLevel(50)
-end
-local function lowerAll()
-	for f, v in pairs(raised) do
-		pcall(f.SetFrameStrata, f, v[1])
-		pcall(f.SetFrameLevel, f, v[2])
-	end
-	wipe(raised)
-end
-local function raiseBox()
-	raise(_G.KeineZeitGTBox)
-	for i = 1, 40 do
-		local b = _G["KeineZeitGTBoxB" .. i]
-		if not b then break end
-		raise(b)
-	end
 end
 -- Platz fuer ein Fenster auf dem Bildschirm: im Hauptfenster rechts oben, damit es gut zu sehen ist
 local function nearMain(dx, dy)
@@ -849,3 +898,95 @@ for _, key in ipairs({ "cp", "cs", "rb", "lr", "bis", "bisl", "rcheck" }) do
 	local h = LL and LL.KT_HELP and LL.KT_HELP[key]
 	if type(h) == "table" then table.insert(h, math.min(2, #h + 1), HELP_TOUR) end
 end
+
+-- War beim letzten Mal mitten in einer Einfuehrung Schluss (Absturz), steht hier noch die Sicherung:
+-- dann alles daraus zurueckholen, bevor die Tools etwas damit machen.
+-- 1.4.2 hat nach einer Tools Einfuehrung die Demo Daten behalten. Sind die noch unveraendert da, raeumen wir
+-- sie weg (sonst wuerden zb die Demo Loot Regeln echte Items verkaufen). Nur wenn alles genau der Demo entspricht.
+local function isDemoLoot(t)
+	if type(t) ~= "table" or type(t.list) ~= "table" or type(t.groups) ~= "table" then return false end
+	local demo = {}
+	for _, e in ipairs(LR_ITEMS) do demo[e[1]] = e[2] end
+	local n = 0
+	for id, rule in pairs(t.list) do
+		if demo[id] == nil then return false end
+		n = n + 1
+	end
+	if n < 5 then return false end
+	for _, g in pairs(t.groups) do
+		local ok = false
+		for _, dg in ipairs(LR_GROUPS) do if g.name == dg.name then ok = true end end
+		if not ok and g.name ~= "Berufe" and g.name ~= "Professions" then return false end
+	end
+	return true
+end
+local function isDemoCs(c)
+	local d = type(c) == "table" and c.cs
+	local l = d and d.lists and d.lists[1]
+	if type(l) ~= "table" or #l ~= #CS_LIST[1] then return false end
+	for i, e in ipairs(CS_LIST[1]) do
+		if type(l[i]) ~= "table" or l[i].id ~= e.id then return false end
+	end
+	return true
+end
+local function cleanDemoLeftovers()
+	local acc = KeineZeitGuildToolsDB
+	local fixed = false
+	if acc and isDemoLoot(acc.loot) then
+		acc.loot = nil
+		fixed = true
+	end
+	local c = KeineZeitGuildToolsCharDB
+	if isDemoCs(c) then
+		c.cs = nil
+		-- Fensterlagen und Haken der Einfuehrung auch weg, die Tools nehmen dann ihren Standard
+		if type(c.rb) == "table" then c.rb = nil end
+		if type(c.cp) == "table" then c.cp = nil end
+		if type(c.bis) == "table" then c.bis = nil end
+		fixed = true
+	end
+	-- Demo Spieler aus Raid Check und die Demo Gilde aus den BiS Listen, echte Eintraege bleiben
+	local demoNames = {}
+	for _, p in ipairs(RAID) do demoNames[p[1]] = true end
+	local rc = acc and acc.rcheck
+	if type(rc) == "table" and type(rc.p) == "table" and rc.p["Thorgal Hammerschlag"] and rc.p["Borgo Amboss"] then
+		for n in pairs(demoNames) do rc.p[n] = nil end
+		fixed = true
+	end
+	local bis = acc and acc.bis
+	if type(bis) == "table" then
+		for _, gn in ipairs({ "Demo Gilde", "Demo Guild" }) do
+			if type(bis.g) == "table" and bis.g[gn] then bis.g[gn] = nil; fixed = true end
+			if type(bis.rank) == "table" then bis.rank[gn] = nil end
+		end
+	end
+	if fixed then
+		print(T("|cff33ff99Keine Zeit:|r Reste der Einführung aus 1.4.2 entfernt (Demo Listen der Tools). Bitte stell deine Tools Einstellungen neu ein, sorry für den Ärger",
+			"|cff33ff99Keine Zeit:|r Removed leftovers of the 1.4.2 tour (demo lists of the tools). Please set up your tools settings again, sorry for the trouble"))
+	end
+end
+
+local rescue = CreateFrame("Frame")
+rescue:RegisterEvent("PLAYER_LOGIN")
+rescue:SetScript("OnEvent", function()
+	local acc = KeineZeitGuildToolsDB
+	local bk = acc and acc.tourBackup
+	if type(bk) ~= "table" then
+		pcall(cleanDemoLeftovers)
+		return
+	end
+	-- Teile fuer alle Chars nur einmal zurueck, danach aus der Sicherung nehmen
+	for _, k in ipairs(ACC_KEYS) do
+		if bk[k] ~= nil then
+			acc[k] = deep(bk[k])
+			bk[k] = nil
+		end
+	end
+	if bk.key == charKey() and type(bk.char) == "table" then
+		KeineZeitGuildToolsCharDB = deep(bk.char)
+		acc.tourBackup = nil
+	end
+	print(T("|cff33ff99Keine Zeit:|r Einstellungen der Tools nach einer abgebrochenen Einführung wiederhergestellt",
+		"|cff33ff99Keine Zeit:|r Tools settings restored after an interrupted tour"))
+	if G.Changed then G.Changed() end
+end)

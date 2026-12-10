@@ -413,6 +413,31 @@ function Tour.Has(key)
 	return true
 end
 function Tour.Running() return co ~= nil end
+-- Lage und Groesse der Fenster vor der Einfuehrung, danach genau so zurueck
+local geo
+local function snapGeo()
+	geo = {}
+	for _, f in ipairs({ G.MainWin, _G.KeineZeitGPShop }) do
+		if f and f.GetNumPoints then
+			local pts = {}
+			for i = 1, f:GetNumPoints() do pts[i] = { f:GetPoint(i) } end
+			geo[f] = { pts = pts, w = f:GetWidth(), h = f:GetHeight(), shown = f:IsShown(), parent = f:GetParent() }
+		end
+	end
+end
+local function restoreGeo()
+	if not geo then return end
+	for f, g in pairs(geo) do
+		-- nur wenn das Fenster noch am selben Platz haengt (in OneForAll eingebaut: das macht OneForAll selbst)
+		if f:GetParent() == g.parent then pcall(function()
+			f:ClearAllPoints()
+			for _, p in ipairs(g.pts) do f:SetPoint(unpack(p)) end
+			if g.w and g.w > 0 then f:SetSize(g.w, g.h) end
+			if f ~= G.MainWin and not g.shown then f:Hide() end
+		end) end
+	end
+	geo = nil
+end
 function Tour.Stop()
 	stopped = true
 	co, wakeAt = nil, nil
@@ -433,6 +458,7 @@ function Tour.Stop()
 	end
 	if G.Changed then G.Changed() end
 	if G.Refresh then G.Refresh() end
+	restoreGeo()
 end
 -- Frage vor dem Start: Ja startet, Nein laesst es
 StaticPopupDialogs["KEINEZEIT_TOUR_START"] = {
@@ -468,6 +494,7 @@ function Tour.Run(name)
 	if not d or not d.run then return end
 	stopped = false
 	current = d
+	snapGeo()
 	-- im Rundgang immer das eigene Fenster vom Addon, nie OneForAll (auch wenn ein Knopf das Fenster oeffnet)
 	if not Tour.openWas and G.Open then
 		Tour.openWas = G.Open

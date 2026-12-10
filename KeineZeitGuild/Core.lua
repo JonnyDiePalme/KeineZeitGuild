@@ -148,6 +148,16 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.4.3",
+		de = {
+			"Fehler behoben: nach einer Einführung der Tools konnten deine Einstellungen der Tools (Consumables, Raid Consumables, Raidbuffs, Loot Regeln) durch die Demo Daten ersetzt sein. Die Einführungen legen jetzt eine volle Kopie an und holen immer alles zurück, auch nach einem Absturz. Übrig gebliebene Demo Listen aus 1.4.2 werden beim Einloggen entfernt",
+			"Einführungen stellen Fenster genau an die alte Stelle und in die alte Grösse zurück",
+		},
+		en = {
+			"Fixed: after a tour of the tools, your tools settings (consumables, raid consumables, raid buffs, loot rules) could be replaced by the demo data. Tours now keep a full copy and always put everything back, also after a crash. Leftover demo lists from 1.4.2 are removed at login",
+			"Tours put windows back to the exact place and size they had before",
+		},
+	},
 	{ "1.4.2", img = "news_142",
 		de = {
 			"Neu: Einführungen für Berufe, Mitglieder mit Allgemein, Gildenbank und die Tools Consumables, Raid Consumables, Raidbuffs und Loot Regeln. Oben rechts unter dem ? zeigt dir der Knopf mit dem Pfeil alles Schritt für Schritt, mit erfundenen Demo Daten. Es wird nichts verschickt und nichts an deinen Daten geändert",

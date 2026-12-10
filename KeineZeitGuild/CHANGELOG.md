@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.3
+- Fix: after a tour of the tools, your tools settings (consumables, raid consumables, raid buffs, loot rules) could be replaced by the demo data. Tours now keep a full copy of your settings and always put them back, also after a crash. Leftover demo lists from 1.4.2 are removed at login
+- Tours put windows back to the exact place and size they had before
+
 ## 1.4.2
 - New: tours for Professions, Members with General, Guild bank and the tools Consumables, Raid consumables, Raid buffs and Loot rules. The arrow button below the ? at the top right shows everything step by step with made up demo data. Nothing is sent and none of your data changes
 - Professions: specializations (weaponsmith with master swordsmith, hammersmith and axesmith, armorsmith, dragonscale, elemental and tribal leatherworking, gnomish and goblin engineering). Click them under the profession on the left to see only the people who have it and only the recipes that need it. Also in the search filter, as an icon next to the skill and on the profession icon in members. Recipes from plans are recognized in game from the plan tooltip
