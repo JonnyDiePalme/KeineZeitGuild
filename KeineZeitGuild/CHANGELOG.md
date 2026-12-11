@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.4
+- Loot Rules: every char now has its own list with groups, keep and settings. On the first login each char starts with a copy of the old list. Under Import you can now also take rules from your other chars
+- Professions: the bars between the columns can be dragged in the search too, and there is a new bar left of the recipe details
+- Ready check: a small window shows what you are still missing (consumables, raid buffs) and what runs out in the next 5 minutes
+- Tools: backups of your own tools settings, once a day at login, 30 days. Restore per tool in the tools settings
+- Consumables, Raid Consumables and Raid buffs: new button Import Export at the top right with share, import and from another char, pick what you want like in Loot Rules. Raid buffs can take the windows and their position too
+- Raid Consumables: show the box Always, not only in raids or dungeons. Put own items on main hand or off hand or remove them with a right click. Food that is not on the list counts as Well Fed after eating
+- Consumables: right click on the minimap button always opens the shopping list
+- Smoother in raids: what arrives in combat is handled afterwards
+
 ## 1.4.3
 - Fix: after a tour of the tools, your tools settings (consumables, raid consumables, raid buffs, loot rules) could be replaced by the demo data. Tours now keep a full copy of your settings and always put them back, also after a crash. Leftover demo lists from 1.4.2 are removed at login
 - Tours put windows back to the exact place and size they had before

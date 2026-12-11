@@ -1568,6 +1568,93 @@ credit:SetPoint("BOTTOMLEFT", 14, 12)
 credit:SetPoint("RIGHT", -12, 0)
 credit:SetJustifyH("LEFT")
 
+-- Teilen, Import und Von anderem Char holen (Teilen.lua): angehakte Buffs und Debuffs pro Spec,
+-- dazu die Fenster (Einstellungen und Position getrennt anhakbar)
+local BYNAME = { b = {}, d = {} }
+for _, e in ipairs(D.buffs or {}) do BYNAME.b[e.n] = e end
+for _, e in ipairs(D.debuffs or {}) do BYNAME.d[e.n] = e end
+local function winSettings(o)
+	local c = {}
+	for k, v in pairs(o or {}) do
+		if k ~= "pos" and type(v) ~= "table" then c[k] = v end
+	end
+	return c
+end
+local function rbEntries(d)
+	local out = {}
+	if type(d) ~= "table" then return out end
+	for sp = 1, 2 do
+		local s = d.sel and d.sel[sp]
+		for _, k in ipairs({ "b", "d" }) do
+			local names = {}
+			for n, on in pairs(s and s[k] or {}) do
+				if on and BYNAME[k][n] then names[#names + 1] = n end
+			end
+			table.sort(names)
+			for _, n in ipairs(names) do out[#out + 1] = { k = k, s = sp, n = n } end
+		end
+	end
+	for _, w in ipairs({ "bw", "dw" }) do
+		if type(d[w]) == "table" then
+			out[#out + 1] = { k = "win", w = w, o = winSettings(d[w]) }
+			if type(d[w].pos) == "table" then out[#out + 1] = { k = "pos", w = w, p = T.Share.Copy(d[w].pos) } end
+		end
+	end
+	return out
+end
+local RB_SHARE = {
+	tag = "Raidbuffs",
+	name = function() return L.RB_NAME end,
+	entries = function() return rbEntries(db()) end,
+	fromChar = function(m) return rbEntries(m and m.rb) end,
+	rowOf = function(e)
+		if type(e) ~= "table" then return nil end
+		if (e.k == "b" or e.k == "d") and (e.s == 1 or e.s == 2) then
+			local x = BYNAME[e.k][e.n]
+			if not x then return nil end
+			return { key = e.k .. e.s .. e.n, icon = R.Icon(x), text = R.Label(x),
+				group = (e.k == "b" and L.SH_RB_BUFFS or L.SH_RB_DEBUFFS):format(e.s) }
+		elseif (e.k == "win" and type(e.o) == "table") or (e.k == "pos" and type(e.p) == "table") then
+			if e.w ~= "bw" and e.w ~= "dw" then return nil end
+			local txt = e.k == "win" and (e.w == "bw" and L.SH_RB_WIN_B or L.SH_RB_WIN_D) or (e.w == "bw" and L.SH_RB_POS_B or L.SH_RB_POS_D)
+			return { key = e.k .. e.w, text = txt, group = L.SH_RB_WINDOWS }
+		end
+	end,
+	diff = function(e)
+		local d = db()
+		if not d then return nil end
+		if e.k == "b" or e.k == "d" then
+			return (d.sel[e.s] and d.sel[e.s][e.k][e.n]) and "same" or nil
+		end
+		local ser = T.Share.Ser
+		if e.k == "win" then
+			return ser(winSettings(d[e.w])) == ser(e.o) and "same" or L.SH_OTHER
+		end
+		if not d[e.w].pos then return nil end
+		return ser(d[e.w].pos) == ser(e.p) and "same" or L.SH_OTHER
+	end,
+	apply = function(list)
+		local d = db()
+		if not d then return 0 end
+		local n = 0
+		for _, e in ipairs(list) do
+			if e.k == "b" or e.k == "d" then
+				d.sel[e.s][e.k][e.n] = true
+			elseif e.k == "win" then
+				for k, v in pairs(e.o) do
+					if type(v) ~= "table" then d[e.w][k] = v end
+				end
+			elseif e.k == "pos" then
+				d[e.w].pos = T.Share.Copy(e.p)
+			end
+			n = n + 1
+		end
+		if R.LayoutAll then pcall(R.LayoutAll) end
+		return n
+	end,
+}
+if T.Share then T.Share.Button(side, RB_SHARE) end
+
 local CHECK = "|TInterface\\Buttons\\UI-CheckBox-Check:16:16|t"
 local CROSS = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:16:16|t"
 local function drawList()

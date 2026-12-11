@@ -77,10 +77,12 @@ local ownInfo = {}
 function P.Item(id)
 	local it = D.items[id]
 	if it then return it end
-	if not ownInfo[id] then
+	-- ohne Zauber spaeter nochmal fragen (hoechstens alle 10 Sekunden): das Spiel kennt ihn erst, wenn das Item geladen ist
+	local o = ownInfo[id]
+	if not o or (not o.b and GetTime() - (o.tried or 0) > 10) then
 		local _, sid = G.Call("GetItemSpell", id)
 		if type(sid) ~= "number" then _, sid = G.Call("C_Item.GetItemSpell", id) end
-		ownInfo[id] = { n = "?", t = "own", b = type(sid) == "number" and sid or nil }
+		ownInfo[id] = { n = "?", t = "own", b = type(sid) == "number" and sid or nil, tried = GetTime() }
 	end
 	return ownInfo[id]
 end
@@ -161,6 +163,7 @@ local function cdb()
 	cp.use = cp.use or 1
 	cp.raidOff = cp.raidOff or {}
 	cp.fav = cp.fav or {}
+	cp.hand = cp.hand or {}  -- eigene Items, die auf die Waffe kommen: Item -> 16 (Haupthand) oder 17 (Nebenhand)
 	cp.box = cp.box or { show = false, mode = "all", size = 32, locked = false }
 	-- wo die Box erscheint: standardmaessig nur im Raid
 	if cp.box.raid == nil then cp.box.raid = true end
@@ -476,6 +479,18 @@ function P.ToggleAlt(set, id, alt)
 	return true
 end
 -- Restzeit eines Feldes mit Alternativen: das, was am laengsten laeuft. Dazu welches Item
+-- eigene Items: auf welche Hand (16, 17) oder nil = einfach benutzen
+function P.HandOf(id, row)
+	if row ~= "own" then return nil end
+	local cp = cdb()
+	return cp and cp.hand and cp.hand[id] or nil
+end
+function P.SetHand(id, hand)
+	local cp = cdb()
+	if not cp then return end
+	cp.hand[id] = hand
+	G.Changed()
+end
 function P.RemainingAny(set, id, row)
 	local best, which = P.Remaining(id, row), id
 	for _, a in ipairs(P.Alts(set, id) or {}) do
@@ -896,6 +911,7 @@ end
 local active = {}       -- Buff Nummer -> Ablaufzeit (GetTime)
 local activeName = {}   -- Name -> Ablaufzeit (fuer Satt beim Essen)
 P.ActiveBuffs = active
+local wellFedLearn
 local function scanAuras()
 	wipe(active)
 	wipe(activeName)
@@ -917,15 +933,60 @@ local function scanAuras()
 		if type(sid) == "number" and not G.Secret(sid) then active[sid] = (type(exp) == "number" and not G.Secret(exp)) and exp or 0 end
 		if type(name) == "string" and not G.Secret(name) then activeName[name] = (type(exp) == "number" and not G.Secret(exp)) and exp or 0 end
 	end
+	if wellFedLearn then wellFedLearn() end
 end
 P.ScanAuras = scanAuras
 local wellFed
+-- Name von Satt in der Sprache des Spiels. Forever kennt GetSpellInfo nicht immer, darum mit Ersatz
+local function wellFedName()
+	if wellFed then return wellFed end
+	local n = G.Call("GetSpellInfo", 19705)
+	if type(n) ~= "string" then
+		local i = G.Call("C_Spell.GetSpellInfo", 19705)
+		n = type(i) == "table" and i.name or nil
+	end
+	if type(n) ~= "string" then n = G.Call("C_Spell.GetSpellName", 19705) end
+	if type(n) ~= "string" or G.Secret(n) then return GetLocale() == "deDE" and "Satt" or "Well Fed" end
+	wellFed = n
+	return n
+end
+-- Eigenes Essen: ob es Satt gibt, lernt das Addon beim Essen. Kommt Satt frisch dazu, waehrend man es isst
+-- oder kurz nachdem man es in der Box angeklickt hat, gilt ab dann Satt fuer dieses Item
+local lastUse = {}
+function P.NoteUse(id) if id then lastUse[id] = GetTime() end end
+local function wellFedOf(id)
+	local a = adb()
+	return a and a.wellFed and a.wellFed[id] or false
+end
+local function scanOwnFood()
+	local exp = activeName[wellFedName()]
+	-- nur frisches Satt (laeuft noch fast 15 Minuten), sonst stammt es von etwas anderem
+	if not exp or (exp > 0 and exp - GetTime() < 14 * 60) then return end
+	local a, cp = adb(), cdb()
+	if not a or not cp then return end
+	a.wellFed = a.wellFed or {}
+	local now = GetTime()
+	for _, set in ipairs(cp.sets or {}) do
+		for _, id in ipairs(set.rows and set.rows.own or {}) do
+			local it = P.Item(id)
+			local eating = it.b and active[it.b]
+			local clicked = lastUse[id] and now - lastUse[id] < 40
+			if (eating or clicked) and not a.wellFed[id] then
+				a.wellFed[id] = true
+				G.Changed()
+			end
+		end
+	end
+end
+wellFedLearn = function() pcall(scanOwnFood) end
 -- Restzeit in Sekunden, 0 = ohne Ablauf aktiv, nil = nicht aktiv
 local weaponInfo, weaponAt = {}, nil
 function P.Remaining(id, row)
 	local it = P.Item(id)
 	local now = GetTime()
 	local r = ROW[row]
+	local hand = P.HandOf(id, row)
+	if hand then r = { weapon = hand } end
 	if r and r.weapon then
 		-- einmal pro Bild lesen (Haupt und Nebenhand fragen meist im selben Moment)
 		if weaponAt ~= now then
@@ -941,9 +1002,8 @@ function P.Remaining(id, row)
 		return (type(ms) == "number" and ms / 1000) or 0
 	end
 	local exp = it.b and active[it.b]
-	if not exp and it.t == "food" then
-		wellFed = wellFed or G.Call("GetSpellInfo", 19705)
-		if type(wellFed) == "string" then exp = activeName[wellFed] end
+	if not exp and (it.t == "food" or (it.t == "own" and wellFedOf(id))) then
+		exp = activeName[wellFedName()]
 	end
 	if not exp then return nil end
 	if exp == 0 then return 0 end

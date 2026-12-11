@@ -1094,6 +1094,8 @@ function NS.StartSpecScan()
 	if scanTicker or type(NS.RECIPE_ITEMS) ~= "table" or not NS.db then return end
 	NS.db.specScan = NS.db.specScan or {}
 	scanTicker = C_Timer.NewTicker(1, function()
+		-- im Kampf Pause, das hat Zeit
+		if InCombatLockdown and InCombatLockdown() then return end
 		local done, left, any = 0, false, false
 		for item, line in pairs(NS.RECIPE_ITEMS) do
 			if NS.db.specScan[item] == nil and NS.SPECS[line] and (scanTry[item] or 0) < 6 then

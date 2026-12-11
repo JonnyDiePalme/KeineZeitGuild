@@ -42,8 +42,10 @@ setBtn:SetScript("OnClick", function()
 	if state.sel == "__set" then state.sel = state.last else state.sel = "__set" end
 	G.Refresh()
 end)
+-- ab 1.4.4 nur noch ueber den Knopf Einstellungen oben im Fenster (war doppelt)
+setBtn:Hide()
 local listArea = CreateFrame("Frame", nil, colList)
-listArea:SetPoint("TOPLEFT", 0, -32)
+listArea:SetPoint("TOPLEFT", 0, -4)
 listArea:SetPoint("BOTTOMRIGHT")
 local listTools = G.MakeList(listArea, 34)
 
@@ -660,7 +662,11 @@ local function paintSlot(b, set, r, field, id, spec, slot, step)
 				for _, a in ipairs(alts) do GameTooltip:AddLine("  " .. P.Name(a), 1, 1, 1) end
 			end
 			GameTooltip:AddLine(" ")
-			GameTooltip:AddLine(L.CP_PICK_EMPTY .. "   " .. L.CP_PICK_CLEAR, 0.5, 0.8, 1)
+			if r.own then
+				GameTooltip:AddLine(L.CP_OWN_RIGHT, 0.5, 0.8, 1)
+			else
+				GameTooltip:AddLine(L.CP_PICK_EMPTY .. "   " .. L.CP_PICK_CLEAR, 0.5, 0.8, 1)
+			end
 			if not r.weapon then GameTooltip:AddLine(L.CP_ALT_CLICK, 0.5, 0.8, 1) end
 			GameTooltip:Show()
 		end)
@@ -702,6 +708,24 @@ local function paintSlot(b, set, r, field, id, spec, slot, step)
 	b:SetScript("OnClick", function(self, button)
 		if r.own and takeCursor() then return end
 		if button == "RightButton" then
+			-- eigene: Menue, wofuer das Item ist (benutzen oder auf eine Waffe), dazu entfernen
+			if id and r.own and T.Share and T.Share.Menu then
+				local cur = P.HandOf(id, "own")
+				local function remove()
+					for k, v in ipairs(set.rows[r.key]) do
+						if v == id then P.Unpick(set, r.key, k) break end
+					end
+					P.SetHand(id, nil)
+				end
+				T.Share.Menu({
+					{ head = true, text = P.Name(id) },
+					{ text = L.CP_OWN_USE, active = cur == nil, fn = function() P.SetHand(id, nil) end },
+					{ text = L.CP_OWN_MH, active = cur == 16, fn = function() P.SetHand(id, 16) end },
+					{ text = L.CP_OWN_OH, active = cur == 17, fn = function() P.SetHand(id, 17) end },
+					{ text = L.CP_OWN_REMOVE, fn = remove },
+				}, self)
+				return
+			end
 			if id then
 				local list = set.rows[r.key]
 				for k, v in ipairs(list) do
@@ -810,8 +834,13 @@ local cDungeon = check(side, function(on)
 	P.CharDB().box.dungeon = on
 	G.Changed()
 end)
-cDungeon:SetPoint("TOPLEFT", 130, -58)
-for _, c in ipairs({ cRaid, cDungeon }) do
+cDungeon:SetPoint("TOPLEFT", 95, -58)
+local cAlways = check(side, function(on)
+	P.CharDB().box.always = on or nil
+	G.Changed()
+end)
+cAlways:SetPoint("TOPLEFT", 175, -58)
+for _, c in ipairs({ cRaid, cDungeon, cAlways }) do
 	c:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(L.CP_WHERE_TIP, 1, 1, 1, true)
@@ -901,6 +930,57 @@ sideCredit:SetPoint("BOTTOMLEFT", 14, 12)
 sideCredit:SetPoint("RIGHT", -12, 0)
 sideCredit:SetJustifyH("LEFT")
 
+-- Von anderem Char holen (Teilen.lua): gewaehlte Items pro Set. Teilen mit anderen geht ueber WowSims
+local function cpEntries(cp)
+	local out = {}
+	for i, set in ipairs(cp and cp.sets or {}) do
+		for _, r in ipairs(P.ROWS) do
+			for _, id in ipairs(set.rows and set.rows[r.key] or {}) do
+				local alts = set.alts and set.alts[id]
+				out[#out + 1] = { s = i, r = r.key, id = id, a = alts and T.Share.Copy(alts) or nil }
+			end
+		end
+	end
+	return out
+end
+local function cpSet(i)
+	local cp = P.CharDB()
+	return cp and cp.sets and cp.sets[i]
+end
+local CP_SHARE = {
+	tag = "RaidConsumables",
+	name = function() return L.CP_NAME end,
+	entries = function() return cpEntries(P.CharDB()) end,
+	fromChar = function(m) return cpEntries(m and m.cp) end,
+	rowOf = function(e)
+		if type(e) ~= "table" or type(e.id) ~= "number" or not P.ROW[e.r] or not cpSet(e.s) then return nil end
+		return { key = e.s .. e.r .. e.id, icon = P.Icon(e.id), text = P.Name(e.id), group = L.SH_SET:format(e.s), item = e.id }
+	end,
+	diff = function(e)
+		local set = cpSet(e.s)
+		for _, id in ipairs(set and set.rows[e.r] or {}) do
+			if id == e.id then return "same" end
+		end
+		return nil
+	end,
+	apply = function(list)
+		local n = 0
+		for _, e in ipairs(list) do
+			local set = cpSet(e.s)
+			if set and set.rows[e.r] then
+				P.Pick(set, e.r, e.id)
+				if type(e.a) == "table" and #e.a > 0 then
+					set.alts = set.alts or {}
+					set.alts[e.id] = T.Share.Copy(e.a)
+				end
+				n = n + 1
+			end
+		end
+		return n
+	end,
+}
+if T.Share then T.Share.Button(side, CP_SHARE) end
+
 local function drawPlaner()
 	local cp = P.CharDB()
 	if not cp then return end
@@ -943,6 +1023,13 @@ local function drawPlaner()
 	cRaid:SetChecked(cp.box.raid)
 	cDungeon.text:SetText(L.CP_IN_DUNGEON)
 	cDungeon:SetChecked(cp.box.dungeon)
+	cAlways.text:SetText(L.CP_EVERYWHERE)
+	cAlways:SetChecked(cp.box.always and true or false)
+	-- ueberall: Raid und Dungeon spielen keine Rolle, darum blass
+	for _, c in ipairs({ cRaid, cDungeon }) do
+		c:SetAlpha(cp.box.always and 0.4 or 1)
+		c.text:SetAlpha(cp.box.always and 0.4 or 1)
+	end
 	modeLabel:SetText(L.CP_MODE)
 	for _, b in ipairs(modeBtns) do
 		b:SetText(b.mode == "all" and L.CP_MODE_ALL or L.CP_MODE_REMIND)
@@ -1034,7 +1121,7 @@ local function drawHelp()
 end
 helpBox:SetScript("OnSizeChanged", function(self) if self:IsVisible() then drawHelp() end end)
 -- weitere Tools haengen ihre Seite hier ein: Frame liegt rechts neben der Tool Liste
-T.UI = { content = content, check = check, QUALITY = QUALITY, SIDE_W = SIDE_W, STAR_TEX = STAR_TEX }
+T.UI = { content = content, check = check, QUALITY = QUALITY, SIDE_W = SIDE_W, STAR_TEX = STAR_TEX, setPage = setPage }
 function T.AddPage(key, frame, fn)
 	frame:SetParent(content)
 	frame:ClearAllPoints()

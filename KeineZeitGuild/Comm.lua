@@ -116,6 +116,20 @@ NS.CanOfficer = canOfficer
 -- Empfangen
 ------------------------------------------------------------
 local comms = {}
+-- im Kampf angekommene Nachrichten, werden nach dem Kampf abgearbeitet
+local later = {}
+local function drain()
+	if InCombatLockdown and InCombatLockdown() then return end
+	for _ = 1, 15 do
+		local e = table.remove(later, 1)
+		if not e then return end
+		e.c.Handle(e.kind, e.payload, e.sender, e.chan)
+	end
+	if #later > 0 then C_Timer.After(0.1, drain) end
+end
+local lev = CreateFrame("Frame")
+lev:RegisterEvent("PLAYER_REGEN_ENABLED")
+lev:SetScript("OnEvent", function() if #later > 0 then C_Timer.After(0.5, drain) end end)
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("CHAT_MSG_ADDON")
 ev:SetScript("OnEvent", function(_, _, prefix, text, chan, sender)
@@ -197,6 +211,14 @@ function NS.NewComm(prefix, handler, opts)
 			payload = table.concat(b.parts, "", 1, n)
 		end
 		-- eine kaputte Nachricht darf nie eine Fehlermeldung beim Spieler ausloesen
+		-- im Kampf nur merken und nach dem Kampf in kleinen Portionen verarbeiten, damit es im Raid nie ruckelt
+		if InCombatLockdown and InCombatLockdown() then
+			if #later < 400 then later[#later + 1] = { c = c, kind = kind, payload = payload, sender = sender, chan = chan } end
+			return
+		end
+		c.Handle(kind, payload, sender, chan)
+	end
+	function c.Handle(kind, payload, sender, chan)
 		local ok, err = pcall(handler, kind, payload, sender, chan)
 		if not ok then NS.SetError(prefix .. " " .. kind .. ": " .. tostring(err)) end
 	end

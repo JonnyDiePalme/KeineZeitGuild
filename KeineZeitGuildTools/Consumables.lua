@@ -1025,12 +1025,18 @@ menu:SetFrameStrata("DIALOG")
 menu:Hide()
 if G.Popup then G.Popup(menu) end
 local menuBtns = {}
+-- Fenster und Spec nur mit dem Haken in den Einstellungen, die Einkaufsliste ist immer im Menue
+local function mmOn()
+	local o = wopts()
+	return T.Enabled("cs") and o and o.mm
+end
 local function menuEntries()
 	local d = db()
 	local o = d and d.win
 	local out = {}
-	out[#out + 1] = { text = (o and o.show) and L.CS_MENU_HIDE or L.CS_MENU_SHOW, fn = function() C.ToggleWin() end }
 	out[#out + 1] = { text = C.ShopShown() and L.CS_MENU_SHOP_HIDE or L.CS_MENU_SHOP, fn = function() if C.ToggleShop then C.ToggleShop() end end }
+	if not mmOn() then return out end
+	out[#out + 1] = { text = (o and o.show) and L.CS_MENU_HIDE or L.CS_MENU_SHOW, fn = function() C.ToggleWin() end }
 	for s = 1, 2 do
 		local name = P.SpecName and P.SpecName(s)
 		local t = P.SpecLabel(s)
@@ -1087,12 +1093,8 @@ function C.ResetWin()
 end
 G.OnChange(function() C.LayoutWin() end)
 if G.AddMinimapRight then
-	-- nur wenn in den Einstellungen eingeschaltet
-	local function mmOn()
-		local o = wopts()
-		return T.Enabled("cs") and o and o.mm
-	end
-	G.AddMinimapRight(function() return mmOn() and L.CS_MM_RIGHT or nil end, function() if mmOn() then C.ShowMenu() end end)
+	-- Einkaufsliste immer, Fenster und Spec nur mit dem Haken in den Einstellungen
+	G.AddMinimapRight(function() return mmOn() and L.CS_MM_RIGHT or L.CS_MM_RIGHT_SHOP end, function() if C.ToggleShop then C.ShowMenu() end end)
 end
 
 ------------------------------------------------------------
@@ -1486,6 +1488,59 @@ clearBtn:SetScript("OnClick", function()
 end)
 setWidgets[#setWidgets + 1] = sideTip
 setWidgets[#setWidgets + 1] = clearBtn
+
+-- Teilen, Import und Von anderem Char holen (Teilen.lua): Eintraege beider Listen mit Menge und Ersatz Items
+local function csEntries(d)
+	local out = {}
+	for sp = 1, 2 do
+		for _, e in ipairs(d and d.lists and d.lists[sp] or {}) do
+			if type(e) == "table" and type(e.id) == "number" then
+				out[#out + 1] = { s = sp, id = e.id, w = e.want, a = e.alts and T.Share.Copy(e.alts) or nil }
+			end
+		end
+	end
+	return out
+end
+local function csMine(e)
+	for _, x in ipairs(C.List(e.s)) do
+		if x.id == e.id then return x end
+	end
+end
+local CS_SHARE = {
+	tag = "Consumables",
+	name = function() return L.CS_NAME end,
+	entries = function() return csEntries(db()) end,
+	fromChar = function(m) return csEntries(m and m.cs) end,
+	rowOf = function(e)
+		if type(e) ~= "table" or type(e.id) ~= "number" or (e.s ~= 1 and e.s ~= 2) then return nil end
+		local extra = (type(e.a) == "table" and #e.a > 0) and (" |cff808080(+" .. #e.a .. ")|r") or ""
+		return { key = e.s .. ":" .. e.id, icon = T.Share.ItemIcon(e.id), text = T.Share.ItemName(e.id) .. extra,
+			right = "x" .. (tonumber(e.w) or 1), group = L.SH_SPEC:format(e.s), item = e.id }
+	end,
+	diff = function(e)
+		local x = csMine(e)
+		if not x then return nil end
+		if x.want == tonumber(e.w) then return "same" end
+		return "x" .. tostring(x.want)
+	end,
+	apply = function(list, over)
+		local n = 0
+		for _, e in ipairs(list) do
+			local x = csMine(e)
+			if x then
+				if over and tonumber(e.w) then x.want = tonumber(e.w) end
+				n = n + 1
+			elseif C.Add(e.id, tonumber(e.w) or 1, e.s) then
+				n = n + 1
+			end
+			for _, a in ipairs(type(e.a) == "table" and e.a or {}) do
+				if type(a) == "number" then C.AddAlt(e.id, a, e.s) end
+			end
+		end
+		return n
+	end,
+}
+if T.Share then setWidgets[#setWidgets + 1] = T.Share.Button(side, CS_SHARE) end
 
 ------------------------------------------------------------
 -- rechts: Auswahl zum Hinzufuegen (liegt ueber den Einstellungen)

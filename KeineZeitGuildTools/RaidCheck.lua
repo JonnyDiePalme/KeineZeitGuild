@@ -1,15 +1,14 @@
 -- Keine Zeit Guild Tools: Raid Check (nur Offiziere). Betrachtet im Raid einen nach dem anderen, merkt sich Gear und
--- Verzauberungen und gleicht sie ab: gegen eine Vorlage pro Klasse und Talentbaum (WowSims, RaidCheckDaten.lua).
--- Vorlagen lassen sich als Kopie bearbeiten, das WowSims Original bleibt. Ohne Vorlage zaehlt nur "etwas drauf".
+-- Verzauberungen und gleicht sie ab: gegen eigene Listen pro Klasse (mit Haken gilt eine Liste fuer eine Skillung).
+-- Ohne Liste zaehlt nur "etwas drauf".
 -- Dazu: in BiS Listen ein Knopf, der die geplanten Verzauberungen eines Spielers gegen die Vorlage prueft.
 local G = KeineZeitGuild
 if not G or not G.Tools then return end
 local T, L = G.Tools, G.L
-local D = KeineZeitRaidCheck_Daten or { presets = {} }
 
 G.AddTexts({
 	RC_NAME = "Raid Check", RC_DESC = "Gear und Verzauberungen vom Raid prüfen (nur Offiziere)",
-	RC_SCAN = "Raid scannen", RC_SCAN_TIP = "Betrachtet alle in der Gruppe neu, einen nach dem anderen. Geht nur ausserhalb vom Kampf und in etwa 30 Metern.",
+	RC_SCAN = "Scannen", RC_SCAN_TIP = "Wer gescannt wird und Scan starten. Betrachtet einen nach dem anderen, nur ausserhalb vom Kampf und in etwa 30 Metern.", RC_SCAN_NOW = "Jetzt alle scannen", RC_ONLY_MAX = "Nur maximale Stufe", RC_ONLY_GUILD = "Nur Gilde", RC_AUTO = "Automatisch im Raid", RC_AUTO_TIP = "Scannt im Raid von selbst, wer noch fehlt oder älter als 30 Minuten ist. Aus: nur mit Jetzt alle scannen.",
 	RC_SCANNING = "Scanne, %d offen", RC_GEAR = "Gear", RC_VZ = "VZ", RC_EDIT_BTN = "BiS VZ", RC_SEARCH = "Spieler suchen", RC_CHOOSE = "BiS VZ wählen", RC_SCANNED = "gescannt vor %s",
 	RC_ED_COPYROW = "bearbeitet", RC_ED_USE_TIP = "Haken: diese bearbeitete Version gilt. Ohne Haken gilt die von WowSims.",
 	RC_SUM = "Raid: %d von %d Verzauberungen, %d Spieler komplett, %d nicht gescannt",
@@ -17,15 +16,38 @@ G.AddTexts({
 	RC_NONE = "Noch niemand gescannt. Im Schlachtzug auf Raid scannen klicken.",
 	RC_NOTYET = "noch nicht gescannt", RC_AGO = "vor %s", RC_ENCH = "%d/%d",
 	RC_ANY = "Nur prüfen, ob etwas drauf ist", RC_AUTO = "Automatisch (nach Talenten)",
-	RC_FOR_ONE = "Vorlage nur für %s", RC_FOR_ALL = "Vorlage für alle %s, %s", RC_TREE = "Baum %d",
-	RC_TIP_WANT = "soll: %s", RC_TIP_NONE = "keine Verzauberung", RC_TIP_CLICK = "Klick: Spieler ansehen. Rechtsklick: Vorlage wählen",
-	RC_NODATA = "Keine Vorlagen gefunden. WowSims Daten holen.bat starten, dann liegt RaidCheckDaten.lua im Tools Ordner.",
-	RC_STAND = "Vorlagen von WowSims, Stand %s",
+	RC_FOR_ONE = "Liste nur für %s", RC_FOR_ALL = "Liste für alle %s, %s", RC_TREE = "Baum %d",
+	RC_TIP_WANT = "soll: %s", RC_TIP_NONE = "keine Verzauberung", RC_TIP_CLICK = "Klick: Spieler ansehen. Rechtsklick: Liste wählen oder Text zum Schicken",
+	RC_NODATA = "Noch keine eigenen Listen, es zählt nur, ob etwas drauf ist. Unter BiS VZ bei einer Klasse auf + klicken.",
+	RC_ED_FOOT = "Eigene Listen pro Klasse. Mit Haken bei der Skillung gilt eine Liste automatisch.",
+	RC_ED_NEWNAME = "Name der neuen Liste (%s)", RC_ED_ADD_TIP = "Neue Liste für %s", RC_ED_RENAME = "Umbenennen", RC_ED_DELETE = "Löschen",
+	RC_ASK = "Alle mit Addon abfragen", RC_ASK_GOT = "Abgefragt, %d Antworten",
+	RC_ASK_TIP = "Alle in der Gilde mit Addon und maximaler Stufe schicken ihr Gear, auch wer nicht im Raid ist. Die Offiziere teilen es untereinander beim Einloggen (bis 24 Stunden alt). Höchstens einmal pro Minute.",
+	RC_ANY_SHORT = "Nur ob drauf", RC_CHOOSE_TIP = "Klick: andere Liste wählen",
+	RC_ALT_TAG = "Alternative", RC_ALT_OR = "oder %s", RC_ALT_ADD = "Als Alternative dazu, zählt dann auch grün", RC_ALT_DEL = "Alternative entfernen",
+	RC_IMP_BTN = "Import", RC_IMP_BTN_TIP = "VZ aus einem WowSims Export holen, das Gear wird nicht genommen.", RC_IMP_HEAD = "Import von WowSims",
+	RC_IMP_TIP = "In WowSims oben Export, JSON wählen, kopieren und hier einfügen. Nur die VZ werden genommen und ersetzen die Liste.",
+	RC_IMP_OKBTN = "Übernehmen", RC_IMP_BAD = "Keine Ausrüstung gefunden. Bitte den JSON Export von WowSims einfügen.", RC_IMP_OK = "%d VZ in %s übernommen.",
+	RC_ED_DEL_ASK = "Liste %s löschen?", RC_ED_AUTO = "Gilt automatisch für:", RC_ED_TREE_TIP = "Spieler mit dieser Skillung bekommen die Liste von selbst. Pro Skillung eine Liste.",
+	RC_T_DRUID = "Gleichgewicht,Wilder Kampf,Wiederherstellung", RC_T_HUNTER = "Tierherrschaft,Treffsicherheit,Überleben", RC_T_MAGE = "Arkan,Feuer,Frost",
+	RC_T_PALADIN = "Heilig,Schutz,Vergeltung", RC_T_PRIEST = "Disziplin,Heilig,Schatten", RC_T_ROGUE = "Meucheln,Kampf,Täuschung",
+	RC_T_SHAMAN = "Elementar,Verstärkung,Wiederherstellung", RC_T_WARLOCK = "Gebrechen,Dämonologie,Zerstörung", RC_T_WARRIOR = "Waffen,Furor,Schutz",
+	RC_F_BTN = "Filter", RC_F_TIP = "Sortieren, nur offene, günstige VZ suchen, Text zum Schicken", RC_F_SORT = "Sortieren nach",
+	RC_F_S_open = "Offen", RC_F_S_cost = "Kosten", RC_F_S_name = "Name", RC_F_S_class = "Klasse",
+	RC_F_OPEN = "Nur mit offenen VZ", RC_F_CHEAP = "Günstige VZ bis", RC_F_CHEAP_TIP = "Zeigt pro Spieler nur fehlende oder falsche VZ bis zu diesem Preis pro VZ. Preis aus den Mats.",
+	RC_F_EXPORT = "Text zum Schicken", RC_F_SUMROW = "zusammen %s", RC_M_TEXT = "Text zum Schicken",
+	RC_X_TITLE = "Text zum Schicken", RC_X_HINT = "Strg+A, Strg+C. Eine Zeile pro Gegenstand.", RC_X_EMPTY = "Nichts offen.",
+	RC_X_INSTEAD = " statt %s", RC_X_NONE = "keine VZ drauf", RC_X_SUM = "Zusammen ca %s", RC_X_CA = "ca %s",
+	RC_CLEAR = "Liste leeren", RC_CLEAR_TIP = "Löscht alle gescannten Spieler aus der Liste. Vorlagen und BiS VZ bleiben. Danach einfach neu scannen.", RC_CLEAR_ASK = "Alle gescannten Spieler aus dem Raid Check löschen?",
+	RC_BUFFS = "Buffs", RC_BUFF_PICK = "Buffs wählen", RC_BUFF_PICK_T = "Welche Buffs prüfen?",
+	RC_BUFF_SUM = "%d von %d Spielern haben alle Buffs", RC_BUFF_WAIT = "Prüft alle 30 Sekunden, nie im Kampf.",
+	RC_BUFF_FOOT = "Grün da, rot fehlt, grau nicht zu sehen (zu weit weg oder offline). Alle 30 Sekunden, nie im Kampf.",
+	RC_BUFF_NONE = "Noch keine Buffs gewählt. Oben rechts auf Buffs wählen.", RC_BUFF_AGO = "geprüft vor %s",
 	RC_PARTY = "Auch in Gruppen", RC_PARTY_TIP = "Scannt nicht nur im Schlachtzug, sondern auch in einer normalen Gruppe. Allein dann dich selbst und dein Ziel, zum Ausprobieren.",
-	RC_FOOT = "Rot fehlt, gelb ist eine andere Verzauberung als in der Vorlage. Ohne Vorlage zählt nur, ob etwas drauf ist.",
-	RC_BACK = "< Übersicht", RC_PRESET = "Vorlage: %s", RC_NOPRESET = "ohne Vorlage",
+	RC_FOOT = "Rot fehlt, gelb ist eine andere VZ als in der Liste. Ohne Liste zählt nur, ob etwas drauf ist.",
+	RC_BACK = "< Übersicht", RC_PRESET = "Liste: %s", RC_NOPRESET = "ohne Liste",
 	-- Vorlagen bearbeiten
-	RC_ED_TITLE = "BiS Verzauberungen anpassen", RC_ED_PICK = "Links eine Vorlage wählen.",
+	RC_ED_TITLE = "BiS Verzauberungen anpassen", RC_ED_PICK = "Links bei einer Klasse auf + klicken oder eine Liste wählen.",
 	RC_ED_ORIG = "WowSims", RC_ED_COPY = "Bearbeitet", RC_ED_MAKE = "Bearbeiten", RC_ED_DEL = "Kopie löschen",
 	RC_ED_ACTIVE = "Diese Version gilt", RC_ED_ACTIVE_TIP = "Der Raid Check nimmt für diese Vorlage die Version mit dem Haken.",
 	RC_ED_COST = "Alle Verzauberungen kosten etwa %s", RC_ED_NOPRICE = "ohne Preis: %s",
@@ -39,7 +61,7 @@ G.AddTexts({
 	RC_MK_WANT = "Vorlage: %s", RC_MK_OK = "passt, ist drauf", RC_MK_OTHER = "andere Verzauberung geplant", RC_MK_NOITEM = "geplant, Item fehlt noch", RC_MK_NOTON = "geplant, aber nicht drauf",
 }, {
 	RC_NAME = "Raid Check", RC_DESC = "Check gear and enchants of the raid (officers only)",
-	RC_SCAN = "Scan raid", RC_SCAN_TIP = "Inspects everyone in the group again, one after another. Only out of combat and within about 30 yards.",
+	RC_SCAN = "Scan", RC_SCAN_TIP = "Who gets scanned and start a scan. Inspects one after another, only out of combat and within about 30 yards.", RC_SCAN_NOW = "Scan everyone now", RC_ONLY_MAX = "Max level only", RC_ONLY_GUILD = "Guild only", RC_AUTO = "Automatic in raids", RC_AUTO_TIP = "Scans by itself in raids who is missing or older than 30 minutes. Off: only with Scan everyone now.",
 	RC_SCANNING = "Scanning, %d left", RC_GEAR = "Gear", RC_VZ = "Ench", RC_EDIT_BTN = "BiS ench", RC_SEARCH = "Search player", RC_CHOOSE = "Choose BiS ench", RC_SCANNED = "scanned %s ago",
 	RC_ED_COPYROW = "edited", RC_ED_USE_TIP = "Check: this edited version applies. Without check the WowSims one applies.",
 	RC_SUM = "Raid: %d of %d enchants, %d players complete, %d not scanned",
@@ -47,14 +69,37 @@ G.AddTexts({
 	RC_NONE = "Nobody scanned yet. Click Scan raid while in a group.",
 	RC_NOTYET = "not scanned yet", RC_AGO = "%s ago", RC_ENCH = "%d/%d",
 	RC_ANY = "Only check that something is on", RC_AUTO = "Automatic (by talents)",
-	RC_FOR_ONE = "Template only for %s", RC_FOR_ALL = "Template for all %s, %s", RC_TREE = "Tree %d",
-	RC_TIP_WANT = "wanted: %s", RC_TIP_NONE = "no enchant", RC_TIP_CLICK = "Click: view player. Right click: choose template",
-	RC_NODATA = "No templates found. Run WowSims Daten holen.bat, then RaidCheckDaten.lua is in the Tools folder.",
-	RC_STAND = "Templates from WowSims, as of %s",
+	RC_FOR_ONE = "List only for %s", RC_FOR_ALL = "List for all %s, %s", RC_TREE = "Tree %d",
+	RC_TIP_WANT = "wanted: %s", RC_TIP_NONE = "no enchant", RC_TIP_CLICK = "Click: view player. Right click: choose list or text to send",
+	RC_NODATA = "No own lists yet, it only counts whether something is on. Under BiS ench click + at a class.",
+	RC_ED_FOOT = "Own lists per class. Check a spec and a list applies by itself.",
+	RC_ED_NEWNAME = "Name of the new list (%s)", RC_ED_ADD_TIP = "New list for %s", RC_ED_RENAME = "Rename", RC_ED_DELETE = "Delete",
+	RC_ASK = "Ask everyone with the addon", RC_ASK_GOT = "Asked, %d answers",
+	RC_ASK_TIP = "Everyone in the guild with the addon at max level sends their gear, also outside the raid. Officers share it among each other at login (up to 24 hours old). At most once per minute.",
+	RC_ANY_SHORT = "Only if on", RC_CHOOSE_TIP = "Click: choose another list",
+	RC_ALT_TAG = "alternative", RC_ALT_OR = "or %s", RC_ALT_ADD = "Add as alternative, then it counts green too", RC_ALT_DEL = "Remove alternative",
+	RC_IMP_BTN = "Import", RC_IMP_BTN_TIP = "Take the enchants from a WowSims export, the gear is ignored.", RC_IMP_HEAD = "Import from WowSims",
+	RC_IMP_TIP = "In WowSims click Export at the top, choose JSON, copy and paste it here. Only the enchants are taken and replace the list.",
+	RC_IMP_OKBTN = "Take over", RC_IMP_BAD = "No equipment found. Please paste the JSON export from WowSims.", RC_IMP_OK = "%d enchants taken into %s.",
+	RC_ED_DEL_ASK = "Delete list %s?", RC_ED_AUTO = "Applies by itself to:", RC_ED_TREE_TIP = "Players with this spec get the list by themselves. One list per spec.",
+	RC_T_DRUID = "Balance,Feral Combat,Restoration", RC_T_HUNTER = "Beast Mastery,Marksmanship,Survival", RC_T_MAGE = "Arcane,Fire,Frost",
+	RC_T_PALADIN = "Holy,Protection,Retribution", RC_T_PRIEST = "Discipline,Holy,Shadow", RC_T_ROGUE = "Assassination,Combat,Subtlety",
+	RC_T_SHAMAN = "Elemental,Enhancement,Restoration", RC_T_WARLOCK = "Affliction,Demonology,Destruction", RC_T_WARRIOR = "Arms,Fury,Protection",
+	RC_F_BTN = "Filter", RC_F_TIP = "Sort, only open ones, find cheap enchants, text to send", RC_F_SORT = "Sort by",
+	RC_F_S_open = "Open", RC_F_S_cost = "Cost", RC_F_S_name = "Name", RC_F_S_class = "Class",
+	RC_F_OPEN = "Only with open enchants", RC_F_CHEAP = "Cheap enchants up to", RC_F_CHEAP_TIP = "Shows per player only missing or wrong enchants up to this price each. Price from the mats.",
+	RC_F_EXPORT = "Text to send", RC_F_SUMROW = "together %s", RC_M_TEXT = "Text to send",
+	RC_X_TITLE = "Text to send", RC_X_HINT = "Ctrl+A, Ctrl+C. One line per item.", RC_X_EMPTY = "Nothing open.",
+	RC_X_INSTEAD = " instead of %s", RC_X_NONE = "no enchant on", RC_X_SUM = "Together about %s", RC_X_CA = "about %s",
+	RC_CLEAR = "Clear list", RC_CLEAR_TIP = "Removes all scanned players from the list. Templates and BiS enchants stay. Then just scan again.", RC_CLEAR_ASK = "Remove all scanned players from the raid check?",
+	RC_BUFFS = "Buffs", RC_BUFF_PICK = "Pick buffs", RC_BUFF_PICK_T = "Which buffs to check?",
+	RC_BUFF_SUM = "%d of %d players have all buffs", RC_BUFF_WAIT = "Checks every 30 seconds, never in combat.",
+	RC_BUFF_FOOT = "Green is on, red is missing, grey is not visible (too far or offline). Every 30 seconds, never in combat.",
+	RC_BUFF_NONE = "No buffs picked yet. Click Pick buffs at the top right.", RC_BUFF_AGO = "checked %s ago",
 	RC_PARTY = "Also in groups", RC_PARTY_TIP = "Scans not only in a raid but also in a normal group. Alone it scans you and your target, to try it out.",
-	RC_FOOT = "Red is missing, yellow is a different enchant than the template. Without a template it only counts whether something is on.",
-	RC_BACK = "< Overview", RC_PRESET = "Template: %s", RC_NOPRESET = "no template",
-	RC_ED_TITLE = "Adjust BiS enchants", RC_ED_PICK = "Pick a template on the left.",
+	RC_FOOT = "Red is missing, yellow is a different enchant than the list. Without a list it only counts whether something is on.",
+	RC_BACK = "< Overview", RC_PRESET = "List: %s", RC_NOPRESET = "no list",
+	RC_ED_TITLE = "Adjust BiS enchants", RC_ED_PICK = "Click + at a class on the left or pick a list.",
 	RC_ED_ORIG = "WowSims", RC_ED_COPY = "Edited", RC_ED_MAKE = "Edit", RC_ED_DEL = "Delete copy",
 	RC_ED_ACTIVE = "This version applies", RC_ED_ACTIVE_TIP = "The raid check uses the checked version for this template.",
 	RC_ED_COST = "All enchants cost about %s", RC_ED_NOPRICE = "no price: %s",
@@ -85,20 +130,39 @@ local function db()
 	r.p = r.p or {}       -- Spieler -> { c = Klasse, t = Zeit, tree, g = { [Platz] = { Item, Verzauberung } } }
 	r.pre = r.pre or {}   -- Spieler -> Vorlage (key, "any" oder nil = automatisch)
 	r.cls = r.cls or {}   -- "KLASSE:Baum" -> Vorlage
-	r.copy = r.copy or {} -- Vorlage -> { e = bearbeitet, base = WowSims beim Kopieren }
-	r.use = r.use or {}   -- Vorlage -> "copy", wenn die Kopie gilt
+	r.own = r.own or {}   -- eigene Listen: key -> { key, cls, label, trees = { Baum = true }, e = { [Platz] = Verzauberung } }
+	r.vzf = r.vzf or {}   -- Filter der VZ Uebersicht
 	if not r.v2 then r.p, r.pre, r.v2 = {}, {}, true end -- ab jetzt mit vollem Namen
+	-- ohne WowSims Vorlagen: alte Kopien und Zuordnungen weg ("any" bleibt)
+	if not r.v3 then
+		r.copy, r.use = nil, nil
+		for k, v in pairs(r.pre) do if v ~= "any" then r.pre[k] = nil end end
+		for k, v in pairs(r.cls) do if v ~= "any" then r.cls[k] = nil end end
+		r.v3 = true
+	end
 	return r
 end
-local presetByKey = {}
-for _, p in ipairs(D.presets or {}) do presetByKey[p.key] = p end
--- Verzauberungen, die fuer eine Vorlage gelten: die aktive Kopie oder WowSims
-function RC.Ench(p)
-	if not p then return nil end
+local function byKey(k)
 	local d = db()
-	local c = d and d.copy[p.key]
-	if c and d.use[p.key] == "copy" then return c.e end
-	return p.e
+	return d and k and d.own[k] or nil
+end
+local function presets(cls)
+	local d, out = db(), {}
+	for _, p in pairs(d and d.own or {}) do
+		if not cls or p.cls == cls then out[#out + 1] = p end
+	end
+	table.sort(out, function(a, b)
+		if a.cls ~= b.cls then return a.cls < b.cls end
+		return (a.label or "") < (b.label or "")
+	end)
+	return out
+end
+function RC.Ench(p) return p and p.e or nil end
+-- passt eine Verzauberung: die gewollte oder eine Alternative der Liste (p.alt[Platz][Verzauberung])
+local function fits(p, slot, e, w)
+	if e == w then return true end
+	local a = p and p.alt and p.alt[slot]
+	return a and e and a[e] and true or false
 end
 local function className(cls)
 	return (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls]) or cls or "?"
@@ -108,6 +172,20 @@ local function classColor(cls)
 	if c then return c.r, c.g, c.b end
 	return 0.8, 0.8, 0.8
 end
+local CLASSES = { "DRUID", "HUNTER", "MAGE", "PALADIN", "PRIEST", "ROGUE", "SHAMAN", "WARLOCK", "WARRIOR" }
+-- Name eines Talentbaums (Reihenfolge wie im Spiel)
+local function treeName(cls, t)
+	local s = cls and L["RC_T_" .. cls]
+	if type(s) == "string" then
+		local i = 0
+		for n in s:gmatch("[^,]+") do
+			i = i + 1
+			if i == t then return n end
+		end
+	end
+	return L.RC_TREE:format(t or 0)
+end
+RC.TreeName = treeName
 local function enchEffect(slot, e)
 	local b = B()
 	return b and b.EnchantEffect and b.EnchantEffect(slot, e) or nil
@@ -120,23 +198,72 @@ local function enchName(slot, e)
 	local eff = enchEffect(slot, e)
 	return eff and (name .. "  |cff9d9d9d(" .. eff .. ")|r") or name
 end
+local function plainEnch(slot, e)
+	local b = B()
+	local n = b and b.EnchantName and b.EnchantName(slot, e) or tostring(e)
+	return (tostring(n):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
 -- Kosten einer Verzauberung zum aktuellen Preis (Mats aus den Berufen), nil wenn unbekannt
+-- Preis eines Items: Auktionshaus (Berufe oder Auctionator), sonst gelernter Haendler Preis
+local function priceOf(id)
+	local p = G.Price and G.Price(id)
+	if not p then
+		local C = T.Consumables
+		p = C and C.VendorPrice and C.VendorPrice(id)
+	end
+	return p
+end
+-- Kopf und Beine (Arkanum, Glyphe): erst das Item selbst. Sonst die Mats vom Rezept, dabei zaehlen nur die Mats mit Preis
 local function cost(slot, e)
 	local b = B()
-	if not b or not e or e == true or not G.RecipeMats or not G.Price then return nil end
-	if b.EnchantIsItem and b.EnchantIsItem(slot) then return nil end
+	if not b or not e or e == true then return nil end
+	if b.EnchantIsItem and b.EnchantIsItem(slot) then
+		local en = b.Enchant and b.Enchant(slot, e)
+		local p = en and (en[2] or 0) > 0 and priceOf(en[2])
+		if p then return p end
+	end
+	if not G.RecipeMats then return nil end
 	local rid = b.EnchantCraft and b.EnchantCraft(slot, e)
 	local ok, mats = pcall(G.RecipeMats, rid or 0)
 	if not rid or not ok or type(mats) ~= "table" or #mats == 0 then return nil end
-	local c = 0
+	local c, any = 0, false
 	for _, x in ipairs(mats) do
-		local p = G.Price(x.id)
-		if not p then return nil end
-		c = c + p * (x.count or 1)
+		local p = priceOf(x.id)
+		if p then
+			c = c + p * (x.count or 1)
+			any = true
+		end
 	end
-	return c
+	return any and c or nil
 end
 local function money(c) return G.Money and G.Money(math.floor(c + 0.5)) or tostring(c) end
+-- Tooltip einer Verzauberung: Zauber oder Item aus dem Spiel, sonst Name und Wirkung, dazu der Preis
+local function enchTip(owner, slot, e, extra)
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	if not e or e == true then
+		GameTooltip:AddLine(slotName(slot), 1, 0.82, 0)
+		GameTooltip:AddLine(L.RC_ED_NONE, 1, 1, 1)
+	else
+		local b = B()
+		local en = b and b.Enchant and b.Enchant(slot, e)
+		local shown = false
+		if en and (en[1] or 0) > 0 then shown = pcall(GameTooltip.SetSpellByID, GameTooltip, en[1]) end
+		if (not shown or GameTooltip:NumLines() == 0) and en and (en[2] or 0) > 0 then
+			GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+			pcall(GameTooltip.SetItemByID, GameTooltip, en[2])
+		end
+		if GameTooltip:NumLines() == 0 then
+			GameTooltip:AddLine(enchName(slot, e), 1, 1, 1, true)
+		else
+			local fx = enchEffect(slot, e)
+			if fx then GameTooltip:AddLine(fx, 0.6, 1, 0.6, true) end
+		end
+		local c = cost(slot, e)
+		if c then GameTooltip:AddLine(L.RC_X_CA:format(money(c)), 1, 0.82, 0) end
+	end
+	if extra then extra() end
+	GameTooltip:Show()
+end
 
 ------------------------------------------------------------
 -- Lesen: eigener Char direkt, andere ueber Betrachten
@@ -197,16 +324,52 @@ local function readTree(inspect)
 	end
 	return best
 end
-local function store(name, class, gear, tree)
+local fullName -- weiter unten, braucht die Gildenliste
+-- Zeit vom Server, damit Daten von anderen Spielern vergleichbar sind
+local function stamp() return (GetServerTime and GetServerTime()) or time() end
+local function maxLevel() return (GetMaxPlayerLevel and GetMaxPlayerLevel()) or 60 end
+local function store(name, class, gear, tree, unit)
 	local d = db()
 	if not d or not name then return end
 	local old = d.p[name] or {}
-	d.p[name] = { c = class or old.c, t = time(), g = gear, tree = tree or old.tree }
+	local lvl = unit and UnitLevel(unit)
+	local gu = old.gu
+	if unit then gu = fullName(unit) ~= nil end
+	d.p[name] = { c = class or old.c, t = stamp(), g = gear, tree = tree or old.tree,
+		lvl = (type(lvl) == "number" and lvl > 0) and lvl or old.lvl, gu = gu }
 end
-local fullName -- weiter unten, braucht die Gildenliste
+-- Einstellungen zum Scannen: nur maximale Stufe, nur Gilde (Standard beides an)
+local function onlyMax() local d = db() return not d or d.onlyMax ~= false end
+local function onlyGuild() local d = db() return not d or d.onlyGuild ~= false end
+-- Name einer Einheit: in der Gilde der volle Name, sonst (wenn erlaubt) der Name aus dem Spiel
+local function nameOf(u)
+	local n = fullName(u)
+	if n then return n end
+	if onlyGuild() then return nil end
+	return short(UnitName(u))
+end
+local function levelOk(u)
+	if not onlyMax() then return true end
+	local l = UnitLevel(u)
+	return type(l) ~= "number" or l <= 0 or l >= maxLevel()
+end
+-- gemerkter Eintrag (ausserhalb vom Raid): mit Stufe und Gilde, falls bekannt
+local function infoOk(info)
+	if type(info) ~= "table" then return true end
+	if onlyMax() and info.lvl and info.lvl < maxLevel() then return false end
+	if onlyGuild() and info.gu == false then return false end
+	return true
+end
 local function readSelf()
 	local _, cls = UnitClass("player")
-	store(fullName("player") or short(UnitName("player")), cls, readGear("player"), readTree(false))
+	local name = fullName("player") or short(UnitName("player"))
+	-- Twinks unter der maximalen Stufe gar nicht erst merken
+	if not levelOk("player") then
+		local d = db()
+		if d and name then d.p[name] = nil end
+		return
+	end
+	store(name, cls, readGear("player"), readTree(false), "player")
 end
 -- Gildenliste: Vorname -> voller Name mit Nachname (Forever), nur wer in der Gilde ist, wird gescannt
 local roster, rosterT = {}, -100
@@ -305,9 +468,10 @@ local function inspectNext()
 	local d = db()
 	if not d then return end
 	local now = time()
+	local auto = d.auto ~= false
 	for _, u in ipairs(units()) do
-		local name = fullName(u)
-		if name and UnitExists(u) then
+		local name = nameOf(u)
+		if name and UnitExists(u) and levelOk(u) then
 			if UnitIsUnit(u, "player") then
 				if force[name] or not d.p[name] or now - d.p[name].t > 60 then
 					readSelf()
@@ -315,7 +479,7 @@ local function inspectNext()
 				end
 			else
 				local info = d.p[name]
-				local stale = force[name] or not info or now - info.t > KEEP
+				local stale = force[name] or (auto and (not info or now - info.t > KEEP))
 				if stale and UnitIsConnected(u) and UnitIsVisible(u) and CanInspect and CanInspect(u, false)
 					and (not CheckInteractDistance or CheckInteractDistance(u, 1)) then
 					if T.InspectFree and not T.InspectFree("rc") then return end
@@ -331,15 +495,15 @@ function RC.Pending()
 	local d, n = db(), 0
 	if not d then return 0 end
 	for _, u in ipairs(units()) do
-		local name = fullName(u)
-		if name and (force[name] or not d.p[name]) then n = n + 1 end
+		local name = nameOf(u)
+		if name and levelOk(u) and (force[name] or not d.p[name]) then n = n + 1 end
 	end
 	return n
 end
 function RC.ScanAll()
 	for _, u in ipairs(units()) do
-		local name = fullName(u)
-		if name then force[name], fails[name] = true, nil end
+		local name = nameOf(u)
+		if name and levelOk(u) then force[name], fails[name] = true, nil end
 	end
 	inspectNext()
 	if RC.draw then RC.draw() end
@@ -358,7 +522,7 @@ ev:SetScript("OnEvent", function(_, event)
 			inspecting = nil
 			if T.InspectDone then T.InspectDone("rc") end
 			if gear and next(gear) then
-				store(cur.name, cls, gear, tree)
+				store(cur.name, cls, gear, tree, cur.unit)
 				-- unvollstaendig: beim naechsten Durchgang nochmals betrachten, aber nicht endlos
 				fails[cur.name] = complete and nil or (fails[cur.name] or 0) + 1
 				force[cur.name] = (not complete and fails[cur.name] < 3) or nil
@@ -368,7 +532,7 @@ ev:SetScript("OnEvent", function(_, event)
 		end
 		local function attempt()
 			local u = cur.unit
-			if inspecting ~= cur or not UnitExists(u) or fullName(u) ~= cur.name then
+			if inspecting ~= cur or not UnitExists(u) or nameOf(u) ~= cur.name then
 				if inspecting == cur then finish() end
 				return
 			end
@@ -410,23 +574,213 @@ function RC.Enable(on)
 end
 
 ------------------------------------------------------------
+-- Abfrage: ein Offizier fragt per Knopf, alle mit Addon (maximale Stufe) schicken ihr Gear an die Gilde, die Offiziere
+-- merken es sich. Beim Einloggen holt sich ein Offizier von den anderen, was er nicht hat (nur die letzten 24 Stunden).
+-- Wer seit 14 Tagen nicht mehr gescannt wurde, fliegt raus
+------------------------------------------------------------
+local rcomm
+local DAY = 24 * 3600
+local function prune()
+	local d = db()
+	if not d then return end
+	local cut = stamp() - 14 * DAY
+	for n, info in pairs(d.p) do
+		if type(info) ~= "table" or (info.t or 0) < cut then d.p[n] = nil end
+	end
+	RC.pruneT = GetTime()
+end
+RC.Prune = prune
+local function senderOfficer(sender)
+	local b = B()
+	local r = b and b.RankOf and b.RankOf(sender)
+	return r ~= nil and r <= rankSetting()
+end
+local function clsIdx(c)
+	for i, x in ipairs(CLASSES) do
+		if x == c then return i end
+	end
+	return 0
+end
+-- ein Spieler in zwei kleinen Nachrichten (Plaetze 1 bis 9 und 10 bis 18), kleine Nachrichten gehen auch im Raid
+local function encode(name, info)
+	local head = table.concat({ name, clsIdx(info.c), tonumber(info.lvl) or 0, tonumber(info.tree) or 0, G.to36(info.t or 0) }, "~")
+	local out = {}
+	for part = 1, 2 do
+		local sl = {}
+		for slot = (part == 1 and 1 or 10), (part == 1 and 9 or 18) do
+			local v = info.g and info.g[slot]
+			if v and v[1] then sl[#sl + 1] = G.to36(slot) .. "." .. G.to36(v[1]) .. (v[2] and ("." .. G.to36(v[2])) or "") end
+		end
+		out[part] = head .. "~" .. part .. "~" .. table.concat(sl, ",")
+	end
+	return out
+end
+local function decode(payload)
+	local name, c, lvl, tree, t, part, list = payload:match("^([^~]+)~(%d+)~(%d+)~(%d+)~(%w+)~([12])~(.*)$")
+	if not name or #name > 40 or name:find("[%c|]") then return nil end
+	local x = { name = name, c = CLASSES[tonumber(c)], lvl = tonumber(lvl), tree = tonumber(tree), t = G.from36(t), part = tonumber(part), g = {} }
+	for piece in list:gmatch("[^,]+") do
+		local sl, id, e = piece:match("^(%w+)%.(%w+)%.?(%w*)$")
+		sl, id = sl and G.from36(sl), id and G.from36(id)
+		if sl and sl >= 1 and sl <= 18 and id and id > 0 then
+			local en = e ~= "" and G.from36(e) or nil
+			x.g[sl] = { id, (en and en > 0) and en or nil }
+		end
+	end
+	return x
+end
+-- Gear von einem anderen: nur wenn es neuer ist als unseres, die zweite Haelfte kommt zum selben Eintrag
+local function storeRemote(x)
+	local d = db()
+	if not d then return false end
+	local old = d.p[x.name]
+	if old and (old.t or 0) > x.t then return false end
+	local e = old
+	if not (old and old.t == x.t and old.src == "a") then
+		e = { c = x.c or (old and old.c), t = x.t, g = {}, src = "a", gu = true,
+			tree = (x.tree and x.tree > 0) and x.tree or (old and old.tree),
+			lvl = (x.lvl and x.lvl > 0) and x.lvl or (old and old.lvl) }
+		d.p[x.name] = e
+	end
+	for slot = (x.part == 1 and 1 or 10), (x.part == 1 and 9 or 18) do e.g[slot] = x.g[slot] end
+	return true
+end
+local function firstName(n) return n and (n:match("^(%S+)") or n) or nil end
+-- erst wenn es ruhig ist: nie im Kampf, fuer den Abgleich unter Offizieren auch nicht in Dungeons oder Raids.
+-- Wartet hoechstens 30 Minuten, sonst faellt es weg
+local function whenQuiet(fn, noInstance, tries)
+	tries = tries or 0
+	local busy = (InCombatLockdown and InCombatLockdown()) or (noInstance and G.InInstance and G.InInstance())
+	if busy then
+		if tries < 120 then C_Timer.After(15, function() whenQuiet(fn, noInstance, tries + 1) end) end
+		return
+	end
+	fn()
+end
+local function sendSelf()
+	if not rcomm then return end
+	local _, cls = UnitClass("player")
+	local okT, tree = pcall(readTree, false)
+	local info = { c = cls, lvl = UnitLevel("player"), tree = okT and tree or nil, t = stamp(), g = readGear("player") }
+	local name = fullName("player") or short(UnitName("player"))
+	if not name then return end
+	local parts = encode(name, info)
+	-- gleiches Gear vor kurzem schon geschickt: nicht nochmal (Zeit und Stand zaehlen dabei nicht)
+	local same = table.concat(encode(name, { c = info.c, lvl = info.lvl, tree = info.tree, t = 0, g = info.g }), "#")
+	if RC.lastSent and RC.lastSent.h == same and GetTime() - RC.lastSent.t < 1800 then return end
+	RC.lastSent = { h = same, t = GetTime() }
+	for _, part in ipairs(parts) do rcomm.Send("G", part, "GUILD", true) end
+end
+local answering = {} -- Offizier, dem wir gleich den Abgleich schicken
+local function redrawSoon()
+	if RC.drawPend then return end
+	RC.drawPend = true
+	C_Timer.After(1, function()
+		RC.drawPend = nil
+		G.Changed()
+		if RC.draw then RC.draw() end
+		if RC.AskShow then RC.AskShow() end
+	end)
+end
+local function onMsg(kind, payload, sender)
+	if kind == "Q" then
+		-- ein Offizier fragt: eigenes Gear schicken, nur maximale Stufe, zufaellig verteilt
+		if not senderOfficer(sender) or RC.qWait then return end
+		local l = UnitLevel("player")
+		if type(l) == "number" and l > 0 and l < maxLevel() then return end
+		RC.qWait = true
+		C_Timer.After(1 + math.random() * 14, function()
+			whenQuiet(function()
+				RC.qWait = nil
+				pcall(sendSelf)
+			end)
+		end)
+	elseif kind == "G" or kind == "D" then
+		if not isOfficer() then return end
+		local x = decode(payload)
+		if not x or x.t > stamp() + 600 then return end
+		if kind == "G" then
+			-- jeder schickt nur sein eigenes Gear
+			if firstName(x.name) ~= firstName(sender) then return end
+		else
+			if not senderOfficer(sender) or stamp() - x.t > DAY then return end
+		end
+		if storeRemote(x) then
+			if kind == "G" and RC.qGot then RC.qGot[x.name] = true end
+			redrawSoon()
+		end
+	elseif kind == "S" then
+		-- ein anderer Offizier ist eingeloggt: was er nicht oder aelter hat, aus den letzten 24 Stunden
+		if not isOfficer() or not senderOfficer(sender) then return end
+		local have = {}
+		for n, t in payload:gmatch("([^~,]+)~(%w+)") do have[n] = G.from36(t) end
+		-- nur ein Offizier antwortet: wer zuerst dran ist, meldet sich kurz, die anderen lassen es
+		answering[sender] = true
+		C_Timer.After(5 + math.random() * 25, function()
+			whenQuiet(function()
+			if not answering[sender] then return end
+			answering[sender] = nil
+			local d = db()
+			if not d or not rcomm then return end
+			rcomm.Send("A", sender, "GUILD", true)
+			local cut = stamp() - DAY
+			for name, info in pairs(d.p) do
+				if type(info) == "table" and info.g and (info.t or 0) > cut and (have[name] or 0) < info.t then
+					for _, part in ipairs(encode(name, info)) do rcomm.Send("D", part, "WHISPER", true, sender) end
+				end
+			end
+			end, true)
+		end)
+	elseif kind == "A" then
+		-- ein anderer Offizier antwortet schon
+		answering[payload] = nil
+	end
+end
+-- Knopf: alle mit Addon fragen (hoechstens einmal pro Minute)
+function RC.AskAll()
+	if not rcomm or not isOfficer() then return false end
+	if RC.qT and GetTime() - RC.qT < 60 then return false end
+	RC.qT, RC.qGot = GetTime(), {}
+	rcomm.Send("Q", "", "GUILD", true)
+	return true
+end
+function RC.AskCount()
+	local n = 0
+	for _ in pairs(RC.qGot or {}) do n = n + 1 end
+	return n
+end
+local cev = CreateFrame("Frame")
+cev:RegisterEvent("PLAYER_LOGIN")
+cev:SetScript("OnEvent", function()
+	if G.NewComm then rcomm = G.NewComm("KeineZeitRC", onMsg, { whisper = true }) end
+	C_Timer.After(10, prune)
+	-- Offizier: bei den anderen Offizieren nachfragen, was in den letzten 24 Stunden dazugekommen ist
+	C_Timer.After(45, function() whenQuiet(function()
+		if not rcomm or not isOfficer() then return end
+		local d = db()
+		if not d then return end
+		local cut, list = stamp() - DAY, {}
+		for name, info in pairs(d.p) do
+			if type(info) == "table" and (info.t or 0) > cut then list[#list + 1] = name .. "~" .. G.to36(info.t) end
+		end
+		rcomm.Send("S", table.concat(list, ","), "GUILD")
+	end, true) end)
+end)
+
+------------------------------------------------------------
 -- Abgleich
 ------------------------------------------------------------
 function RC.PresetFor(name, info)
 	local d = db() or { pre = {}, cls = {} }
 	local pick = name and d.pre[name]
 	if pick == "any" then return nil, "any" end
-	if pick and presetByKey[pick] then return presetByKey[pick], "one" end
+	if byKey(pick) then return byKey(pick), "one" end
 	if info and info.c and info.tree then
 		local k = d.cls[info.c .. ":" .. info.tree]
 		if k == "any" then return nil, "any" end
-		if k and presetByKey[k] then return presetByKey[k], "cls" end
-		for _, p in ipairs(D.presets or {}) do
-			if p.cls == info.c then
-				for _, t in ipairs(p.trees or {}) do
-					if t == info.tree then return p, "auto" end
-				end
-			end
+		if byKey(k) then return byKey(k), "cls" end
+		for _, p in ipairs(presets(info.c)) do
+			if p.trees and p.trees[info.tree] then return p, "auto" end
 		end
 	end
 	return nil, "none"
@@ -461,7 +815,7 @@ function RC.Check(name, info)
 			if not e then
 				res.state[slot] = "miss"
 				res.miss[#res.miss + 1] = slot
-			elseif w ~= true and e ~= w then
+			elseif w ~= true and not fits(preset, slot, e, w) then
 				res.state[slot] = "wrong"
 				res.wrong[#res.wrong + 1] = slot
 			else
@@ -541,19 +895,15 @@ local function presetMenu(name, info, onDone)
 	local setOne = function(k) d.pre[name] = k end
 	add(L.RC_AUTO, nil, cur == nil, setOne)
 	add(L.RC_ANY, "any", cur == "any", setOne)
-	for _, p in ipairs(D.presets or {}) do
-		if not info.c or p.cls == info.c then add(p.label, p.key, cur == p.key, setOne) end
-	end
+	for _, p in ipairs(presets(info.c)) do add(p.label, p.key, cur == p.key, setOne) end
 	if info.c and info.tree then
 		local ck = info.c .. ":" .. info.tree
 		local curC = d.cls[ck]
-		entries[#entries + 1] = { head = true, text = L.RC_FOR_ALL:format(className(info.c), L.RC_TREE:format(info.tree)) }
+		entries[#entries + 1] = { head = true, text = L.RC_FOR_ALL:format(className(info.c), treeName(info.c, info.tree)) }
 		local setCls = function(k) d.cls[ck] = k end
 		add(L.RC_AUTO, nil, curC == nil, setCls)
 		add(L.RC_ANY, "any", curC == "any", setCls)
-		for _, p in ipairs(D.presets or {}) do
-			if p.cls == info.c then add(p.label, p.key, curC == p.key, setCls) end
-		end
+		for _, p in ipairs(presets(info.c)) do add(p.label, p.key, curC == p.key, setCls) end
 	end
 	openMenu(entries)
 end
@@ -564,6 +914,16 @@ end
 local picker = CreateFrame("Frame", "KeineZeitRCPick", UIParent, "BackdropTemplate")
 picker:SetSize(320, 380)
 picker:SetFrameStrata("FULLSCREEN_DIALOG")
+picker:SetClampedToScreen(true)
+picker:SetMovable(true)
+picker:EnableMouse(true)
+picker:RegisterForDrag("LeftButton")
+picker:SetScript("OnDragStart", picker.StartMoving)
+-- einmal verschoben bleibt es dort (bis zum Neuladen)
+picker:SetScript("OnDragStop", function(self)
+	self:StopMovingOrSizing()
+	self.moved = true
+end)
 picker:Hide()
 G.Skin(picker, "menu")
 G.Popup(picker)
@@ -595,10 +955,34 @@ local function pickDraw()
 		if (e.eff or nil) == cur then r.sel:Show() end
 		local c = e.eff and cost(picker.slot, e.eff)
 		r.right:SetText(c and money(c) or "")
+		-- kleines + rechts: als Alternative, zaehlt dann auch gruen
+		if picker.onAlt and e.eff and cur and e.eff ~= cur then
+			local on = picker.alts and picker.alts[e.eff] and true or false
+			if on then r.text:SetText(r.text:GetText() .. "  |cff40ff40" .. L.RC_ALT_TAG .. "|r") end
+			r.xb = r.xb or {}
+			local b = r.rcAlt
+			if not b then
+				b = G.MakeButton(r, 20, 18)
+				b:SetPoint("RIGHT", -2, 0)
+				r.rcAlt = b
+				r.xb.rcAlt = b
+			end
+			b:SetText(on and "-" or "+")
+			b:SetActive(on)
+			b:SetScript("OnClick", function()
+				picker.onAlt(e.eff, not on)
+				pickDraw()
+			end)
+			G.Tip(b, function() return on and L.RC_ALT_DEL or L.RC_ALT_ADD end)
+			b:Show()
+			r.rightPad = 22
+		end
 		r:SetScript("OnClick", function()
 			picker:Hide()
 			if picker.onPick then picker.onPick(e.eff or nil) end
 		end)
+		r:SetScript("OnEnter", function(self) enchTip(self, picker.slot, e.eff) end)
+		r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	end)
 end
 pickSearch:HookScript("OnTextChanged", function(self)
@@ -606,15 +990,21 @@ pickSearch:HookScript("OnTextChanged", function(self)
 	pickFilter = t ~= "" and t:lower() or nil
 	pickDraw()
 end)
-local function openPicker(slot, cur, onPick)
-	picker.slot, picker.cur, picker.onPick = slot, cur, onPick
+local function openPicker(slot, cur, onPick, alts, onAlt, anchor)
+	picker.slot, picker.cur, picker.onPick, picker.alts, picker.onAlt = slot, cur, onPick, alts, onAlt
 	picker.head:SetText(slotName(slot))
 	pickSearch:SetText("")
 	pickFilter = nil
-	picker:ClearAllPoints()
-	local x, cy = GetCursorPosition()
-	local s = UIParent:GetEffectiveScale()
-	picker:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s + 10, cy / s)
+	if not picker.moved then
+		picker:ClearAllPoints()
+		if anchor then
+			picker:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 10, 0)
+		else
+			local x, cy = GetCursorPosition()
+			local s = UIParent:GetEffectiveScale()
+			picker:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s + 10, cy / s)
+		end
+	end
 	picker:Show()
 	pickDraw()
 end
@@ -637,11 +1027,7 @@ local function listPreset(name, class)
 	local d = db() or { p = {} }
 	local info = d.p and d.p[name] or {}
 	local p = RC.PresetFor(name, { c = info.c or class, tree = info.tree })
-	if not p then
-		for _, x in ipairs(D.presets or {}) do
-			if x.cls == class then p = x break end
-		end
-	end
+	if not p and class then p = presets(class)[1] end
 	return p
 end
 function RC.PresetLabel(name, class)
@@ -677,7 +1063,7 @@ function RC.ListMarks(name, class, list, have, enchOn)
 				c, short = RED, L.RC_LIST_NOITEM
 			elseif not plan then
 				c, short = RED, L.RC_LIST_NOPLAN
-			elseif plan ~= w then
+			elseif not fits(p, s, plan, w) then
 				c, short = ORANGE, L.RC_MK_OTHER
 			elseif owned == false then
 				c, short = YELLOW, L.RC_MK_NOITEM
@@ -730,11 +1116,7 @@ function lc.Draw()
 	if not info.c then info = { c = lc.class, tree = info.tree } end
 	local p = RC.PresetFor(name, info)
 	-- ohne Baum: erste Vorlage der Klasse
-	if not p then
-		for _, x in ipairs(D.presets or {}) do
-			if x.cls == lc.class then p = x break end
-		end
-	end
+	if not p and lc.class then p = presets(lc.class)[1] end
 	lc.title:SetText(L.RC_LIST_TITLE:format(name or "?"))
 	lcPreset:SetText(L.RC_PRESET:format(p and p.label or L.RC_NOPRESET))
 	lcPreset:SetScript("OnClick", function() presetMenu(name, { c = lc.class, tree = info.tree }, lc.Draw) end)
@@ -744,7 +1126,7 @@ function lc.Draw()
 		if want[s] then slots[#slots + 1] = s end
 	end
 	for _, s in ipairs(slots) do
-		if list.e[s] == want[s] then ok = ok + 1 end
+		if fits(p, s, list.e[s], want[s]) then ok = ok + 1 end
 	end
 	lcSum:SetText(L.RC_LIST_SUM:format(ok, #slots))
 	lcList:Set(#slots, function(r, i)
@@ -754,7 +1136,7 @@ function lc.Draw()
 		r.two = true
 		r.text:SetText("|cffffd100" .. slotName(s) .. "|r   " .. L.RC_TIP_WANT:format(enchName(s, w)))
 		local c
-		if plan == w then
+		if fits(p, s, plan, w) then
 			c = GREEN
 			r.sub:SetText(L.RC_LIST_PLAN:format(enchName(s, plan)))
 		elseif not plan then
@@ -780,19 +1162,77 @@ local state = { mode = "gear", view = nil, filter = nil }
 local page = CreateFrame("Frame")
 local main = G.Panel(page)
 main:SetAllPoints()
-local scanBtn = G.MakeButton(main, 130, 24)
+local scanBtn = G.MakeButton(main, 92, 24)
 scanBtn:SetPoint("TOPLEFT", 10, -10)
-scanBtn:SetScript("OnClick", function() RC.ScanAll() end)
+if G.FitText then G.FitText(scanBtn) end
 G.Tip(scanBtn, function() return L.RC_SCAN_TIP end)
-local mGear = G.MakeToggle(main, 70, 24)
-mGear:SetPoint("LEFT", scanBtn, "RIGHT", 10, 0)
+local scanPop = CreateFrame("Frame", nil, main, "BackdropTemplate")
+scanPop:SetSize(250, 144)
+scanPop:SetPoint("TOPLEFT", scanBtn, "BOTTOMLEFT", 0, -4)
+scanPop:SetFrameStrata("DIALOG")
+scanPop:Hide()
+G.Skin(scanPop, "menu")
+G.Popup(scanPop)
+local function popCheck(key, y, label, tip)
+	local c = T.UI.check(scanPop, function(on)
+		local d = db()
+		if d then d[key] = on end
+		if key ~= "auto" then wipe(force) end
+		G.Changed()
+		if RC.draw then RC.draw() end
+	end)
+	c:SetPoint("TOPLEFT", 8, y)
+	c.key, c.label = key, label
+	if tip then G.Tip(c, function() return L[tip] end) end
+	return c
+end
+local cMax = popCheck("onlyMax", -8, "RC_ONLY_MAX")
+local cGuild = popCheck("onlyGuild", -32, "RC_ONLY_GUILD")
+local cAuto = popCheck("auto", -56, "RC_AUTO", "RC_AUTO_TIP")
+local scanNow = G.MakeButton(scanPop, 230, 22)
+scanNow:SetPoint("BOTTOMLEFT", 10, 10)
+local askBtn = G.MakeButton(scanPop, 230, 22)
+askBtn:SetPoint("BOTTOMLEFT", scanNow, "TOPLEFT", 0, 6)
+if G.FitText then G.FitText(askBtn) end
+G.Tip(askBtn, function() return L.RC_ASK_TIP end)
+function RC.AskShow()
+	if not scanPop:IsShown() then return end
+	if RC.qT and GetTime() - RC.qT < 120 then
+		askBtn:SetText(L.RC_ASK_GOT:format(RC.AskCount()))
+	else
+		askBtn:SetText(L.RC_ASK)
+	end
+end
+askBtn:SetScript("OnClick", function()
+	RC.AskAll()
+	RC.AskShow()
+end)
+scanNow:SetScript("OnClick", function()
+	scanPop:Hide()
+	RC.ScanAll()
+end)
+scanPop:SetScript("OnShow", function()
+	local d = db() or {}
+	for _, c in ipairs({ cMax, cGuild, cAuto }) do
+		c.text:SetText(L[c.label])
+		c:SetChecked(d[c.key] ~= false)
+	end
+	scanNow:SetText(L.RC_SCAN_NOW)
+	RC.AskShow()
+end)
+scanBtn:SetScript("OnClick", function() scanPop:SetShown(not scanPop:IsShown()) end)
+local mGear = G.MakeToggle(main, 60, 24)
+mGear:SetPoint("LEFT", scanBtn, "RIGHT", 8, 0)
 mGear:SetScript("OnClick", function() state.mode = "gear" RC.draw() end)
-local mVz = G.MakeToggle(main, 70, 24)
+local mVz = G.MakeToggle(main, 60, 24)
 mVz:SetPoint("LEFT", mGear, "RIGHT", 4, 0)
 mVz:SetScript("OnClick", function() state.mode = "vz" RC.draw() end)
 local edBtn = G.MakeToggle(main, 90, 24)
 edBtn:SetPoint("LEFT", mVz, "RIGHT", 4, 0)
 edBtn:SetScript("OnClick", function() state.mode = "bisvz" state.view = nil RC.draw() end)
+local mBuff = G.MakeToggle(main, 60, 24)
+mBuff:SetPoint("LEFT", edBtn, "RIGHT", 4, 0)
+mBuff:SetScript("OnClick", function() state.mode = "buff" state.view = nil if RC.BuffScan then RC.BuffScan() end RC.draw() end)
 -- Einstellung: auch in Gruppen scannen (Standard nur Schlachtzug)
 local cParty = T.UI.check(main, function(on)
 	local d = db()
@@ -806,13 +1246,116 @@ cParty.text:SetPoint("TOPRIGHT", main, "TOPRIGHT", -12, -45)
 cParty:SetPoint("RIGHT", cParty.text, "LEFT", -2, 0)
 G.Tip(cParty, function() return L.RC_PARTY_TIP end)
 -- Suche: das Feld wird beim Neuzeichnen nie versteckt, damit es den Cursor behaelt
-local searchBg, search = G.EditBox(main, 150, true)
+local searchBg, search = G.EditBox(main, 140, true)
 searchBg:SetPoint("TOPRIGHT", -10, -12)
 search:HookScript("OnTextChanged", function(self)
 	local t = self:GetText() or ""
 	state.filter = t ~= "" and t:lower() or nil
 	if RC.draw then RC.draw() end
 end)
+-- VZ Uebersicht: sortieren, nur offene, guenstige VZ bis x Gold, Text zum Schicken
+local fBtn = G.MakeButton(main, 60, 24)
+fBtn:SetPoint("LEFT", mBuff, "RIGHT", 8, 0)
+G.Tip(fBtn, function() return L.RC_F_TIP end)
+local fPop = CreateFrame("Frame", nil, main, "BackdropTemplate")
+fPop:SetSize(284, 150)
+fPop:SetPoint("TOPRIGHT", fBtn, "BOTTOMRIGHT", 0, -4)
+fPop:SetFrameStrata("DIALOG")
+fPop:Hide()
+G.Skin(fPop, "menu")
+G.Popup(fPop)
+fPop.head = fPop:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+fPop.head:SetPoint("TOPLEFT", 10, -10)
+local function fChanged()
+	G.Changed()
+	if RC.draw then RC.draw() end
+	if fPop:IsShown() then fPop:GetScript("OnShow")(fPop) end
+end
+local function fSet(k, v)
+	local d = db()
+	if d then d.vzf[k] = v end
+	fChanged()
+end
+local fSort = {}
+for i, k in ipairs({ "open", "cost", "name", "class" }) do
+	local b = G.MakeToggle(fPop, 63, 20)
+	b:SetPoint("TOPLEFT", 10 + (i - 1) * 66, -26)
+	b:SetScript("OnClick", function() fSet("sort", k) end)
+	b.key = k
+	fSort[i] = b
+end
+local fOpen = T.UI.check(fPop, function(on) fSet("open", on or nil) end)
+fOpen:SetPoint("TOPLEFT", 8, -52)
+local fCheap = T.UI.check(fPop, function(on) fSet("cheap", on or nil) end)
+fCheap:SetPoint("TOPLEFT", 8, -78)
+G.Tip(fCheap, function() return L.RC_F_CHEAP_TIP end)
+local fMaxBg, fMax = G.EditBox(fPop, 50)
+fMaxBg:SetPoint("LEFT", fCheap.text, "RIGHT", 6, 0)
+fMax:SetMaxLetters(5)
+pcall(fMax.SetNumeric, fMax, true)
+local fG = fPop:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+fG:SetPoint("LEFT", fMaxBg, "RIGHT", 4, 0)
+fG:SetText("g")
+fMax:HookScript("OnTextChanged", function(self, user)
+	if not user then return end
+	local n, d = tonumber(self:GetText()), db()
+	if d and n and n > 0 then
+		d.vzf.max = n
+		G.Changed()
+		if RC.draw then RC.draw() end
+	end
+end)
+local fExp = G.MakeButton(fPop, 264, 22)
+fExp:SetPoint("BOTTOMLEFT", 10, 10)
+fPop:SetScript("OnShow", function()
+	local d = db()
+	local f = d and d.vzf or {}
+	fPop.head:SetText(L.RC_F_SORT)
+	for _, b in ipairs(fSort) do
+		b:SetText(L["RC_F_S_" .. b.key])
+		b:SetActive((f.sort or "open") == b.key)
+	end
+	fOpen.text:SetText(L.RC_F_OPEN)
+	fOpen:SetChecked(f.open and true or false)
+	fCheap.text:SetText(L.RC_F_CHEAP)
+	fCheap:SetChecked(f.cheap and true or false)
+	if not fMax:HasFocus() then fMax:SetText(tostring(f.max or 10)) end
+	fExp:SetText(L.RC_F_EXPORT)
+end)
+fBtn:SetScript("OnClick", function() fPop:SetShown(not fPop:IsShown()) end)
+-- Fenster mit Text zum Kopieren
+local ex = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+ex:SetSize(600, 380)
+ex:SetPoint("CENTER")
+ex:SetFrameStrata("DIALOG")
+ex:Hide()
+G.Skin(ex, "menu")
+G.Popup(ex)
+ex.title = ex:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+ex.title:SetPoint("TOPLEFT", 12, -10)
+local exClose = G.MakeClose(ex)
+exClose:SetPoint("TOPRIGHT", -4, -4)
+exClose:SetScript("OnClick", function() ex:Hide() end)
+ex.hint = ex:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+ex.hint:SetPoint("BOTTOMLEFT", 12, 10)
+local exScroll = CreateFrame("ScrollFrame", nil, ex, "UIPanelScrollFrameTemplate")
+exScroll:SetPoint("TOPLEFT", 12, -32)
+exScroll:SetPoint("BOTTOMRIGHT", -32, 30)
+local exBox = CreateFrame("EditBox", nil, exScroll)
+exBox:SetMultiLine(true)
+exBox:SetAutoFocus(false)
+exBox:SetFontObject(ChatFontNormal)
+exBox:SetWidth(540)
+exBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+exScroll:SetScrollChild(exBox)
+local function showText(lines)
+	ex.title:SetText(L.RC_X_TITLE)
+	ex.hint:SetText(L.RC_X_HINT)
+	exBox:SetText(#lines > 0 and table.concat(lines, "\n\n") or L.RC_X_EMPTY)
+	ex:Show()
+	exBox:SetFocus()
+	exBox:HighlightText()
+end
 local backBtn = G.MakeButton(main, 120, 24)
 backBtn:SetPoint("TOPLEFT", 10, -10)
 backBtn:SetScript("OnClick", function() state.view = nil RC.draw() end)
@@ -830,13 +1373,27 @@ listArea:SetPoint("TOPLEFT", 6, -64)
 listArea:SetPoint("BOTTOMRIGHT", -6, 44)
 local list = G.MakeList(listArea, 30)
 local doll
+-- Liste leeren: unten rechts, oben ist bei kleinem Fenster kein Platz
+StaticPopupDialogs["KEINEZEIT_RC_CLEAR"] = {
+	text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = true, hideOnEscape = true,
+	OnAccept = function()
+		local d = db()
+		if d then wipe(d.p) end
+		G.Changed()
+		if RC.draw then RC.draw() end
+	end,
+}
+local clearBtn = G.MakeButton(main, 110, 22)
+clearBtn:SetPoint("BOTTOMRIGHT", -10, 10)
+clearBtn:SetScript("OnClick", function() StaticPopup_Show("KEINEZEIT_RC_CLEAR", L.RC_CLEAR_ASK) end)
+G.Tip(clearBtn, function() return L.RC_CLEAR_TIP end)
 local foot = main:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 foot:SetPoint("BOTTOMLEFT", 10, 10)
-foot:SetPoint("RIGHT", -10, 0)
+foot:SetPoint("RIGHT", clearBtn, "LEFT", -10, 0)
 foot:SetJustifyH("LEFT")
 
 ------------------------------------------------------------
--- Reiter BiS VZ: links Klassen und Vorlagen (bearbeitete Kopie darunter, mit Haken = gilt), rechts die Plaetze
+-- Reiter BiS VZ: links alle Klassen mit +, darunter die eigenen Listen, rechts die Plaetze und fuer welche Skillung
 ------------------------------------------------------------
 local ep = CreateFrame("Frame", nil, main)
 ep:SetPoint("TOPLEFT", 6, -42)
@@ -851,129 +1408,286 @@ local epHead = ep:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 epHead:SetPoint("TOPLEFT", epLeft, "TOPRIGHT", 14, -4)
 epHead:SetPoint("RIGHT", -10, 0)
 epHead:SetJustifyH("LEFT")
-local epMake = G.MakeButton(ep, 130, 22)
+local epMake = G.MakeButton(ep, 110, 22)
 epMake:SetPoint("TOPLEFT", epLeft, "TOPRIGHT", 14, -30)
-local epNote = ep:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-epNote:SetPoint("TOPLEFT", epMake, "BOTTOMLEFT", 0, -8)
-epNote:SetPoint("RIGHT", -10, 0)
-epNote:SetJustifyH("LEFT")
+local epDel = G.MakeButton(ep, 90, 22)
+epDel:SetPoint("LEFT", epMake, "RIGHT", 6, 0)
+local epImp = G.MakeButton(ep, 90, 22)
+epImp:SetPoint("LEFT", epDel, "RIGHT", 6, 0)
+local epNote = ep:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+epNote:SetPoint("TOPLEFT", epMake, "BOTTOMLEFT", 0, -10)
+local epTree = {}
 local epArea = CreateFrame("Frame", nil, ep)
-epArea:SetPoint("TOPLEFT", epLeft, "TOPRIGHT", 8, -78)
+epArea:SetPoint("TOPLEFT", epLeft, "TOPRIGHT", 8, -100)
 epArea:SetPoint("BOTTOMRIGHT", 0, 28)
 local epRows = G.MakeList(epArea, 26)
 local epCost = ep:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 epCost:SetPoint("BOTTOMLEFT", epLeft, "BOTTOMRIGHT", 14, 6)
 epCost:SetPoint("RIGHT", -10, 0)
 epCost:SetJustifyH("LEFT")
-local esel = { key = nil, copy = false }
+local esel = { key = nil }
+-- Name einer Liste: Fenster mit Eingabe, fuer neu und umbenennen
+local nameDo, nameDefault
+StaticPopupDialogs["KEINEZEIT_RC_LISTNAME"] = {
+	text = "%s", button1 = OKAY, button2 = CANCEL, hasEditBox = 1, maxLetters = 40,
+	timeout = 0, whileDead = true, hideOnEscape = true,
+	OnShow = function(self)
+		local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
+		if eb then
+			eb:SetText(nameDefault or "")
+			eb:HighlightText()
+			eb:SetFocus()
+		end
+	end,
+	OnAccept = function(self)
+		local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
+		local t = eb and eb:GetText() or ""
+		t = t:gsub("^%s+", ""):gsub("%s+$", "")
+		if t ~= "" and nameDo then nameDo(t) end
+	end,
+	EditBoxOnEnterPressed = function(self)
+		local p = self:GetParent()
+		local b = p.button1 or (p.GetButton1 and p:GetButton1())
+		if b then b:Click() end
+	end,
+	EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+}
+local function askName(title, default, fn)
+	nameDo, nameDefault = fn, default
+	StaticPopup_Show("KEINEZEIT_RC_LISTNAME", title)
+end
+StaticPopupDialogs["KEINEZEIT_RC_LISTDEL"] = {
+	text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = true, hideOnEscape = true,
+	OnAccept = function()
+		local d = db()
+		local k = esel.key
+		if not d or not k then return end
+		d.own[k] = nil
+		for n, v in pairs(d.pre) do if v == k then d.pre[n] = nil end end
+		for n, v in pairs(d.cls) do if v == k then d.cls[n] = nil end end
+		esel.key = nil
+		G.Changed()
+		if RC.draw then RC.draw() end
+	end,
+}
+local function newList(cls)
+	askName(L.RC_ED_NEWNAME:format(className(cls)), className(cls), function(name)
+		local d = db()
+		if not d then return end
+		d.ownN = (d.ownN or 0) + 1
+		local k = "o" .. d.ownN .. "_" .. time()
+		d.own[k] = { key = k, cls = cls, label = name, trees = {}, e = {} }
+		esel.key = k
+		G.Changed()
+		if RC.draw then RC.draw() end
+	end)
+end
+for i = 1, 3 do
+	local c = T.UI.check(ep, function(on)
+		local p = byKey(esel.key)
+		if not p then return end
+		p.trees = p.trees or {}
+		-- ein Baum gilt nur fuer eine Liste der Klasse
+		if on then
+			for _, o in ipairs(presets(p.cls)) do
+				if o ~= p and o.trees then o.trees[i] = nil end
+			end
+		end
+		p.trees[i] = on or nil
+		G.Changed()
+		if RC.draw then RC.draw() end
+	end)
+	-- nebeneinander, jeder Haken hinter dem Text vom vorigen
+	if i == 1 then
+		c:SetPoint("TOPLEFT", epLeft, "TOPRIGHT", 12, -76)
+	else
+		c:SetPoint("LEFT", epTree[i - 1].text, "RIGHT", 14, 0)
+	end
+	G.Tip(c, function() return L.RC_ED_TREE_TIP end)
+	epTree[i] = c
+end
+-- Import von WowSims: Export als JSON, nur die Verzauberungen werden genommen, Gear ist egal
+local WS_ORDER = { 1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18 }
+function RC.ParseWS(text)
+	if type(text) ~= "string" then return nil end
+	local from = text:find('"equipment"', 1, true) or 1
+	local _, open = text:find('"items"%s*:%s*%[', from)
+	if not open then return nil end
+	local e, n, depth, start, inStr, esc = {}, 0, 0, nil, false, false
+	for i = open + 1, #text do
+		local ch = text:sub(i, i)
+		if inStr then
+			if esc then esc = false
+			elseif ch == "\\" then esc = true
+			elseif ch == '"' then inStr = false end
+		elseif ch == '"' then
+			inStr = true
+		elseif ch == "{" then
+			depth = depth + 1
+			if depth == 1 then start = i end
+		elseif ch == "}" then
+			depth = depth - 1
+			if depth == 0 and start then
+				n = n + 1
+				local slot = WS_ORDER[n]
+				local v = tonumber(text:sub(start, i):match('"enchant"%s*:%s*(%d+)'))
+				if slot and slot ~= 3 and v and v > 0 then e[slot] = v end
+				start = nil
+			end
+		elseif ch == "]" and depth == 0 then
+			break
+		end
+	end
+	if n == 0 then return nil end
+	return e
+end
+local imp = CreateFrame("Frame", nil, ep, "BackdropTemplate")
+imp:SetSize(440, 300)
+imp:SetPoint("TOPLEFT", epImp, "BOTTOMLEFT", 0, -4)
+imp:SetFrameStrata("DIALOG")
+imp:Hide()
+G.Skin(imp, "menu")
+G.Popup(imp)
+imp.head = imp:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+imp.head:SetPoint("TOPLEFT", 10, -8)
+imp.tip = imp:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+imp.tip:SetPoint("TOPLEFT", 10, -26)
+imp.tip:SetPoint("RIGHT", -10, 0)
+imp.tip:SetJustifyH("LEFT")
+local impFrame = G.Panel(imp, "edit")
+impFrame:SetPoint("TOPLEFT", 8, -58)
+impFrame:SetPoint("BOTTOMRIGHT", -8, 56)
+local impScroll = CreateFrame("ScrollFrame", nil, impFrame, "UIPanelScrollFrameTemplate")
+impScroll:SetPoint("TOPLEFT", 6, -6)
+impScroll:SetPoint("BOTTOMRIGHT", -28, 6)
+local impEdit = CreateFrame("EditBox", nil, impScroll)
+impEdit:SetMultiLine(true)
+impEdit:SetAutoFocus(false)
+impEdit:SetFontObject("ChatFontSmall")
+impEdit:SetWidth(380)
+impEdit:SetScript("OnEscapePressed", function(self)
+	self:ClearFocus()
+	imp:Hide()
+end)
+impScroll:SetScrollChild(impEdit)
+impFrame:EnableMouse(true)
+impFrame:SetScript("OnMouseDown", function() impEdit:SetFocus() end)
+imp.status = imp:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+imp.status:SetPoint("BOTTOMLEFT", 10, 36)
+imp.status:SetPoint("RIGHT", -10, 0)
+imp.status:SetJustifyH("LEFT")
+local impOk = G.MakeButton(imp, 130, 22)
+impOk:SetPoint("BOTTOMLEFT", 8, 8)
+local impClose = G.MakeButton(imp, 90, 22)
+impClose:SetPoint("BOTTOMRIGHT", -8, 8)
+impClose:SetScript("OnClick", function() imp:Hide() end)
+impOk:SetScript("OnClick", function()
+	local p = byKey(esel.key)
+	if not p then return end
+	local e = RC.ParseWS(impEdit:GetText())
+	if not e or not next(e) then
+		imp.status:SetText("|cffff6060" .. L.RC_IMP_BAD .. "|r")
+		return
+	end
+	local n = 0
+	for _ in pairs(e) do n = n + 1 end
+	p.e = e
+	G.Changed()
+	imp.status:SetText(L.RC_IMP_OK:format(n, p.label))
+	impEdit:SetText("")
+	if RC.draw then RC.draw() end
+end)
+imp:SetScript("OnShow", function()
+	imp.head:SetText(L.RC_IMP_HEAD)
+	imp.tip:SetText(L.RC_IMP_TIP)
+	imp.status:SetText("")
+	impOk:SetText(L.RC_IMP_OKBTN)
+	impClose:SetText(CLOSE or "Schliessen")
+	impEdit:SetText("")
+	impEdit:SetFocus()
+end)
+epImp:SetScript("OnClick", function() imp:SetShown(not imp:IsShown()) end)
+G.Tip(epImp, function() return L.RC_IMP_BTN_TIP end)
+
 local function epDraw()
 	local d = db()
 	if not d then return end
-	-- links: Klassen, darunter ihre Vorlagen, eine bearbeitete Kopie eingerueckt darunter
-	local rows, lastCls, plist = {}, nil, {}
-	for _, p in ipairs(D.presets or {}) do plist[#plist + 1] = p end
-	table.sort(plist, function(a, b)
-		if a.cls ~= b.cls then return className(a.cls) < className(b.cls) end
-		return a.label < b.label
-	end)
-	for _, p in ipairs(plist) do
-		if p.cls ~= lastCls then
-			rows[#rows + 1] = { head = true, cls = p.cls }
-			lastCls = p.cls
-		end
-		rows[#rows + 1] = { p = p }
-		if d.copy[p.key] then rows[#rows + 1] = { p = p, copy = true } end
+	-- links: alle Klassen mit + , darunter die eigenen Listen
+	local rows = {}
+	local order = {}
+	for _, c in ipairs(CLASSES) do order[#order + 1] = c end
+	table.sort(order, function(a, b) return className(a) < className(b) end)
+	for _, cls in ipairs(order) do
+		rows[#rows + 1] = { head = true, cls = cls }
+		for _, p in ipairs(presets(cls)) do rows[#rows + 1] = { p = p } end
 	end
 	epList:Set(#rows, function(r, i)
 		local e = rows[i]
 		r.hasIcon = false
 		if e.head then
+			r.indent = 6
 			r.text:SetText(className(e.cls))
 			r.text:SetTextColor(classColor(e.cls))
+			r.xb = r.xb or {}
+			local b = r.rcAdd
+			if not b then
+				b = G.MakeButton(r, 24, 18)
+				b:SetPoint("RIGHT", -6, 0)
+				b:SetText("+")
+				r.rcAdd = b
+				r.xb.rcAdd = b
+			end
+			b:SetScript("OnClick", function() newList(e.cls) end)
+			G.Tip(b, function() return L.RC_ED_ADD_TIP:format(className(e.cls)) end)
+			b:Show()
+			r:SetScript("OnClick", function() newList(e.cls) end)
 			return
 		end
-		local selected = esel.key == e.p.key and esel.copy == (e.copy or false)
-		if selected then r.sel:Show() end
-		if e.copy then
-			-- Haken links: diese Kopie gilt
-			r.indent = 22
-			r.xb = r.xb or {}
-			local c = r.rcUse
-			if not c then
-				c = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
-				c:SetSize(20, 20)
-				c:SetPoint("LEFT", 2, 0)
-				r.rcUse = c
-				r.xb.rcUse = c
-			end
-			c:SetChecked(d.use[e.p.key] == "copy")
-			c:SetScript("OnClick", function(self)
-				d.use[e.p.key] = self:GetChecked() and "copy" or nil
-				if RC.draw then RC.draw() end
-			end)
-			c:SetScript("OnEnter", function(self)
-				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				GameTooltip:AddLine(L.RC_ED_USE_TIP, 1, 1, 1, true)
-				GameTooltip:Show()
-			end)
-			c:SetScript("OnLeave", function() GameTooltip:Hide() end)
-			c:Show()
-			r.text:SetText("      " .. L.RC_ED_COPYROW)
-			r.text:SetTextColor(1, 0.82, 0)
-		else
-			r.indent = 10
-			r.text:SetText(e.p.label)
-			r.text:SetTextColor(0.9, 0.9, 0.9)
-		end
+		r.indent = 18
+		if esel.key == e.p.key then r.sel:Show() end
+		local tr = {}
+		for t = 1, 3 do if e.p.trees and e.p.trees[t] then tr[#tr + 1] = treeName(e.p.cls, t) end end
+		r.text:SetText(e.p.label .. (#tr > 0 and ("  |cff808080(" .. table.concat(tr, ", ") .. ")|r") or ""))
+		r.text:SetTextColor(0.9, 0.9, 0.9)
 		r:SetScript("OnClick", function()
-			esel.key, esel.copy = e.p.key, e.copy or false
+			esel.key = e.p.key
 			RC.draw()
 		end)
-	end, L.RC_NODATA)
-	local p = esel.key and presetByKey[esel.key]
-	local copy = p and d.copy[p.key]
-	if esel.copy and not copy then esel.copy = false end
+	end)
+	local p = byKey(esel.key)
 	epRows:Shown(p ~= nil)
 	epMake:SetShown(p ~= nil)
+	epDel:SetShown(p ~= nil)
+	epImp:SetShown(p ~= nil)
+	if not p then imp:Hide() end
+	epNote:SetShown(p ~= nil)
+	for _, c in ipairs(epTree) do
+		c:SetShown(p ~= nil)
+		c.text:SetShown(p ~= nil)
+	end
 	if not p then
 		epHead:SetText(L.RC_ED_PICK)
-		epNote:SetText("")
 		epCost:SetText("")
 		return
 	end
-	epHead:SetText((G.ClassHex and G.ClassHex(p.cls) or "") .. className(p.cls) .. "|r  " .. p.label .. (esel.copy and ("  |cffffd100(" .. L.RC_ED_COPYROW .. ")|r") or ""))
-	if esel.copy then
-		epMake:SetText(L.RC_ED_DEL)
-		epMake:SetScript("OnClick", function()
-			d.copy[p.key], d.use[p.key] = nil, nil
-			esel.copy = false
+	epHead:SetText((G.ClassHex and G.ClassHex(p.cls) or "") .. className(p.cls) .. "|r  " .. p.label)
+	epMake:SetText(L.RC_ED_RENAME)
+	epMake:SetScript("OnClick", function()
+		askName(L.RC_ED_RENAME, p.label, function(name)
+			p.label = name
+			G.Changed()
 			RC.draw()
 		end)
-	elseif copy then
-		epMake:SetText(L.RC_ED_COPY .. " >")
-		epMake:SetScript("OnClick", function() esel.copy = true RC.draw() end)
-	else
-		epMake:SetText(L.RC_ED_MAKE)
-		epMake:SetScript("OnClick", function()
-			local e, base = {}, {}
-			for sl, v in pairs(p.e) do e[sl], base[sl] = v, v end
-			d.copy[p.key] = { e = e, base = base }
-			esel.copy = true
-			RC.draw()
-		end)
+	end)
+	epDel:SetText(L.RC_ED_DELETE)
+	epImp:SetText(L.RC_IMP_BTN)
+	epDel:SetScript("OnClick", function() StaticPopup_Show("KEINEZEIT_RC_LISTDEL", L.RC_ED_DEL_ASK:format(p.label)) end)
+	epNote:SetText(L.RC_ED_AUTO)
+	for t, c in ipairs(epTree) do
+		c.text:SetText(treeName(p.cls, t))
+		c:SetChecked(p.trees and p.trees[t] and true or false)
 	end
-	local note = ""
-	if not esel.copy then
-		note = L.RC_ED_RO
-	else
-		local changed = {}
-		for _, sl in ipairs(SLOTS) do
-			if (copy.base[sl] or 0) ~= (p.e[sl] or 0) then changed[#changed + 1] = slotName(sl) end
-		end
-		if #changed > 0 then note = "|cffff9933" .. L.RC_ED_CHANGED:format(table.concat(changed, ", ")) .. "|r" end
-	end
-	epNote:SetText(note)
-	local cur = esel.copy and copy.e or p.e
+	local cur = p.e
 	local slots = enchSlots()
 	local total, skip = 0, {}
 	for _, sl in ipairs(slots) do
@@ -989,35 +1703,45 @@ local function epDraw()
 		local sl = slots[i]
 		local e = cur[sl]
 		r.hasIcon = false
-		r.text:SetText("|cffffd100" .. slotName(sl) .. ":|r  " .. (e and enchName(sl, e) or ("|cff808080" .. L.RC_ED_NONE .. "|r")))
+		local alts = {}
+		for a in pairs(p.alt and p.alt[sl] or {}) do alts[#alts + 1] = plainEnch(sl, a) end
+		table.sort(alts)
+		local altTxt = #alts > 0 and ("  |cff40ff40" .. L.RC_ALT_OR:format(table.concat(alts, ", ")) .. "|r") or ""
+		r.text:SetText("|cffffd100" .. slotName(sl) .. ":|r  " .. (e and enchName(sl, e) or ("|cff808080" .. L.RC_ED_NONE .. "|r")) .. altTxt)
 		r.text:SetTextColor(1, 1, 1)
 		local c = e and cost(sl, e)
 		r.right:SetText(c and money(c) or "")
-		local differs = esel.copy and (e or 0) ~= (p.e[sl] or 0)
-		if differs then
-			r.sel:SetColorTexture(1, 0.6, 0.1, 0.15)
-			r.sel:Show()
-		end
 		r:SetScript("OnEnter", function(self)
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:AddLine(slotName(sl), 1, 0.82, 0)
-			GameTooltip:AddLine(e and enchName(sl, e) or L.RC_ED_NONE, 1, 1, 1)
-			if differs then GameTooltip:AddLine(L.RC_ED_WAS:format(p.e[sl] and enchName(sl, p.e[sl]) or L.RC_ED_NONE), 1, 0.6, 0.2) end
-			if esel.copy then GameTooltip:AddLine(L.RC_ED_CLICK, 0.5, 0.8, 1) end
-			GameTooltip:Show()
-		end)
-		r:SetScript("OnClick", function()
-			if not esel.copy or not copy then return end
-			openPicker(sl, e, function(eff)
-				copy.e[sl] = eff
-				RC.draw()
+			enchTip(self, sl, e, function()
+				for _, a in ipairs(alts) do GameTooltip:AddLine(L.RC_ALT_OR:format(a), 0.25, 1, 0.25) end
+				GameTooltip:AddLine(L.RC_ED_CLICK, 0.5, 0.8, 1)
 			end)
+		end)
+		r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		r:SetScript("OnClick", function()
+			openPicker(sl, e, function(eff)
+				cur[sl] = eff or nil
+				local a = p.alt and p.alt[sl]
+				if a then
+					if not eff then p.alt[sl] = nil else a[eff] = nil end
+				end
+				G.Changed()
+				RC.draw()
+			end, p.alt and p.alt[sl], function(eff, on)
+				p.alt = p.alt or {}
+				p.alt[sl] = p.alt[sl] or {}
+				p.alt[sl][eff] = on or nil
+				if not next(p.alt[sl]) then p.alt[sl] = nil end
+				picker.alts = p.alt[sl]
+				G.Changed()
+				RC.draw()
+			end, epImp)
 		end)
 	end)
 end
 
 local function ago(t)
-	local s = time() - (t or 0)
+	local s = stamp() - (t or 0)
 	if s < 3600 then return math.floor(s / 60) .. " min" end
 	if s < 86400 then return math.floor(s / 3600) .. " h" end
 	return math.floor(s / 86400) .. " d"
@@ -1033,7 +1757,7 @@ local function qColor(id)
 end
 -- kleine Symbole in einer Zeile (in r.xb, damit sie bei anderen Zeilen von selbst weg sind)
 local ICON, GAP, NAME_W = 20, 2, 120
-local function rowIcon(r, i)
+local function rowIcon(r, i, x)
 	r.rc = r.rc or {}
 	local b = r.rc[i]
 	if not b then
@@ -1046,12 +1770,15 @@ local function rowIcon(r, i)
 		b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
 		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		b.cost = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		b.cost:SetPoint("LEFT", b, "RIGHT", 3, 0)
 		r.rc[i] = b
 		r.xb = r.xb or {}
 		r.xb["rc" .. i] = b
 	end
 	b:ClearAllPoints()
-	b:SetPoint("LEFT", r, "LEFT", NAME_W + (i - 1) * (ICON + GAP), 0)
+	b:SetPoint("LEFT", r, "LEFT", NAME_W + (x or (i - 1) * (ICON + GAP)), 0)
+	b.cost:SetText("")
 	return b
 end
 local function iconTip(b, slot, item, have, want)
@@ -1075,6 +1802,64 @@ local function iconTip(b, slot, item, have, want)
 		end
 		GameTooltip:Show()
 	end)
+end
+
+-- offene VZ eines Spielers (rot und gelb) mit fester Vorgabe aus der Liste, mit Preis
+local function openList(info, res)
+	local out, sum = {}, 0
+	for _, slot in ipairs(SLOTS) do
+		local st, w = res.state[slot], res.want[slot]
+		if (st == "miss" or st == "wrong") and w and w ~= true then
+			local g = info.g and info.g[slot]
+			local c = cost(slot, w)
+			out[#out + 1] = { slot = slot, want = w, have = g and g[2], item = g and g[1], st = st, c = c }
+			if c then sum = sum + c end
+		end
+	end
+	return out, sum
+end
+local function gold(c)
+	if c >= 10000 then return math.floor(c / 10000 + 0.5) .. "g" end
+	return math.max(1, math.floor(c / 100 + 0.5)) .. "s"
+end
+-- Block pro Spieler: Name, dann eine Zeile pro Gegenstand (einzeln zum Fluestern), zum Schluss die Summe
+local function textLine(name, info, res, maxC)
+	local parts, sum = { name }, 0
+	for _, it in ipairs((openList(info, res))) do
+		if not maxC or (it.c and it.c <= maxC) then
+			local t = slotName(it.slot) .. ": " .. plainEnch(it.slot, it.want)
+			if it.have then t = t .. L.RC_X_INSTEAD:format(plainEnch(it.slot, it.have)) end
+			if it.c then
+				t = t .. " (" .. L.RC_X_CA:format(gold(it.c)) .. ")"
+				sum = sum + it.c
+			end
+			parts[#parts + 1] = t
+		end
+	end
+	if not maxC then
+		for _, slot in ipairs(res.miss) do
+			if res.want[slot] == true then parts[#parts + 1] = slotName(slot) .. ": " .. L.RC_X_NONE end
+		end
+	end
+	if #parts == 1 then return nil end
+	if sum > 0 then parts[#parts + 1] = L.RC_X_SUM:format(gold(sum)) end
+	return table.concat(parts, "\n")
+end
+local function maxCost()
+	local d = db()
+	local f = d and d.vzf or {}
+	return f.cheap and (tonumber(f.max) or 10) * 10000 or nil
+end
+local function rowMenu(name, info)
+	local entries = { { head = true, text = name } }
+	entries[#entries + 1] = { text = L.RC_CHOOSE, fn = function() presetMenu(name, info) end }
+	if info and info.g then
+		entries[#entries + 1] = { text = L.RC_M_TEXT, fn = function()
+			local line = textLine(name, info, RC.Check(name, info), maxCost())
+			showText(line and { line } or {})
+		end }
+	end
+	openMenu(entries)
 end
 
 local function drawPlayer(name)
@@ -1119,6 +1904,7 @@ local function draw()
 	if not page:IsVisible() then return end
 	local d = db()
 	if not d then return end
+	if not RC.pruneT or GetTime() - RC.pruneT > 3600 then prune() end
 	local pend = running and RC.Pending() or 0
 	scanBtn:SetText(pend > 0 and L.RC_SCANNING:format(pend) or L.RC_SCAN)
 	mGear:SetText(L.RC_GEAR)
@@ -1133,12 +1919,21 @@ local function draw()
 	local inView = state.view and drawPlayer(state.view)
 	cParty.text:SetText(L.RC_PARTY)
 	cParty:SetChecked(d.party and true or false)
-	for _, f in ipairs({ scanBtn, mGear, mVz, edBtn }) do f:SetShown(not inView) end
-	local showParty = not inView and state.mode ~= "bisvz"
+	for _, f in ipairs({ scanBtn, mGear, mVz, edBtn, mBuff }) do f:SetShown(not inView) end
+	mBuff:SetText(L.RC_BUFFS)
+	mBuff:SetActive(state.mode == "buff")
+	if RC.BuffPickBtn then RC.BuffPickBtn:SetShown(not inView and state.mode == "buff") end
+	clearBtn:SetText(L.RC_CLEAR)
+	clearBtn:SetShown(not inView and state.mode ~= "bisvz" and state.mode ~= "buff")
+	local showParty = not inView and state.mode ~= "bisvz" and state.mode ~= "buff"
 	cParty:SetShown(showParty)
 	cParty.text:SetShown(showParty)
 	backBtn:SetShown(inView and true or false)
 	vPreset:SetShown(inView and true or false)
+	local vzMode = not inView and state.mode == "vz"
+	fBtn:SetText(L.RC_F_BTN)
+	fBtn:SetShown(vzMode)
+	if not vzMode then fPop:Hide() end
 	if inView then
 		ep:Hide()
 		return
@@ -1149,25 +1944,32 @@ local function draw()
 		sum:SetText("")
 		ep:Show()
 		epDraw()
-		foot:SetText(L.RC_STAND:format(D.stand or "?"))
+		foot:SetText(L.RC_ED_FOOT)
 		return
 	end
 	ep:Hide()
 	list:Shown(true)
-	local hasData = D.presets and #D.presets > 0
-	foot:SetText(hasData and (L.RC_FOOT .. "  " .. L.RC_STAND:format(D.stand or "?")) or L.RC_NODATA)
+	if state.mode == "buff" and RC.DrawBuffs then
+		RC.DrawBuffs(list, sum, foot)
+		return
+	end
+	foot:SetText(next(d.own) and L.RC_FOOT or L.RC_NODATA)
+	local f = d.vzf
+	local maxC = vzMode and maxCost() or nil
 	-- wer: aktuelle Gruppe, sonst alle gemerkten
 	local rows, inGroup = {}, inRaid()
 	if inGroup then
 		for _, u in ipairs(units()) do
-			local name = fullName(u)
-			if name and UnitExists(u) then
+			local name = nameOf(u)
+			if name and UnitExists(u) and levelOk(u) then
 				local _, cls = UnitClass(u)
 				rows[#rows + 1] = { name = name, cls = cls, info = d.p[name] }
 			end
 		end
 	else
-		for name, info in pairs(d.p) do rows[#rows + 1] = { name = name, cls = info.c, info = info } end
+		for name, info in pairs(d.p) do
+			if infoOk(info) then rows[#rows + 1] = { name = name, cls = info.c, info = info } end
+		end
 	end
 	local tOk, tAll, complete, unscanned = 0, 0, 0, 0
 	local shown = {}
@@ -1179,13 +1981,47 @@ local function draw()
 		else
 			unscanned = unscanned + 1
 		end
-		if not state.filter or r.name:lower():find(state.filter, 1, true) then shown[#shown + 1] = r end
+		local keep = not state.filter or r.name:lower():find(state.filter, 1, true)
+		if keep and vzMode then
+			if r.res then r.ol, r.osum = openList(r.info, r.res) end
+			if f.open and r.res and r.res.ok == r.res.total then keep = false end
+			if maxC then
+				r.cheap, r.csum = {}, 0
+				for _, it in ipairs(r.ol or {}) do
+					if it.c and it.c <= maxC then
+						r.cheap[#r.cheap + 1] = it
+						r.csum = r.csum + it.c
+					end
+				end
+				if #r.cheap == 0 then keep = false end
+			end
+		end
+		if keep then shown[#shown + 1] = r end
 	end
+	local sortK = vzMode and f.sort or "open"
 	table.sort(shown, function(a, b)
-		local x = a.res and (a.res.total - a.res.ok) or -1
-		local y = b.res and (b.res.total - b.res.ok) or -1
-		if x ~= y then return x > y end
+		if sortK == "class" then
+			local x, y = className(a.cls), className(b.cls)
+			if x ~= y then return x < y end
+		elseif sortK == "cost" then
+			local x = (maxC and a.csum) or a.osum or -1
+			local y = (maxC and b.csum) or b.osum or -1
+			if x ~= y then return x > y end
+		elseif sortK ~= "name" then
+			local x = a.res and (a.res.total - a.res.ok) or -1
+			local y = b.res and (b.res.total - b.res.ok) or -1
+			if x ~= y then return x > y end
+		end
 		return a.name < b.name
+	end)
+	fExp:SetScript("OnClick", function()
+		fPop:Hide()
+		local lines = {}
+		for _, r in ipairs(shown) do
+			local line = r.res and textLine(r.name, r.info, r.res, maxC)
+			if line then lines[#lines + 1] = line end
+		end
+		showText(lines)
 	end)
 	sum:SetText(#rows == 0 and "" or (L.RC_SUM:format(tOk, tAll, complete, unscanned) .. (inGroup and "" or ("   |cff808080" .. L.RC_NOGROUP .. "|r"))))
 	list:Set(#shown, function(r, i)
@@ -1199,7 +2035,15 @@ local function draw()
 			r.right:SetText("|cff808080" .. L.RC_NOTYET .. "|r")
 		else
 			local okAll = res.ok == res.total
-			r.right:SetText((okAll and "|cff40ff40" or "|cffffd100") .. L.RC_ENCH:format(res.ok, res.total) .. "|r")
+			local rt = (okAll and "|cff40ff40" or "|cffffd100") .. L.RC_ENCH:format(res.ok, res.total) .. "|r"
+			if state.mode == "vz" then
+				if e.cheap then
+					rt = L.RC_F_SUMROW:format(money(e.csum))
+				elseif e.osum and e.osum > 0 then
+					rt = "|cffb0b0b0" .. L.RC_X_CA:format(money(e.osum)) .. "|r   " .. rt
+				end
+			end
+			r.right:SetText(rt)
 			if state.mode == "vz" then
 				-- ganz rechts: Vorlage fuer diesen Spieler waehlen (nur seine Klasse)
 				r.xb = r.xb or {}
@@ -1210,13 +2054,46 @@ local function draw()
 					r.rcChoose = cb
 					r.xb.rcChoose = cb
 				end
-				cb:SetText(L.RC_CHOOSE)
+				-- auf dem Knopf steht die gewaehlte Liste, gekuerzt wenn zu lang
+				local pp, how = RC.PresetFor(e.name, info)
+				local full = pp and pp.label or (how == "any" and L.RC_ANY_SHORT or L.RC_CHOOSE)
+				cb:SetText(full)
+				local fs = cb.GetFontString and cb:GetFontString()
+				if fs and fs:GetStringWidth() > 100 then
+					local t = full
+					while #t > 1 and fs:GetStringWidth() > 96 do
+						t = t:sub(1, -2)
+						-- keine halben Umlaute stehen lassen
+						while #t > 1 and t:byte(-1) >= 128 and t:byte(-1) < 192 do t = t:sub(1, -2) end
+						if t:byte(-1) and t:byte(-1) >= 192 then t = t:sub(1, -2) end
+						cb:SetText(t .. "..")
+					end
+				end
+				cb:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+					GameTooltip:AddLine(L.RC_PRESET:format(full), 1, 1, 1)
+					GameTooltip:AddLine(L.RC_CHOOSE_TIP, 0.5, 0.8, 1)
+					GameTooltip:Show()
+				end)
+				cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
 				cb:SetScript("OnClick", function() presetMenu(e.name, info) end)
 				cb:Show()
 				r.rightPad = 118
 			end
 			local n = 0
-			for _, slot in ipairs(SLOTS) do
+			-- guenstige VZ: nur diese, jede mit Preis daneben
+			for k, it in ipairs(e.cheap or {}) do
+				local b = rowIcon(r, k, (k - 1) * 70)
+				b.icon:SetTexture(it.item and itemIcon(it.item) or 134400)
+				b.icon:SetDesaturated(false)
+				local c = it.st == "wrong" and YELLOW or RED
+				b.bg:SetColorTexture(c[1], c[2], c[3], 1)
+				b.cost:SetText("|cffffd100" .. gold(it.c) .. "|r")
+				iconTip(b, it.slot, it.item, it.have, it.want)
+				b:SetScript("OnClick", function() state.view = e.name RC.draw() end)
+				b:Show()
+			end
+			for _, slot in ipairs(e.cheap and {} or SLOTS) do
 				local g = info.g[slot]
 				local want = res.want[slot]
 				if state.mode == "gear" or want ~= nil then
@@ -1247,7 +2124,7 @@ local function draw()
 		end
 		r:SetScript("OnClick", function(_, btn)
 			if btn == "RightButton" then
-				presetMenu(e.name, info or { c = e.cls })
+				rowMenu(e.name, info or { c = e.cls })
 			elseif info then
 				state.view = e.name
 				RC.draw()
@@ -1265,6 +2142,207 @@ local function draw()
 	end, L.RC_NONE)
 end
 RC.draw = draw
+
+------------------------------------------------------------
+-- Reiter Buffs: gewaehlte Buffs bei allen im Raid pruefen (Auren lesen, kein Addon noetig).
+-- Hoechstens alle 30 Sekunden, nie im Kampf, nur solange die Seite offen ist
+------------------------------------------------------------
+local RBD = KeineZeitRaidbuff_Daten or { buffs = {} }
+local BUFF_DEFAULT = { "Arcane Intellect", "Mark of the Wild", "Power Word: Fortitude", "Blessing of Kings", "Prayer of Spirit" }
+local bscan = { t = 0, p = {} }  -- Name -> { [Buff] = true / false } oder false = nicht zu sehen
+local function buffSel()
+	local d = db()
+	if not d then return {} end
+	if not d.buffSel then
+		d.buffSel = {}
+		for _, n in ipairs(BUFF_DEFAULT) do d.buffSel[n] = true end
+	end
+	return d.buffSel
+end
+local function buffList()
+	local out, s = {}, buffSel()
+	for _, e in ipairs(RBD.buffs or {}) do
+		if s[e.n] then out[#out + 1] = e end
+	end
+	return out
+end
+local function rbApi() return T.Raidbuffs end
+-- Namen eines Buffs (alle Raenge und die Gruppenversion tragen denselben Namen wie ihr Zauber)
+local function namesOf(e)
+	local R, out = rbApi(), {}
+	local function add(id)
+		local n = R and R.SpellName and R.SpellName(id)
+		if n then out[n] = true end
+	end
+	add(e.spell)
+	for _, a in ipairs(e.alts or {}) do add(a) end
+	return out
+end
+local function aurasOf(u)
+	local have = {}
+	local modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+	for i = 1, 40 do
+		local name
+		if modern then
+			local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, u, i, "HELPFUL")
+			if not ok or type(a) ~= "table" then break end
+			name = a.name
+		elseif UnitBuff then
+			name = UnitBuff(u, i)
+			if not name then break end
+		else
+			break
+		end
+		if type(name) == "string" and not G.Secret(name) then have[name] = true end
+	end
+	return have
+end
+function RC.BuffScan(force)
+	if InCombatLockdown() or not inRaid() then return false end
+	if not force and GetTime() - bscan.t < 30 then return false end
+	bscan.t = GetTime()
+	wipe(bscan.p)
+	local list = buffList()
+	local names = {}
+	for _, e in ipairs(list) do names[e.n] = namesOf(e) end
+	for _, u in ipairs(units()) do
+		local name = nameOf(u)
+		if name and UnitExists(u) and levelOk(u) then
+			if UnitIsConnected(u) and (UnitIsVisible(u) or UnitIsUnit(u, "player")) then
+				local have, res = aurasOf(u), {}
+				for _, e in ipairs(list) do
+					local ok = false
+					for n in pairs(names[e.n]) do
+						if have[n] then ok = true break end
+					end
+					res[e.n] = ok
+				end
+				bscan.p[name] = res
+			else
+				bscan.p[name] = false
+			end
+		end
+	end
+	return true
+end
+C_Timer.NewTicker(5, function()
+	if page:IsVisible() and state.mode == "buff" and not state.view then
+		if RC.BuffScan(false) then draw() end
+	end
+end)
+-- Auswahl der Buffs
+local bpick = CreateFrame("Frame", nil, main, "BackdropTemplate")
+bpick:SetSize(330, 380)
+bpick:SetFrameStrata("DIALOG")
+bpick:Hide()
+G.Skin(bpick, "menu")
+G.Popup(bpick)
+bpick.title = bpick:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+bpick.title:SetPoint("TOPLEFT", 10, -8)
+local bpClose = G.MakeClose(bpick)
+bpClose:SetPoint("TOPRIGHT", -2, -2)
+bpClose:SetScript("OnClick", function() bpick:Hide() end)
+local bpArea = CreateFrame("Frame", nil, bpick)
+bpArea:SetPoint("TOPLEFT", 4, -30)
+bpArea:SetPoint("BOTTOMRIGHT", -4, 6)
+local bpList = G.MakeList(bpArea, 24)
+local function bpDraw()
+	if not bpick:IsShown() then return end
+	bpick.title:SetText(L.RC_BUFF_PICK_T)
+	local s, R = buffSel(), rbApi()
+	local all = RBD.buffs or {}
+	bpList:Set(#all, function(r, i)
+		local e = all[i]
+		r.hasIcon = true
+		r.icon:SetTexture(R and R.Icon and R.Icon(e) or 134400)
+		local box = s[e.n] and "|TInterface\\Buttons\\UI-CheckBox-Check:16:16|t " or "|TInterface\\Buttons\\UI-CheckBox-Up:16:16|t "
+		r.text:SetText(box .. (R and R.FullLabel and R.FullLabel(e) or e.n))
+		r.text:SetTextColor(1, 1, 1)
+		r.right:SetText("")
+		r:SetScript("OnClick", function()
+			s[e.n] = (not s[e.n]) or nil
+			bscan.t = 0
+			bpDraw()
+			G.Changed()
+		end)
+	end)
+end
+local bpBtn = G.MakeButton(main, 120, 20)
+bpBtn:SetPoint("TOPRIGHT", main, "TOPRIGHT", -12, -42)
+bpBtn:SetScript("OnClick", function()
+	if bpick:IsShown() then bpick:Hide() return end
+	bpick:ClearAllPoints()
+	bpick:SetPoint("TOPRIGHT", bpBtn, "BOTTOMRIGHT", 0, -4)
+	bpick:Show()
+	bpDraw()
+end)
+bpBtn:SetScript("OnShow", function(self) self:SetText(L.RC_BUFF_PICK) end)
+bpBtn:Hide()
+bpick:SetScript("OnHide", function() if RC.BuffScan(true) then draw() end end)
+RC.BuffPickBtn = bpBtn
+function RC.DrawBuffs(lst, sumText, footText)
+	local list = buffList()
+	local R = rbApi()
+	footText:SetText(L.RC_BUFF_FOOT)
+	if #list == 0 then
+		sumText:SetText("")
+		lst:Set(0, function() end, L.RC_BUFF_NONE)
+		return
+	end
+	local rows = {}
+	for _, u in ipairs(units()) do
+		local name = nameOf(u)
+		if name and UnitExists(u) and levelOk(u) then
+			local _, cls = UnitClass(u)
+			if not state.filter or name:lower():find(state.filter, 1, true) then
+				rows[#rows + 1] = { name = name, cls = cls, res = bscan.p[name] }
+			end
+		end
+	end
+	local full, miss = 0, {}
+	for _, r in ipairs(rows) do
+		local m = 0
+		if type(r.res) == "table" then
+			for _, e in ipairs(list) do if r.res[e.n] == false then m = m + 1 end end
+			if m == 0 then full = full + 1 end
+		else
+			m = -1
+		end
+		miss[r] = m
+	end
+	table.sort(rows, function(a, b)
+		if miss[a] ~= miss[b] then return miss[a] > miss[b] end
+		return a.name < b.name
+	end)
+	local ago = bscan.t > 0 and math.floor(GetTime() - bscan.t) or nil
+	sumText:SetText(#rows == 0 and L.RC_BUFF_WAIT or (L.RC_BUFF_SUM:format(full, #rows) .. (ago and ("   |cff808080" .. L.RC_BUFF_AGO:format(ago .. "s") .. "|r") or "")))
+	lst:Set(#rows, function(r, i)
+		local e = rows[i]
+		r.hasIcon = false
+		r.text:SetText(e.name)
+		r.text:SetTextColor(classColor(e.cls))
+		r.rightPad = 0
+		local m = miss[e]
+		r.right:SetText(m == -1 and ("|cff808080" .. L.RC_NOTYET .. "|r") or (m == 0 and "|cff40ff40OK|r" or ("|cffff4040" .. m .. "|r")))
+		for k, b in ipairs(list) do
+			local ic = rowIcon(r, k)
+			ic.icon:SetTexture(R and R.Icon and R.Icon(b) or 134400)
+			local st = type(e.res) == "table" and e.res[b.n]
+			local c = st == true and GREEN or st == false and RED or { 0.3, 0.3, 0.3 }
+			ic.bg:SetColorTexture(c[1], c[2], c[3], 1)
+			ic.icon:SetDesaturated(st ~= true)
+			ic:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddLine(R and R.FullLabel and R.FullLabel(b) or b.n, 1, 1, 1)
+				GameTooltip:Show()
+			end)
+			ic:SetScript("OnClick", nil)
+			ic:Show()
+		end
+		r:SetScript("OnClick", nil)
+		r:SetScript("OnEnter", nil)
+	end, L.RC_NONE)
+end
 page:SetScript("OnShow", draw)
 T.AddPage("rcheck", page, draw)
 -- waehrend gescannt wird, die Anzeige nachziehen
@@ -1280,14 +2358,16 @@ if type(L.KT_HELP) == "table" then
 	L.KT_HELP.rcheck = de and {
 		{ "Worum geht es", "Prüft im Raid Gear und Verzauberungen von allen. Die anderen brauchen kein Addon: das Tool betrachtet einen nach dem anderen, ausserhalb vom Kampf und in etwa 30 Metern." },
 		{ "Gear und VZ", "Gear zeigt pro Spieler alle Plätze, mit der Maus darüber das Item. VZ zeigt nur die Plätze mit Verzauberung: grün passt, rot fehlt, gelb ist eine andere. Klick auf einen Spieler zeigt ihn wie bei BiS Listen." },
-		{ "Vorlagen", "Pro Klasse und Talentbaum kommt die Vorlage aus WowSims. Rechtsklick auf einen Spieler: andere Vorlage für ihn oder für alle seiner Klasse und seines Baums. Ohne Vorlage zählt nur, ob etwas drauf ist." },
-		{ "Anpassen", "BiS VZ anpassen: Vorlage wählen, Bearbeiten macht eine Kopie, in der du jede Verzauberung tauschen kannst. Das WowSims Original bleibt. Mit dem Haken wählst du, welche Version gilt. Unten stehen die Kosten aller Verzauberungen." },
+		{ "Eigene Listen", "Unter BiS VZ bei einer Klasse auf + klicken, Namen geben, dann jeden Platz einstellen. Mit Haken bei der Skillung gilt die Liste automatisch. Beim Wählen macht das kleine + eine Alternative, die auch grün zählt. Import holt die VZ aus einem WowSims Export." },
+		{ "Filter", "Im Reiter VZ: sortieren, nur offene zeigen oder günstige VZ bis zu einem Preis suchen. Text zum Schicken macht pro Spieler einen Block, eine Zeile pro Gegenstand mit ca Kosten. Rechtsklick auf einen Spieler: nur seine Zeile." },
+		{ "Abfragen", "Unter Scannen fragt Alle mit Addon abfragen die ganze Gilde: wer das Addon hat und maximale Stufe ist, schickt sein Gear, sobald er nicht im Kampf ist. Offiziere teilen sich beim Einloggen, was bis 24 Stunden alt ist. Wer 14 Tage nicht gescannt wurde, fliegt aus der Liste." },
 		{ "BiS Listen", "In BiS Listen beim Spieler: BiS VZ prüfen zeigt, ob seine geplanten Verzauberungen zur Vorlage passen." },
 	} or {
 		{ "What is it", "Checks gear and enchants of everyone in the raid. Others need no addon: the tool inspects one after another, out of combat and within about 30 yards." },
 		{ "Gear and Ench", "Gear shows all slots per player, hover for the item. Ench shows only slots with an enchant: green fits, red missing, yellow different. Click a player to view them like in BiS lists." },
-		{ "Templates", "Per class and talent tree the template comes from WowSims. Right click a player: other template for them or for all of their class and tree. Without a template it only counts whether something is on." },
-		{ "Adjust", "Adjust BiS enchants: pick a template, Edit makes a copy where you can swap every enchant. The WowSims original stays. The check picks which version applies. The bottom shows the cost of all enchants." },
+		{ "Own lists", "Under BiS ench click + at a class, give a name, then set each slot. Check a spec and the list applies by itself. When choosing, the small + adds an alternative that counts green too. Import takes the enchants from a WowSims export." },
+		{ "Filter", "In the Ench tab: sort, show only open ones or find cheap enchants up to a price. Text to send makes a block per player, one line per item with rough cost. Right click a player: only their line." },
+		{ "Ask", "Under Scan, Ask everyone with the addon asks the whole guild: whoever has the addon and is max level sends their gear once out of combat. Officers share what is up to 24 hours old at login. Whoever was not scanned for 14 days drops off the list." },
 		{ "BiS lists", "In BiS lists on a player: Check BiS enchants shows whether their planned enchants match the template." },
 	}
 end

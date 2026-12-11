@@ -297,7 +297,10 @@ profToggle:SetScript("OnLeave", function() GameTooltip:Hide() end)
 profToggle:Hide()
 
 -- Trennbalken zwischen den Spalten: mit der Maus ziehen, die Breite wird gemerkt. Rechtsklick = Standard
-local function splitter(key, col)
+-- key: Feld in den Optionen (oder Funktion, die es liefert), sign -1: Balken links an der Spalte (Detail)
+local function splitter(key, col, sign)
+	sign = sign or 1
+	local function k() return type(key) == "function" and key() or key end
 	local sp = CreateFrame("Button", nil, win)
 	sp:SetWidth(8)
 	sp:SetFrameLevel(col:GetFrameLevel() + 5)
@@ -319,35 +322,39 @@ local function splitter(key, col)
 		GameTooltip:Hide()
 	end)
 	sp:SetScript("OnClick", function()
-		NS.db.opts[key] = nil
+		NS.db.opts[k()] = nil
 		layout()
 		refresh()
 	end)
 	sp:SetScript("OnMouseDown", function(self, button)
 		if button ~= "LeftButton" then return end
 		local scale = self:GetEffectiveScale()
-		self.drag = { x = GetCursorPosition() / scale, w = col:GetWidth() }
+		self.drag = { x = GetCursorPosition() / scale, w = col:GetWidth(), key = k() }
 		self:SetScript("OnUpdate", function()
 			local d = self.drag
 			if not d then return end
-			NS.db.opts[key] = math.floor(d.w + GetCursorPosition() / scale - d.x + 0.5)
+			NS.db.opts[d.key] = math.floor(d.w + sign * (GetCursorPosition() / scale - d.x) + 0.5)
 			layout()
 		end)
 	end)
 	sp:SetScript("OnMouseUp", function(self)
-		if not self.drag then return end
+		local d = self.drag
+		if not d then return end
 		self.drag = nil
 		self:SetScript("OnUpdate", nil)
 		if not self:IsMouseOver() then hl:Hide() end
 		-- was nach dem Begrenzen wirklich gilt, merken
-		NS.db.opts[key] = math.floor(col:GetWidth() + 0.5)
+		NS.db.opts[d.key] = math.floor(col:GetWidth() + 0.5)
 		refresh()
 	end)
 	sp:Hide()
 	return sp
 end
-local splitProf, splitMid = splitter("colProf", colProf), splitter("colMid", colMid)
-function NS.PlaceSplitters(profOn, midOn)
+-- Berufe und Suche merken die mittlere Spalte getrennt, die Spalten sind dort verschieden
+local splitProf = splitter("colProf", colProf)
+local splitMid = splitter(function() return state.tab == "search" and "colMidS" or "colMid" end, colMid)
+local splitDetail -- links am Detail, wird unten beim Detail angelegt
+function NS.PlaceSplitters(profOn, midOn, detailShown)
 	for _, x in ipairs({ { splitProf, colProf, profOn }, { splitMid, colMid, midOn } }) do
 		local sp, col = x[1], x[2]
 		sp:ClearAllPoints()
@@ -355,6 +362,7 @@ function NS.PlaceSplitters(profOn, midOn)
 		sp:SetPoint("BOTTOM", col, "BOTTOMRIGHT", 2, 0)
 		sp:SetShown(x[3] and col:IsShown())
 	end
+	if splitDetail then splitDetail:SetShown(detailShown and true or false) end
 end
 
 layout = function()
@@ -374,14 +382,26 @@ layout = function()
 		local who = math.max(200, math.min(260, math.floor(rest * 0.30)))
 		local free = rest - who
 		detailW = on and math.max(DETAIL_W, math.floor(free * 0.45)) or 0
+		-- selbst gezogen: Rezepte bleiben mindestens 200, "Wer kann das" mindestens 160
+		if on and tonumber(opts.colDetail) then
+			detailW = math.max(DETAIL_W, math.min(tonumber(opts.colDetail), rest - 200 - 160))
+		end
 		mid = free - detailW
+		if tonumber(opts.colMidS) then
+			mid = math.max(200, math.min(tonumber(opts.colMidS), rest - detailW - 160))
+		end
+		mid = math.max(200, math.min(mid, rest - detailW - 160))
 	else
 		-- Berufe: Spieler schmal, Rezepte breit, das Detail waechst mit
 		detailW = on and math.max(DETAIL_W, math.floor(rest * 0.34)) or 0
+		-- Detail selbst gezogen: Spieler bleiben mindestens 160, Rezepte mindestens 220
+		if on and tonumber(opts.colDetail) then
+			detailW = math.max(DETAIL_W, math.min(tonumber(opts.colDetail), rest - 160 - 220))
+		end
 		mid = on and math.max(220, math.floor(rest * 0.27)) or math.floor(rest * 0.42)
-		-- selbst gezogen: gemerkte Breite, rechts bleiben immer mindestens 260 fuer die Rezepte
+		-- selbst gezogen: gemerkte Breite, rechts bleiben immer mindestens 220 fuer die Rezepte
 		if tonumber(opts.colMid) then
-			mid = math.max(160, math.min(tonumber(opts.colMid), rest - detailW - 260))
+			mid = math.max(160, math.min(tonumber(opts.colMid), rest - detailW - 220))
 		end
 	end
 	local reserve = on and (detailW + 4) or 0
@@ -398,7 +418,7 @@ layout = function()
 	colRight:ClearAllPoints()
 	colRight:SetPoint("TOPLEFT", colMid, "TOPRIGHT", 4, 0)
 	colRight:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -8 - reserve, BOTTOM)
-	if NS.PlaceSplitters then NS.PlaceSplitters(not profSmall(), not search) end
+	if NS.PlaceSplitters then NS.PlaceSplitters(not profSmall(), true, on and colMid:IsShown()) end
 	colWide:ClearAllPoints()
 	colWide:SetPoint("TOPLEFT", LEFT, state.tab == "mem" and -TOP or -68)
 	colWide:SetPoint("BOTTOMRIGHT", -8, BOTTOM)
@@ -420,6 +440,11 @@ detail:EnableMouse(true)
 skin(detail, "panel")
 detail:Hide()
 NS.DetailFrame = detail
+splitDetail = splitter("colDetail", detail, -1)
+splitDetail:SetFrameLevel(detail:GetFrameLevel() + 5)
+splitDetail:SetPoint("TOP", detail, "TOPLEFT", -2, 0)
+splitDetail:SetPoint("BOTTOM", detail, "BOTTOMLEFT", -2, 0)
+splitDetail:Hide()
 local headDetail = detail:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 headDetail:SetPoint("BOTTOMLEFT", detail, "TOPLEFT", 2, 8)
 
@@ -2592,7 +2617,7 @@ local function drawAll()
 	colProf:SetShown(cols)
 	colMid:SetShown(cols)
 	colRight:SetShown(cols)
-	NS.PlaceSplitters(not profSmall(), state.tab ~= "search")
+	NS.PlaceSplitters(not profSmall(), true, cols and detailOn())
 	colWide:SetShown(cd or mem)
 	headProf:SetShown(cols)
 	headMid:SetShown(cols)

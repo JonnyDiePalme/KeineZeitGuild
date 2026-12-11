@@ -226,14 +226,22 @@ local function demoOn()
 		end
 		rp[p[1]] = { c = p[2], t = now - i * 600, tree = p[3], g = g }
 	end
-	acc.rcheck = { p = rp, pre = {}, cls = {}, copy = {}, use = {}, v2 = true }
+	-- eigene Demo Listen pro Klasse, gelten fuer alle Skillungen
+	local own = {}
+	for _, p in ipairs(RAID) do
+		local k = "demo_" .. p[2]
+		if not own[k] then own[k] = { key = k, cls = p[2], label = "Demo", trees = { true, true, true }, e = copy(BIS_E) } end
+	end
+	acc.rcheck = { p = rp, pre = {}, cls = {}, own = own, v2 = true, v3 = true }
 	-- Loot Regeln
 	local list, grp = {}, {}
 	for _, e in ipairs(LR_ITEMS) do
 		list[e[1]] = e[2]
 		if e[3] then grp[e[1]] = e[3] end
 	end
-	acc.loot = { list = list, groups = copy(LR_GROUPS), grp = grp, exc = {}, keep = { [7909] = 1 }, all = true, chat = true, warn = 5 }
+	-- ab 1.4.4 pro Char: die Demo Liste gehoert dem Char, auf dem die Einfuehrung laeuft
+	local lrKey = Tools.LootRules and Tools.LootRules.CharKey and Tools.LootRules.CharKey() or "?"
+	acc.loot = { v2 = true, chars = { [lrKey] = { list = list, groups = copy(LR_GROUPS), grp = grp, exc = {}, keep = { [7909] = 1 }, chat = true, warn = 5 } } }
 	if G.Changed then G.Changed() end
 end
 local function restoreReal()
@@ -614,7 +622,7 @@ local function lootregeln()
 		or rowsOf(P.list, function(r) return r.hasIcon end)[4]
 	if sellRow then
 		moveTo(sellRow, -100, 0)
-		say(T("Rechtsklick auf ein Item: Ausnahme für einen Char, Gruppe wählen, oder wie viele du behalten willst", "Right click an item: exception for one char, pick a group, or how many you want to keep"), 1)
+		say(T("Rechtsklick auf ein Item: Gruppe wählen, oder wie viele du behalten willst", "Right click an item: pick a group, or how many you want to keep"), 1)
 		click(sellRow, "RightButton")
 		wait(0.3)
 		local m = P.menu
@@ -661,9 +669,13 @@ local function lootregeln()
 		wait(4)
 		if P.share then P.share:Hide() end
 	end
-	if P.cAll then
-		moveTo(P.cAll)
-		say(T("Die Liste gilt für alle deine Chars, oder pro Char. Darunter Hinweise im Chat und nur in Instanzen würfeln", "The list applies to all your chars, or per char. Below: chat hints and only roll in instances"), 4.5)
+	if P.importBtn then
+		moveTo(P.importBtn)
+		say(T("Jeder Char hat seine eigene Liste. Unter Import holst du auch Regeln von einem anderen deiner Chars", "Every char has its own list. Under Import you can also take rules from another one of your chars"), 4)
+	end
+	if P.cChat then
+		moveTo(P.cChat)
+		say(T("Darunter Hinweise im Chat, nur in Instanzen würfeln und die Warnung beim Löschen, auch die gelten pro Char", "Below: chat hints, only roll in instances and the delete warning, they are per char too"), 4)
 	end
 	endText(toolName("lr"))
 end
@@ -932,7 +944,14 @@ end
 local function cleanDemoLeftovers()
 	local acc = KeineZeitGuildToolsDB
 	local fixed = false
-	if acc and isDemoLoot(acc.loot) then
+	local lr = acc and acc.loot
+	if type(lr) == "table" and lr.v2 then
+		-- ab 1.4.4: pro Char und die alte gemeinsame Liste pruefen
+		for k, t in pairs(lr.chars or {}) do
+			if isDemoLoot(t) then lr.chars[k] = nil fixed = true end
+		end
+		if isDemoLoot(lr.legacy) then lr.legacy = nil fixed = true end
+	elseif isDemoLoot(lr) then
 		acc.loot = nil
 		fixed = true
 	end
@@ -952,6 +971,11 @@ local function cleanDemoLeftovers()
 	if type(rc) == "table" and type(rc.p) == "table" and rc.p["Thorgal Hammerschlag"] and rc.p["Borgo Amboss"] then
 		for n in pairs(demoNames) do rc.p[n] = nil end
 		fixed = true
+	end
+	if type(rc) == "table" and type(rc.own) == "table" then
+		for k in pairs(rc.own) do
+			if type(k) == "string" and k:find("^demo_") then rc.own[k] = nil end
+		end
 	end
 	local bis = acc and acc.bis
 	if type(bis) == "table" then

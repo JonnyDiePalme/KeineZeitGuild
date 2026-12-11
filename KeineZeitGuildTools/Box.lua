@@ -131,6 +131,8 @@ local function makeSec(i)
 	b:RegisterForClicks("AnyUp", "AnyDown")
 	b:SetFrameStrata("MEDIUM")
 	b:HookScript("OnMouseUp", function(_, btn) if btn == "RightButton" then toggleLock() end end)
+	-- fuer das Lernen von Satt bei eigenem Essen: welches Item gerade benutzt wurde
+	b:HookScript("PreClick", function(self, btn) if btn == "LeftButton" and self.v and P.NoteUse then P.NoteUse(self.v.id) end end)
 	b:SetScript("OnEnter", function(self) if self.v then tooltip(self.v) end end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	b:Hide()
@@ -140,6 +142,9 @@ end
 local function macroFor(id, row)
 	local r = P.ROW[row]
 	if r and r.weapon then return "/use item:" .. id .. "\n/use " .. r.weapon end
+	-- eigenes Item, das auf die Waffe kommt
+	local hand = P.HandOf and P.HandOf(id, row)
+	if hand then return "/use item:" .. id .. "\n/use " .. hand end
 	return "/use item:" .. id
 end
 local function hideSecure()
@@ -194,7 +199,7 @@ local function where()
 	local o = opts()
 	if not o or not o.show or not T.Enabled("cp") then return false end
 	-- nur im Raid oder Dungeon, je nach Haken. Lose oder bei offener Planer Seite immer, damit man sie hinschieben kann
-	if o.locked and not P.EditOpen and (o.raid or o.dungeon) then
+	if o.locked and not P.EditOpen and not o.always and (o.raid or o.dungeon) then
 		local inInst, kind = false, nil
 		if IsInInstance then inInst, kind = IsInInstance() end
 		return inInst and ((kind == "raid" and o.raid) or (kind == "party" and o.dungeon)) or false
@@ -221,7 +226,7 @@ local function layout()
 	-- Platz fuer MH und OH ueber den Waffen
 	local top = 0
 	for _, p in ipairs(list) do
-		if P.ROW[p.row] and P.ROW[p.row].weapon then top = 12 end
+		if (P.ROW[p.row] and P.ROW[p.row].weapon) or P.HandOf(p.id, p.row) then top = 12 end
 	end
 	local rowH = size + 14 + GAP + top
 	for i, p in ipairs(list) do
@@ -234,7 +239,8 @@ local function layout()
 		local use = P.UseId(set, p.id, p.row)
 		v.id, v.row, v.main, v.set = use, p.row, p.id, set
 		v.icon:SetTexture(P.Icon(use))
-		v.hand:SetText(p.row == "mh" and L.CP_BOX_MH or p.row == "oh" and L.CP_BOX_OH or "")
+		local hand = P.HandOf(p.id, p.row)
+		v.hand:SetText((p.row == "mh" or hand == 16) and L.CP_BOX_MH or (p.row == "oh" or hand == 17) and L.CP_BOX_OH or "")
 		local lvl, why = P.Check(set, p.id, p.row)
 		v.reason = why
 		v.warn:SetShown(lvl ~= nil)

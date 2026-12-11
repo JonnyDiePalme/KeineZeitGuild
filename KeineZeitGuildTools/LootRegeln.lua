@@ -11,7 +11,8 @@ G.AddTexts({
 	LR_DROP = "Item hier reinziehen oder Shift Klick auf ein Item", LR_SEARCH = "Suchen", LR_COUNT = "%d Items auf der Liste",
 	LR_COL_ITEM = "Item", LR_COL_RULE = "Wenn es droppt", LR_EMPTY = "Noch nichts auf der Liste. Zieh ein Item ins Feld oben.",
 	LR_NEED = "Bedarf", LR_GREED = "Gier", LR_PASS = "Passen", LR_DEL = "Löschen", LR_SELL = "Verkaufen", LR_REMOVE = "Von der Liste nehmen",
-	LR_ALL = "Liste gilt für alle meine Chars", LR_CHAT = "Hinweise im Chat",
+	LR_FROMCHAR = "Von anderem Char holen", LR_FROMCHAR_TAB = "Von anderem Char", LR_FROMCHAR_TIP = "Jeder Char hat seine eigene Liste. Hier holst du Regeln von einem anderen Char und wählst aus, was du willst.",
+	LR_PICKCHAR = "Char: %s", LR_PICKCHAR_NONE = "Char wählen", LR_FROMCHAR_TITLE = "Von anderem Char holen", LR_NOCHARS = "Noch keine anderen Chars mit Liste. Jeder Char bekommt seine Liste, sobald du ihn einloggst.", LR_CHAT = "Hinweise im Chat",
 	LR_INST = "Würfeln nur in Instanzen",
 	LR_DEL_BTN = "%d Items löschen", LR_DEL_TIP = "Löscht alle Items aus den Taschen, die auf der Liste auf Löschen stehen. Nie Epics, nie angezogene Items.",
 	LR_FOOT = "Würfelt automatisch beim Würfelfenster vom Spiel (Gruppenloot), beim Plündermeister nicht. Verkaufen beim Öffnen eines Händlers. Löschen nie ab Episch.",
@@ -29,7 +30,7 @@ G.AddTexts({
 	LR_RENAME = "Umbenennen", LR_RENAME_ASK = "Neuer Name der Gruppe:", LR_GDEL = "Gruppe löschen (Items bleiben)",
 	LR_ON = "Aktiv", LR_OFF = "Aus", LR_GROUP_TIP = "Klick: auf und zu. Rechtsklick: umbenennen oder löschen. Items mit der Maus hierher ziehen.",
 	LR_GROUP_OFF = "Gruppe ist aus: keine Regel darin greift.",
-	LR_ROW_TIP = "Rechtsklick: Ausnahme für diesen Char oder Gruppe. Ziehen: in eine Gruppe verschieben.",
+	LR_ROW_TIP = "Rechtsklick: Gruppe oder Behalten. Ziehen: in eine Gruppe verschieben.",
 	LR_WARN = "Löschen: warnen bei Wert über", LR_GOLD = "Gold", LR_WARN_TIP = "Vor dem Löschen kommt eine Warnung, wenn ein Item mehr wert ist. 0 = nie warnen.", LR_WORTH = "Wert etwa %s",
 	LR_SHARE = "Teilen", LR_IMPORT = "Import", LR_SHARE_TITLE = "Loot Regeln teilen", LR_IMPORT_TITLE = "Loot Regeln importieren",
 	LR_ALL_ON = "Alle an", LR_ALL_OFF = "Alle aus", LR_FILTER = "Filter: %s", LR_F_ALL = "Alles",
@@ -41,7 +42,8 @@ G.AddTexts({
 	LR_DROP = "Drag an item here or shift click an item", LR_SEARCH = "Search", LR_COUNT = "%d items on the list",
 	LR_COL_ITEM = "Item", LR_COL_RULE = "When it drops", LR_EMPTY = "Nothing on the list yet. Drag an item into the field above.",
 	LR_NEED = "Need", LR_GREED = "Greed", LR_PASS = "Pass", LR_DEL = "Delete", LR_SELL = "Sell", LR_REMOVE = "Remove from the list",
-	LR_ALL = "List applies to all my chars", LR_CHAT = "Notes in chat",
+	LR_FROMCHAR = "Take from another char", LR_FROMCHAR_TAB = "From another char", LR_FROMCHAR_TIP = "Every char has its own list. Here you take rules from another char and pick what you want.",
+	LR_PICKCHAR = "Char: %s", LR_PICKCHAR_NONE = "Pick a char", LR_FROMCHAR_TITLE = "Take from another char", LR_NOCHARS = "No other chars with a list yet. Every char gets its list as soon as you log it in.", LR_CHAT = "Notes in chat",
 	LR_INST = "Roll only in instances",
 	LR_DEL_BTN = "Delete %d items", LR_DEL_TIP = "Deletes all items from your bags that are set to delete on the list. Never epics, never equipped items.",
 	LR_FOOT = "Rolls automatically in the game's roll window (group loot), not with master loot. Sells when you open a vendor. Never deletes epics.",
@@ -59,7 +61,7 @@ G.AddTexts({
 	LR_RENAME = "Rename", LR_RENAME_ASK = "New name of the group:", LR_GDEL = "Delete group (items stay)",
 	LR_ON = "Active", LR_OFF = "Off", LR_GROUP_TIP = "Click: open and close. Right click: rename or delete. Drag items here with the mouse.",
 	LR_GROUP_OFF = "Group is off: no rule in it applies.",
-	LR_ROW_TIP = "Right click: exception for this char or group. Drag: move into a group.",
+	LR_ROW_TIP = "Right click: group or keep. Drag: move into a group.",
 	LR_WARN = "Delete: warn when worth over", LR_GOLD = "gold", LR_WARN_TIP = "Before deleting you get a warning if an item is worth more. 0 = never warn.", LR_WORTH = "Worth about %s",
 	LR_SHARE = "Share", LR_IMPORT = "Import", LR_SHARE_TITLE = "Share loot rules", LR_IMPORT_TITLE = "Import loot rules",
 	LR_ALL_ON = "All on", LR_ALL_OFF = "All off", LR_FILTER = "Filter: %s", LR_F_ALL = "Everything",
@@ -79,45 +81,95 @@ local DECODE = { n = "need", g = "greed", p = "pass", s = "sell", d = "del" }
 local EPIC = 4
 
 ------------------------------------------------------------
--- Daten: Liste fuer alle Chars (Konto) oder pro Char, Einstellungen, Gruppen und Ausnahmen im Konto
+-- Daten: ab 1.4.4 hat jeder Char alles fuer sich (Liste, Gruppen, Behalten, Einstellungen).
+-- Alles liegt im Konto unter chars[Name-Realm], damit man von einem anderen Char Regeln holen kann.
+-- Bis 1.4.3 gab es eine Liste fuer alle: die bleibt als legacy liegen, jeder Char startet einmal mit einer Kopie.
 ------------------------------------------------------------
-local function adb()
+-- der Name aendert sich nicht waehrend man spielt: einmal bilden (wird bei jedem Taschen Scan gebraucht)
+local myKey
+local function charKey()
+	if myKey then return myKey end
+	local n, r = UnitName("player"), GetRealmName()
+	if not n or not r or r == "" then return (n or "?") .. "-" .. (r or "") end
+	myKey = n .. "-" .. r
+	return myKey
+end
+LR.CharKey = charKey
+local function me() return G.Short and G.Short(G.Me()) or UnitName("player") end
+local function deep(t)
+	if type(t) ~= "table" then return t end
+	local o = {}
+	for k, v in pairs(t) do o[k] = deep(v) end
+	return o
+end
+local function root()
 	local d = KeineZeitGuildToolsDB
 	if not d then return nil end
 	-- alte Daten aus der Testzeit von Trash Loot wegraeumen
 	d.trash = nil
 	d.loot = d.loot or {}
-	local t = d.loot
+	if not d.loot.v2 then
+		local old = d.loot
+		d.loot = { v2 = true, chars = {}, legacy = next(old) and old or nil }
+	end
+	d.loot.chars = d.loot.chars or {}
+	return d.loot
+end
+local function fill(t)
 	t.list = t.list or {}
 	t.groups = t.groups or {}   -- Nummer -> { name, off, closed }
 	t.grp = t.grp or {}         -- Item -> Gruppe
-	t.exc = t.exc or {}         -- Item -> { Char -> Regel }
+	t.exc = t.exc or {}         -- alt, bleibt leer (frueher Ausnahmen pro Char)
 	t.keep = t.keep or {}       -- Item -> so viele behalten, der Rest wird verkauft oder geloescht
-	if t.all == nil then t.all = true end
 	if t.chat == nil then t.chat = true end
 	if t.warn == nil then t.warn = 5 end
 	return t
 end
-local function cdb()
-	local c = KeineZeitGuildToolsCharDB
-	if not c then return nil end
-	c.trash = nil
-	c.loot = c.loot or {}
-	return c.loot
+local function adb()
+	local r = root()
+	if not r then return nil end
+	local key = charKey()
+	local t = r.chars[key]
+	if not t then
+		t = {}
+		local old = r.legacy
+		if type(old) == "table" then
+			t = deep(old)
+			-- war die Liste bisher pro Char, gilt die eigene Liste von diesem Char
+			local c = KeineZeitGuildToolsCharDB
+			local own = c and type(c.loot) == "table" and c.loot.list
+			if old.all == false and type(own) == "table" then t.list = deep(own) end
+			-- Ausnahmen fuer diesen Char werden zu seiner Regel
+			local my = me()
+			for id, e in pairs(old.exc or {}) do
+				if type(e) == "table" and e[my] and t.list[id] then t.list[id] = e[my] end
+			end
+		end
+		t.exc, t.all = {}, nil
+		r.chars[key] = t
+	end
+	return fill(t)
 end
-local function me() return G.Short and G.Short(G.Me()) or UnitName("player") end
+LR.DB = adb
 function LR.List()
 	local a = adb()
-	if not a then return {} end
-	if a.all then return a.list end
-	local c = cdb()
-	if not c then return a.list end
-	if not c.list then
-		-- erster Wechsel auf pro Char: mit der Liste vom Konto anfangen
-		c.list = {}
-		for id, r in pairs(a.list) do c.list[id] = r end
+	return a and a.list or {}
+end
+-- andere Chars mit eigener Liste: { key, name, n }
+function LR.OtherChars()
+	local r = root()
+	local out = {}
+	if not r then return out end
+	local mine = charKey()
+	for key, t in pairs(r.chars) do
+		if key ~= mine and type(t) == "table" and type(t.list) == "table" then
+			local n = 0
+			for _ in pairs(t.list) do n = n + 1 end
+			out[#out + 1] = { key = key, name = key, n = n, t = t }
+		end
 	end
-	return c.list
+	table.sort(out, function(x, y) return x.key < y.key end)
+	return out
 end
 function LR.Opt() return adb() or {} end
 function LR.GroupOf(id)
@@ -126,12 +178,8 @@ function LR.GroupOf(id)
 	if gid and a.groups[gid] then return gid, a.groups[gid] end
 	return nil
 end
-function LR.Exception(id, name)
-	local a = adb()
-	if not a or not a.all then return nil end
-	local e = a.exc[id]
-	return e and e[name or me()] or nil
-end
+-- Ausnahmen pro Char gibt es nicht mehr, jeder Char hat seine eigene Liste
+function LR.Exception() return nil end
 -- Regel, die wirklich gilt: Gruppe aus heisst keine Regel, Ausnahme fuer diesen Char geht vor
 function LR.Rule(id)
 	if not id then return nil end
@@ -770,14 +818,8 @@ listArea:SetPoint("TOPLEFT", 6, -80)
 listArea:SetPoint("BOTTOMRIGHT", -6, 140)
 local list = G.MakeList(listArea, 28)
 -- unten: Einstellungen, Knoepfe, Hinweis
-local cAll = T.UI.check(main, function(on)
-	local a = adb()
-	if a then a.all = on end
-	G.Changed()
-end)
-cAll:SetPoint("BOTTOMLEFT", 10, 110)
 local cChat = T.UI.check(main, function(on) LR.Opt().chat = on G.Changed() end)
-cChat:SetPoint("TOPLEFT", cAll, "BOTTOMLEFT", 0, -2)
+cChat:SetPoint("BOTTOMLEFT", 10, 110)
 local cInst = T.UI.check(main, function(on) LR.Opt().inst = on G.Changed() end)
 cInst:SetPoint("TOPLEFT", cChat, "BOTTOMLEFT", 0, -2)
 -- Warnung ab x Gold
@@ -804,6 +846,7 @@ delBtn:SetScript("OnClick", function() LR.DeleteNow() end)
 G.Tip(delBtn, function() return L.LR_DEL_TIP end)
 local importBtn = G.MakeButton(main, 110, 22)
 importBtn:SetPoint("BOTTOMRIGHT", -10, 72)
+
 local shareBtn = G.MakeButton(main, 110, 22)
 shareBtn:SetPoint("RIGHT", importBtn, "LEFT", -6, 0)
 local groupBtn = G.MakeButton(main, 130, 22)
@@ -870,7 +913,7 @@ end
 local function itemMenu(id)
 	local a = adb()
 	local entries = {}
-	if a and a.all then
+	if false then
 		local cur = LR.Exception(id)
 		entries[#entries + 1] = { head = true, text = L.LR_FOR_CHAR:format(me()) }
 		for _, k in ipairs(RULES) do
@@ -990,8 +1033,6 @@ local function draw()
 	hRule:SetText(L.LR_COL_RULE)
 	if search.SetPlaceholder then pcall(search.SetPlaceholder, search, L.LR_SEARCH) end
 	local o = LR.Opt()
-	cAll.text:SetText(L.LR_ALL)
-	cAll:SetChecked(o.all ~= false)
 	cChat.text:SetText(L.LR_CHAT)
 	cChat:SetChecked(o.chat and true or false)
 	cInst.text:SetText(L.LR_INST)
@@ -1200,6 +1241,16 @@ paste:HookScript("OnEditFocusLost", function() pasteBtn:SetText(L.LR_PASTE) end)
 paste:SetMaxLetters(0)
 local pasteHint = share:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 pasteHint:SetPoint("LEFT", pasteBg, "LEFT", 8, 0)
+-- Von anderem Char: Knopf zum Waehlen an der Stelle vom Feld zum Einfuegen
+local charPick = G.MakeButton(share, 300, 20)
+charPick:SetPoint("TOPLEFT", 12, -34)
+charPick:Hide()
+-- beim Import oben rechts: Text einfuegen oder von einem anderen eigenen Char holen
+local tabText = G.MakeToggle(share, 90, 20)
+local tabChar = G.MakeToggle(share, 130, 20)
+tabChar:SetPoint("TOPRIGHT", -32, -8)
+tabText:SetPoint("RIGHT", tabChar, "LEFT", -4, 0)
+if G.FitText then G.FitText(tabChar) end
 -- Suche, Filter, alle an und aus
 local sSearchBg, sSearch = G.EditBox(share, 180, true)
 sSearchBg:SetPoint("TOPLEFT", 12, -64)
@@ -1271,14 +1322,23 @@ local function mineDiff(d)
 end
 local function sDraw()
 	if not share:IsShown() then return end
-	local imp = sState.mode == "import"
+	local fromChar = sState.mode == "char"
+	local imp = sState.mode == "import" or fromChar
 	share.title:SetText(imp and L.LR_IMPORT_TITLE or L.LR_SHARE_TITLE)
-	pasteBg:SetShown(imp)
-	pasteBtn:SetShown(imp)
+	charPick:SetShown(fromChar)
+	tabText:SetShown(imp)
+	tabChar:SetShown(imp)
+	tabText:SetText(L.LR_IMPORT)
+	tabChar:SetText(L.LR_FROMCHAR_TAB)
+	tabText:SetActive(not fromChar)
+	tabChar:SetActive(fromChar)
+	charPick:SetText(sState.char and L.LR_PICKCHAR:format(sState.char) or L.LR_PICKCHAR_NONE)
+	pasteBg:SetShown(imp and not fromChar)
+	pasteBtn:SetShown(imp and not fromChar)
 	copyBtn:SetShown(not imp)
 	if not paste:HasFocus() then pasteBtn:SetText(L.LR_PASTE) end
 	if not out:HasFocus() then copyBtn:SetText(L.LR_COPY) end
-	pasteHint:SetShown(imp and (paste:GetText() or "") == "")
+	pasteHint:SetShown(imp and not fromChar and (paste:GetText() or "") == "")
 	pasteHint:SetText(L.LR_IMPORT_HINT)
 	outBg:SetShown(not imp)
 	outHint:SetShown(not imp)
@@ -1298,7 +1358,7 @@ local function sDraw()
 	for _, d in ipairs(sState.rows) do if sState.sel[d.id] then chosen = chosen + 1 end end
 	sCount:SetText(L.LR_CHOSEN:format(chosen, #sState.rows))
 	takeBtn:SetText(L.LR_TAKE:format(chosen))
-	if imp and sState.bad then sCount:SetText("|cffff6060" .. L.LR_BAD .. "|r") end
+	if imp and sState.bad then sCount:SetText("|cffff6060" .. (fromChar and L.LR_NOCHARS or L.LR_BAD) .. "|r") end
 	sList:Set(#rows, function(r, i)
 		local d = rows[i]
 		r.hasIcon = true
@@ -1441,6 +1501,42 @@ local function openShare(mode, text)
 	end
 end
 shareBtn:SetScript("OnClick", function() openShare("export") end)
+-- Von anderem Char: dessen Liste wie einen Import zeigen, dann wie beim Import auswaehlen und uebernehmen
+local function loadChar(c)
+	sState.char = c and G.Short(c.key) or nil
+	sState.rows, sState.sel = {}, {}
+	if c then
+		local t = c.t
+		for id, rule in pairs(t.list) do
+			local g = t.grp and t.grp[id] and t.groups and t.groups[t.grp[id]]
+			sState.rows[#sState.rows + 1] = { id = id, rule = rule, name = itemName(id), gname = g and g.name or "",
+				keep = t.keep and t.keep[id] or 0 }
+			sState.sel[id] = true
+		end
+		table.sort(sState.rows, function(x, y) return x.name:lower() < y.name:lower() end)
+	end
+	sDraw()
+end
+local function openFromChar()
+	openShare("char")
+	local chars = LR.OtherChars()
+	sState.bad = #chars == 0
+	sState.char = nil
+	-- nur einer da: gleich den nehmen
+	if #chars == 1 then loadChar(chars[1]) else sDraw() end
+end
+charPick:SetScript("OnClick", function(self)
+	if menu:IsShown() then menu:Hide() return end
+	local entries = {}
+	for _, c in ipairs(LR.OtherChars()) do
+		entries[#entries + 1] = { text = G.Short(c.key) .. "  |cff808080(" .. c.n .. ")|r", active = sState.char == G.Short(c.key),
+			fn = function() loadChar(c) end }
+	end
+	if #entries > 0 then openMenu(entries, self) end
+end)
+tabChar:SetScript("OnClick", openFromChar)
+tabText:SetScript("OnClick", function() openShare("import") end)
+LR.OpenFromChar = openFromChar
 LR.OpenShare = openShare
 importBtn:SetScript("OnClick", function() openShare("import") end)
 G.OnChange(function()
@@ -1450,6 +1546,7 @@ end)
 -- Shift Klick auf ein Item, waehrend die Seite offen ist: auf die Liste (nicht, wenn gerade ein Feld schreibt)
 local lastId, lastT = nil, 0
 local function linkInto(link)
+	if share:IsShown() and sState.mode == "char" then return end
 	if not page:IsVisible() or search:HasFocus() or warnBox:HasFocus() or sSearch:HasFocus() or paste:HasFocus() then return end
 	local id = linkId(link)
 	if not id then return end
@@ -1474,20 +1571,20 @@ if type(L.KT_HELP) == "table" then
 		{ "Regeln", "Pro Zeile Bedarf, Gier, Passen, Verkaufen oder Löschen. Verkaufen würfelt Gier und verkauft beim nächsten Händler von selbst. Das x nimmt das Item von der Liste." },
 		{ "Löschen", "Items auf Löschen werden beim Würfeln gepasst. Landen sie trotzdem in deinen Taschen, erscheint oben ein Knopf zum Löschen (mit Shift verschiebbar). Ohne Klick lässt das Spiel nicht löschen. Epics und angezogene Items werden nie gelöscht. Items, die mehr wert sind als die Grenze unten, bekommen ein rotes ! und vor dem Löschen eine Warnung." },
 		{ "Gruppen", "Mit Neue Gruppe anlegen. Items per Rechtsklick oder mit der Maus auf die Gruppe ziehen. Aktiv oder Aus schaltet alle Regeln der Gruppe auf einmal. Klick auf die Gruppe klappt sie zu, Rechtsklick zum Umbenennen oder Löschen." },
-		{ "Ausnahmen", "Rechtsklick auf ein Item: eine andere Regel nur für den Char, auf dem du gerade bist. Ein blaues * zeigt, dass es Ausnahmen gibt." },
+		{ "Pro Char", "Jeder Char hat seine eigene Liste mit Gruppen, Behalten und Einstellungen. Unter Import, Von anderem Char wählst du einen Char und übernimmst, was du willst." },
 		{ "Behalten", "Rechtsklick auf ein Item, Behalten: so viele behältst du immer, nur der Rest wird verkauft oder gelöscht. Angelegte und welche auf der Bank zählen mit (die Bank, sobald du sie einmal offen hattest). Kleine Stapel gehen zuerst, ganze Stapel werden nicht geteilt. In der Liste steht dann zb (behält 20)." },
 		{ img = "lrimp", "Teilen", "Teilen öffnet ein Fenster mit Suche, Filter und Haken. Den Text unten kopieren und zb in Discord posten. Mit Import fügt ein anderer den Text ein und wählt aus, was er übernimmt." },
-		{ "Einstellungen", "Die Liste gilt für alle deine Chars oder, ohne Haken, pro Char. Dazu ein Hinweis im Chat und auf Wunsch würfeln nur in Instanzen." },
+		{ "Einstellungen", "Hinweise im Chat, würfeln nur in Instanzen und die Warnung beim Löschen gelten für den Char, auf dem du gerade bist." },
 	} or {
 		{ img = "lr", "What is it", "Items go on this list with a rule. In the game's roll window (group loot) Loot Rules picks need, greed or pass automatically. It does not apply with master loot." },
 		{ "Adding items", "Drag an item into the field at the top or shift click an item while the page is open (bags, chat, tooltip). New items start on greed." },
 		{ "Rules", "Per row need, greed, pass, sell or delete. Sell rolls greed and sells at the next vendor by itself. The x removes the item from the list." },
 		{ "Deleting", "Items on delete are passed when rolling. If they still land in your bags, a button to delete them shows at the top (shift drag to move). The game does not allow deleting without a click. Epics and equipped items are never deleted. Items worth more than the limit below get a red ! and a warning before deleting." },
 		{ "Groups", "Create one with New group. Move items with right click or drag them onto the group. Active or Off switches all rules of the group at once. Click the group to fold it, right click to rename or delete." },
-		{ "Exceptions", "Right click an item: a different rule only for the char you are on. A blue * shows there are exceptions." },
+		{ "Per char", "Every char has its own list with groups, keep and settings. Under Import, From another char you pick a char and take what you want." },
 		{ "Keep", "Right click an item, Keep: you always keep that many, only the rest is sold or deleted. Equipped ones and ones in the bank count too (the bank once you had it open). Small stacks go first, whole stacks are not split. The list then shows eg (keeps 20)." },
 		{ img = "lrimp", "Sharing", "Share opens a window with search, filter and checks. Copy the text at the bottom and post it on Discord. With Import someone else pastes the text and picks what to take." },
-		{ "Settings", "The list applies to all your chars or, unchecked, per char. Plus a chat note and, if you like, roll only in instances." },
+		{ "Settings", "Chat notes, roll only in instances and the delete warning apply to the char you are on." },
 	}
 end
 
@@ -1502,7 +1599,7 @@ T.Register({
 
 -- fuer die Einfuehrung (Tour.lua)
 function LR.TourParts()
-	return { drop = drop, search = search, sortBtn = sortBtn, list = list, cAll = cAll, cChat = cChat, cInst = cInst,
+	return { drop = drop, search = search, sortBtn = sortBtn, list = list, cChat = cChat, cInst = cInst,
 		warnBox = warnBox, delBtn = delBtn, importBtn = importBtn, shareBtn = shareBtn, groupBtn = groupBtn, menu = menu,
 		share = share, warnBg = warnBg }
 end

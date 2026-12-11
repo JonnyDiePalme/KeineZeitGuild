@@ -148,6 +148,28 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.4.4",
+		de = {
+			"Loot Regeln: jeder Char hat jetzt seine eigene Liste mit Gruppen, Behalten und Einstellungen. Beim ersten Einloggen startet jeder Char mit einer Kopie der bisherigen Liste. Unter Import kannst du jetzt auch Regeln von deinen anderen Chars holen",
+			"Berufe: die Balken zwischen den Spalten lassen sich jetzt auch in der Suche ziehen, dazu gibt es einen neuen Balken links am Rezept",
+			"Bereitschaftscheck: ein kleines Fenster zeigt, was dir noch fehlt (Consumables, Raidbuffs) und was in den nächsten 5 Minuten ausläuft",
+			"Tools: deine Einstellungen der Tools werden einmal am Tag beim Einloggen gesichert, 30 Tage lang. Wiederherstellen pro Tool unter Einstellungen, Sicherungen",
+			"Consumables, Raid Consumables und Raidbuffs: neuer Knopf Import Export oben rechts. Darin Teilen, Import und Von anderem Char, auswählen wie bei den Loot Regeln. Bei Raidbuffs gehen auch die Fenster und ihre Position mit",
+			"Raid Consumables: Box auch Immer zeigen, nicht nur in Raid oder Dungeon. Eigene Items per Rechtsklick auf Haupthand oder Nebenhand legen oder entfernen. Essen, das nicht in der Liste steht, zählt nach dem Essen als Satt",
+			"Consumables: Rechtsklick auf den Minimap Knopf öffnet immer die Einkaufsliste",
+			"Im Raid ruhiger: was im Kampf ankommt, wird erst danach verarbeitet",
+		},
+		en = {
+			"Loot Rules: every char now has its own list with groups, keep and settings. On the first login each char starts with a copy of the old list. Under Import you can now also take rules from your other chars",
+			"Professions: the bars between the columns can be dragged in the search too, and there is a new bar left of the recipe details",
+			"Ready check: a small window shows what you are still missing (consumables, raid buffs) and what runs out in the next 5 minutes",
+			"Tools: your tools settings are backed up once a day at login, for 30 days. Restore per tool under Settings, Backups",
+			"Consumables, Raid Consumables and Raid buffs: new button Import Export at the top right. Inside: share, import and from another char, pick what you want like in Loot Rules. Raid buffs can take the windows and their position too",
+			"Raid Consumables: show the box Always, not only in raids or dungeons. Put own items on main hand or off hand or remove them with a right click. Food that is not on the list counts as Well Fed after eating",
+			"Consumables: right click on the minimap button always opens the shopping list",
+			"Smoother in raids: what arrives in combat is handled afterwards",
+		},
+	},
 	{ "1.4.3",
 		de = {
 			"Fehler behoben: nach einer Einführung der Tools konnten deine Einstellungen der Tools (Consumables, Raid Consumables, Raidbuffs, Loot Regeln) durch die Demo Daten ersetzt sein. Die Einführungen legen jetzt eine volle Kopie an und holen immer alles zurück, auch nach einem Absturz. Übrig gebliebene Demo Listen aus 1.4.2 werden beim Einloggen entfernt",
