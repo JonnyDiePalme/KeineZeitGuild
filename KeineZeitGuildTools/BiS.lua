@@ -62,7 +62,7 @@ function B.SlotName(id) return L["BIS_SLOT_" .. id] or tostring(id) end
 
 local function now() return G.Now() end
 local function secret(v) return G.Secret and G.Secret(v) end
-local function me() return G.Short(G.Me()) end
+local function me() return G.Short((G.RealMe or G.Me)()) end
 local function to36(n) return G.to36(n) end
 local function from36(s) return G.from36(s) end
 
@@ -98,6 +98,18 @@ local function adb()
 	a.g = a.g or {}
 	a.rank = a.rank or {}
 	if a.popup == nil then a.popup = true end
+	-- Rest aus der Berufe Tour (erfundener Char "Brakka Eisenfaust"): einmal wegraeumen
+	if not a.demoFix then
+		a.demoFix = true
+		local mine = G.Short((G.RealMe or G.Me)())
+		for _, list in pairs(a.g) do
+			if type(list) == "table" then
+				for _, n in ipairs({ "Brakka Eisenfaust", "Brakka" }) do
+					if n ~= mine then list[n] = nil end
+				end
+			end
+		end
+	end
 	return a
 end
 B.Account = adb

@@ -824,7 +824,7 @@ function NS.MainShown() return win:IsShown() end
 local function ourFrame(f)
 	for _ = 1, 16 do
 		if not f then return false end
-		if f == win or f == _G.KeineZeitCSShop or f == _G.KeineZeitCSWin or f == _G.KeineZeitGuildNews then return true end
+		if f == win or f == _G.KeineZeitCSShop or f == _G.KeineZeitCSWin or f == _G.KeineZeitGuildNews or f == _G.KeineZeitGPShop then return true end
 		f = f.GetParent and f:GetParent()
 	end
 	return false

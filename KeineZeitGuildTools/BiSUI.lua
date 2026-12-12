@@ -239,7 +239,7 @@ end
 
 -- Modell: eigener Char immer, andere nur wenn sie in der Gruppe in Sichtweite sind
 local function unitFor(name)
-	if name == G.Short(G.Me()) then return "player" end
+	if name == G.Short((G.RealMe or G.Me)()) then return "player" end
 	local n = GetNumGroupMembers and GetNumGroupMembers() or 0
 	local prefix = IsInRaid and IsInRaid() and "raid" or "party"
 	for i = 1, n do
@@ -1280,7 +1280,7 @@ local function drawGear()
 	local key = gstate.key
 	local pend = p and ((p.l == "m") == (key == "ms")) and p.list or nil
 	gDoll.Set({
-		list = o[key], have = B.HasOwn, enchOk = B.EnchOk, pend = pend, edit = true, who = G.Short(G.Me()), class = select(2, UnitClass("player")),
+		list = o[key], have = B.HasOwn, enchOk = B.EnchOk, pend = pend, edit = true, who = G.Short((G.RealMe or G.Me)()), class = select(2, UnitClass("player")),
 		onSet = function(slot, id) B.SetOwnSlot(key, slot, id, o[key].e[slot]) end,
 		onEnch = function(slot, eff) B.SetOwnSlot(key, slot, o[key].s[slot], eff) end,
 		-- Vorschlag eines Offiziers nur fuer diesen Platz annehmen oder ablehnen

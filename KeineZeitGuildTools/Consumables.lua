@@ -541,6 +541,20 @@ local function invRoot()
 	local key = realm .. "|" .. fac
 	a.inv[key] = a.inv[key] or {}
 	local root = a.inv[key]
+	-- Rest aus der Berufe Tour: dort hiess der eigene Char kurz "Brakka Eisenfaust" und Taschen oder Post
+	-- wurden unter diesem Namen gemerkt. Den Demo Char einmal wegraeumen (ausser jemand heisst wirklich so)
+	if not a.demoInvFix then
+		a.demoInvFix = true
+		if not G.demoWorld then
+			local mine = (G.RealMe or G.Me)()
+			mine = type(mine) == "string" and (G.Short and G.Short(mine) or mine) or ""
+			for _, r in pairs(a.inv) do
+				for _, n in ipairs({ "Brakka Eisenfaust", "Brakka" }) do
+					if n ~= mine and type(r) == "table" then r[n] = nil end
+				end
+			end
+		end
+	end
 	-- alle 10 Sekunden schauen, bis alle Namen ganz sind (Berufe laden die Chars evtl. spaeter)
 	if not fullDone and GetTime() - fullTried > 10 then
 		fullTried = GetTime()
@@ -550,12 +564,14 @@ local function invRoot()
 end
 -- ganzer Name (auf Forever Vor und Nachname, zb "Bank Samanoske"), ohne Realm
 local function myName()
-	local n = G.Me and G.Me()
+	local n = (G.RealMe or G.Me)()
 	if type(n) ~= "string" or n == "" then n = G.Call("UnitName", "player") end
 	if type(n) ~= "string" then return nil end
 	return G.Short and G.Short(n) or n
 end
 function C.MyInv()
+	-- waehrend einer Tour (Demo Welt) ist der eigene Name erfunden: nichts merken
+	if G.demoWorld then return nil end
 	local r, me = invRoot(), myName()
 	if not r or not me then return nil end
 	if not r[me] then

@@ -273,7 +273,7 @@ StaticPopupDialogs["KEINEZEIT_LV_WINNER"] = {
 		local v = d and editKey and d.e[editKey]
 		if v and t ~= "" then
 			v.to, v.de = t, nil
-			v.ed = { by = short(G.Me()), t = time() }
+			v.ed = { by = short((G.RealMe or G.Me)()), t = time() }
 			G.Changed()
 		end
 	end,
@@ -296,7 +296,7 @@ local function rowMenu(row, key, v)
 		{ head = true, text = itemName(v) },
 		{ text = v.de and L.LV_M_UNDE or L.LV_M_DE, fn = function()
 			v.de = (not v.de) or nil
-			v.ed = { by = short(G.Me()), t = time() }
+			v.ed = { by = short((G.RealMe or G.Me)()), t = time() }
 			G.Changed()
 		end },
 		{ text = L.LV_M_WINNER, fn = function() editKey = key StaticPopup_Show("KEINEZEIT_LV_WINNER", L.LV_ASK_WINNER) end },

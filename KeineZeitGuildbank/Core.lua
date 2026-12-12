@@ -119,7 +119,7 @@ function GB.ToggleOffTab(t)
 	if not g or not G.CanOfficer() then return end
 	local o = offSet(g)
 	o.t[t] = (not o.t[t]) or nil
-	o.ts, o.by = G.Now(), G.Me()
+	o.ts, o.by = G.Now(), (G.RealMe or G.Me)()
 	local list = {}
 	for n in pairs(o.t) do list[#list + 1] = n end
 	send("T", table.concat({ clean(g), to36(o.ts), clean(o.by), table.concat(list, ",") }, "^"), "OFFICER")
@@ -393,7 +393,7 @@ function GB.Scan()
 	end
 	if changed or not old.updated then
 		b.updated = G.Now()
-		b.by = G.Me()
+		b.by = (G.RealMe or G.Me)()
 		GB.SetBank(g, b)
 		G.Changed()
 		sendLater()

@@ -177,7 +177,7 @@ end
 local draw
 draw = function()
 	if not win:IsShown() then return end
-	win.title:SetText(L.BK_TITLE:format(G.Short and G.Short(G.Me()) or UnitName("player")))
+	win.title:SetText(L.BK_TITLE:format(G.Short and G.Short((G.RealMe or G.Me)()) or UnitName("player")))
 	tip:SetText(L.BK_TIP)
 	restoreBtn:SetText(L.BK_RESTORE)
 	local b = list()

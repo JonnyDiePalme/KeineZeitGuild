@@ -31,6 +31,9 @@ function NS.Me()
 	if type(n) ~= "string" or NS.Secret(n) or n == "" then n = UnitName("player") end
 	return n
 end
+-- der echte eigene Name, auch waehrend einer Tour. Die Demo Welt der Berufe ersetzt NS.Me durch einen
+-- erfundenen Namen, alles was etwas speichert oder verschickt, nimmt deshalb diesen hier
+NS.RealMe = NS.Me
 
 function NS.Now() return NS.Call("GetServerTime") or time() end
 
@@ -148,6 +151,18 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.4.7",
+		de = {
+			"Fix: nach der Berufe Tour konnten Daten unter dem erfundenen Demo Namen hängen bleiben, zb ein Twink Brakka in den Consumables. Touren speichern jetzt nichts mehr unter dem Demo Namen, alte Reste werden beim Einloggen entfernt",
+			"Raidbuffs: bei Debuffs mit Stapeln steht die Anzahl jetzt auch im Kampf unten rechts im Symbol",
+			"Einkaufszettel: Shift Klick setzt Gegenstände in den Chat",
+		},
+		en = {
+			"Fix: after the Professions tour, data could stay under the made up demo name, e.g. an alt Brakka in Consumables. Tours no longer save anything under the demo name, old leftovers are removed at login",
+			"Raid buffs: debuffs with stacks now show the count at the bottom right of the icon, also in combat",
+			"Shopping list: shift click puts items into chat",
+		},
+	},
 	{ "1.4.6",
 		de = {
 			"Kleine Fehler behoben",

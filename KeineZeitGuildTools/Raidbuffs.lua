@@ -1149,6 +1149,15 @@ local function nativeFor(v, bad)
 			-- Ablauf: am Anfang hell, die dunkle Flaeche waechst im Uhrzeigersinn, bis alles verdeckt ist
 			pcall(cd.SetReverse, cd, true)
 			button:SetDurationCooldown(cd)
+			-- Stapel (zb Rüstung zerreissen 5) unten rechts, ueber der Restzeit, das Spiel setzt die Zahl selbst
+			if button.SetApplicationCount then
+				local top = CreateFrame("Frame", nil, button)
+				top:SetAllPoints(tex)
+				top:SetFrameLevel(cd:GetFrameLevel() + 2)
+				local count = top:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+				count:SetPoint("BOTTOMRIGHT", 2, -2)
+				pcall(button.SetApplicationCount, button, count, {})
+			end
 			-- darf nicht drauf sein (Flammenzunge): blinkt, damit man es sieht. Hier einrichten, danach sperrt das Spiel den Knopf
 			if bad then
 				local ok, ag = pcall(button.CreateAnimationGroup, button)
@@ -1278,10 +1287,11 @@ function R.LayoutDebuffs()
 		end
 		-- darf nicht drauf sein und ist drauf: blinken (gesperrt blinkt das Symbol vom Spiel selbst, siehe oben)
 		R.Pulse(v, f.bad and f.on and not R.preview)
-		local st = f.on and f.on.stacks or 0
-		v.num:SetText(st > 1 and (f.e.max and (st .. "/" .. f.e.max) or tostring(st)) or "")
 		-- mit Anzeige vom Spiel steht die Restzeit im Symbol (immer, damit es im und ausser Kampf gleich aussieht), sonst "?" fuer unbekannt
 		local nat = v.native and v.native.key
+		-- Stapel: mit Anzeige vom Spiel zeigt das Spiel sie selbst im Symbol, in der Vorschau das Addon (zb 5/5)
+		local st = f.on and f.on.stacks or 0
+		v.num:SetText(((R.preview or not nat) and st > 1) and (f.e.max and (st .. "/" .. f.e.max) or tostring(st)) or "")
 		v.time:SetText((nat or R.preview) and "" or (f.on and fmtTime(f.on.exp > 0 and (f.on.exp - now) or 0) or (unknown and "?" or "")))
 		v:SetScript("OnClick", function(_, b) if b == "RightButton" then dwin.ToggleLock() end end)
 		v:SetScript("OnEnter", function(self)

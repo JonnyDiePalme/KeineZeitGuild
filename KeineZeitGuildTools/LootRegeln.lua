@@ -95,7 +95,7 @@ local function charKey()
 	return myKey
 end
 LR.CharKey = charKey
-local function me() return G.Short and G.Short(G.Me()) or UnitName("player") end
+local function me() return G.Short and G.Short((G.RealMe or G.Me)()) or UnitName("player") end
 local function deep(t)
 	if type(t) ~= "table" then return t end
 	local o = {}

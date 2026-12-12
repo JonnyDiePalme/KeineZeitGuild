@@ -863,6 +863,7 @@ function RC.Check(name, info)
 	local g = info.g
 	local preset = RC.PresetFor(name, info)
 	local want = {}
+	res.alt = preset and preset.alt
 	if preset then
 		for slot, e in pairs(RC.Ench(preset)) do want[slot] = e end
 	else
@@ -1886,7 +1887,13 @@ local function openList(info, res)
 		if (st == "miss" or st == "wrong") and w and w ~= true then
 			local g = info.g and info.g[slot]
 			local c = cost(slot, w)
-			out[#out + 1] = { slot = slot, want = w, have = g and g[2], item = g and g[1], st = st, c = c }
+			-- Alternativen der Liste mit Preis, guenstigste zuerst
+			local alts = {}
+			for a in pairs(res.alt and res.alt[slot] or {}) do
+				if a ~= w then alts[#alts + 1] = { e = a, c = cost(slot, a) } end
+			end
+			table.sort(alts, function(x, y) return (x.c or math.huge) < (y.c or math.huge) end)
+			out[#out + 1] = { slot = slot, want = w, have = g and g[2], item = g and g[1], st = st, c = c, alts = alts }
 			if c then sum = sum + c end
 		end
 	end
@@ -1906,6 +1913,9 @@ local function textLine(name, info, res, maxC)
 			if it.c then
 				t = t .. " (" .. L.RC_X_CA:format(gold(it.c)) .. ")"
 				sum = sum + it.c
+			end
+			for _, a in ipairs(it.alts or {}) do
+				t = t .. ", " .. L.RC_ALT_OR:format(plainEnch(it.slot, a.e)) .. (a.c and (" (" .. L.RC_X_CA:format(gold(a.c)) .. ")") or "")
 			end
 			parts[#parts + 1] = t
 		end
@@ -2087,11 +2097,13 @@ local function draw()
 			if r.res then r.ol, r.osum = openList(r.info, r.res) end
 			if f.open and r.res and r.res.ok == r.res.total then keep = false end
 			if maxC then
-				r.cheap, r.csum = {}, 0
+				-- Preise immer auf ganze Gold aufgerundet (mindestens 1g), die Summe aus den gerundeten Preisen
+				r.cheap, r.csum, r.cgold = {}, 0, 0
 				for _, it in ipairs(r.ol or {}) do
 					if it.c and it.c <= maxC then
 						r.cheap[#r.cheap + 1] = it
 						r.csum = r.csum + it.c
+						r.cgold = r.cgold + math.max(1, math.ceil(it.c / 10000))
 					end
 				end
 				if #r.cheap == 0 then keep = false end
@@ -2139,7 +2151,7 @@ local function draw()
 			local rt = (okAll and "|cff40ff40" or "|cffffd100") .. L.RC_ENCH:format(res.ok, res.total) .. "|r"
 			if state.mode == "vz" then
 				if e.cheap then
-					rt = L.RC_F_SUMROW:format(money(e.csum))
+					rt = L.RC_F_SUMROW:format("|cffffd100" .. e.cgold .. "g|r")
 				elseif e.osum and e.osum > 0 then
 					rt = "|cffb0b0b0" .. L.RC_X_CA:format(money(e.osum)) .. "|r   " .. rt
 				end
@@ -2183,16 +2195,31 @@ local function draw()
 			end
 			local n = 0
 			-- guenstige VZ: nur diese, jede mit Preis daneben
+			-- eng nebeneinander: Symbol, Preis in ganzen Gold, kleiner Abstand. Reicht der Platz bis zum
+			-- "zusammen" nicht, geht es auf der naechsten Zeile weiter (die Zeile wird dann hoeher)
+			local cx, line, placed = 0, 1, {}
+			local rowW = list.sf and list.sf:GetWidth() or 0
+			if rowW < 200 then rowW = 700 end
+			local avail = rowW - NAME_W - (r.rightPad or 0) - 4 - (r.right:GetStringWidth() or 0) - 14
 			for k, it in ipairs(e.cheap or {}) do
-				local b = rowIcon(r, k, (k - 1) * 70)
+				local b = rowIcon(r, k, 0)
 				b.icon:SetTexture(it.item and itemIcon(it.item) or 134400)
 				b.icon:SetDesaturated(false)
 				local c = it.st == "wrong" and YELLOW or RED
 				b.bg:SetColorTexture(c[1], c[2], c[3], 1)
-				b.cost:SetText("|cffffd100" .. gold(it.c) .. "|r")
+				b.cost:SetText("|cffffd100" .. math.max(1, math.ceil(it.c / 10000)) .. "g|r")
+				local w = ICON + 3 + math.ceil(b.cost:GetStringWidth())
+				if cx > 0 and cx + w > avail then cx, line = 0, line + 1 end
+				placed[k] = { b = b, x = cx, line = line }
+				cx = cx + w + 8
 				iconTip(b, it.slot, it.item, it.have, it.want)
 				b:SetScript("OnClick", function() state.view = e.name RC.draw() end)
 				b:Show()
+			end
+			if line > 1 then r.h = r.h + (line - 1) * (ICON + 4) end
+			for _, pl in ipairs(placed) do
+				pl.b:ClearAllPoints()
+				pl.b:SetPoint("LEFT", r, "LEFT", NAME_W + pl.x, ((line - 1) / 2 - (pl.line - 1)) * (ICON + 4))
 			end
 			for _, slot in ipairs(e.cheap and {} or SLOTS) do
 				local g = info.g[slot]

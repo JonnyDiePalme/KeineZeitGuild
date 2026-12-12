@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.7
+- Fix: after the Professions tour, data could stay under the made up demo name, e.g. an alt Brakka in Consumables. Tours no longer save anything under the demo name, old leftovers are removed at login
+- Raid buffs: debuffs with stacks now show the count at the bottom right of the icon, also in combat
+- Shopping list: shift click puts items into chat
+
 ## 1.4.6
 - Small bug fixes
 
