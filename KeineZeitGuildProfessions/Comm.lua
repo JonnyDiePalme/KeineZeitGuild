@@ -247,8 +247,14 @@ local function sendSummary(full)
 		for _ in pairs(db.rcat[line] or {}) do nc = nc + 1 end
 		alls[#alls + 1] = line .. ":" .. #ids .. ":" .. nc
 	end
-	send("S", ("%d^%s^%d^%s^%s^%s^%s^%s"):format(PROTO, NS.OwnerFor(g), blizzPairs(), list, table.concat(alls, ";"),
-		to36(db.gbank and db.gbank.updated or 0), NS.VERSION or "0", to36(chanSet(g).ts or 0)))
+	-- Anzahl Lehrer Rezepte pro Beruf (alte Versionen lesen das letzte Feld nicht)
+	local trs = {}
+	for line in pairs(db.trainer or {}) do
+		local n, h = NS.TrainerCount(line)
+		trs[#trs + 1] = line .. ":" .. n .. ":" .. h
+	end
+	send("S", ("%d^%s^%d^%s^%s^%s^%s^%s^%s"):format(PROTO, NS.OwnerFor(g), blizzPairs(), list, table.concat(alls, ";"),
+		to36(db.gbank and db.gbank.updated or 0), NS.VERSION or "0", to36(chanSet(g).ts or 0), table.concat(trs, ";")))
 	db.lastSync = NS.Now()
 	NS.Changed()
 end
@@ -302,6 +308,64 @@ function NS.QueueAll(line, slow)
 	C_Timer.After(slow and (3 + math.random() * 17) or 6, function()
 		allPending[line] = nil
 		if GetTime() - (allSeen[line] or -100) > 30 then sendAll(line) end
+	end)
+end
+
+-- Rezepte vom Berufslehrer: wer mehr kennt, schickt die Liste
+local trPending, trSeen = {}, {}
+local function encIds(ids)
+	table.sort(ids)
+	local enc, prev = {}, 0
+	for i = 1, #ids do
+		enc[i] = to36(ids[i] - prev)
+		prev = ids[i]
+	end
+	return table.concat(enc, ",")
+end
+-- pro Lehrer eine Nachricht: Linie ^ Lehrer~Name~Gebiet~x~y~Fraktion~Karte ^ Rezepte. Ohne bekannten Lehrer: Lehrer 0.
+-- only = nur diese Lehrer (nach einem eigenen Scan), sonst alle des Berufs
+local function sendTrainer(line, only)
+	local db = NS.db
+	local t = db.trainer and db.trainer[line]
+	if not t then return end
+	local by = {}
+	for id, e in pairs(t) do
+		local any = false
+		if type(e) == "table" then
+			for key in pairs(e) do
+				by[key] = by[key] or {}
+				table.insert(by[key], id)
+				any = true
+			end
+		end
+		if not any then
+			by[0] = by[0] or {}
+			table.insert(by[0], id)
+		end
+	end
+	for key, ids in pairs(by) do
+		if only and not only[key] then ids = nil end
+		local i = ids and db.tnpc and db.tnpc[key] or {}
+		local head = key .. "~" .. (i.n or "") .. "~" .. (i.z or "") .. "~" .. (i.x or "") .. "~" .. (i.y or "") .. "~" .. (i.f or "") .. "~" .. (i.m or "")
+		if ids then send("T", line .. "^" .. head .. "^" .. encIds(ids)) end
+	end
+end
+function NS.QueueTrainer(line, slow, key)
+	local p = trPending[line]
+	if p then
+		if p ~= "all" then
+			if key then p[key] = true else trPending[line] = "all" end
+		end
+		return
+	end
+	trPending[line] = key and { [key] = true } or "all"
+	C_Timer.After(slow and (3 + math.random() * 17) or 6, function()
+		local what = trPending[line]
+		trPending[line] = nil
+		if not what then return end
+		-- hat gerade schon jemand die ganze Liste geschickt, dann nicht nochmal
+		if what == "all" and GetTime() - (trSeen[line] or -100) <= 30 then return end
+		sendTrainer(line, what ~= "all" and what or nil)
 	end)
 end
 
@@ -467,6 +531,20 @@ handlers.S = function(payload, sender)
 		for _ in pairs(db.rcat[line] or {}) do nc = nc + 1 end
 		if #ids > (theirAll[line] or 0) or nc > (theirCat[line] or 0) then NS.QueueAll(line, true) end
 	end
+	-- wer mehr Lehrer Rezepte kennt, schickt sie
+	if f[9] then
+		-- mehr als der andere, oder gleich viel mit anderem Inhalt: meine Liste schicken
+		local theirN, theirH = {}, {}
+		for line, n, h in f[9]:gmatch("(%d+):(%d+):?(%x*)") do
+			theirN[tonumber(line)] = tonumber(n)
+			theirH[tonumber(line)] = h
+		end
+		for line in pairs(db.trainer or {}) do
+			local n, h = NS.TrainerCount(line)
+			local tn = theirN[line] or 0
+			if n > tn or (n == tn and n > 0 and theirH[line] ~= "" and theirH[line] ~= h) then NS.QueueTrainer(line, true) end
+		end
+	end
 	-- wer den neueren Stand der Gildenbank hat, schickt ihn
 	if db.gbank and (db.gbank.updated or 0) > from36(f[6]) then NS.QueueBank(true) end
 	-- wer mehr von der Gildenliste kennt, schickt sie
@@ -510,6 +588,28 @@ handlers.G = function(payload)
 	end
 	db.gbank = gb
 	NS.Changed()
+end
+
+handlers.T = function(payload)
+	local f = split(payload, "^")
+	local line = tonumber(f[1])
+	if not line or not f[3] then return end
+	trSeen[line] = GetTime()
+	local h = split(f[2], "~")
+	local key, name, zone = tonumber(h[1]), h[2], h[3]
+	local fac = h[6]
+	local info
+	if key and key > 0 and name and name ~= "" then
+		info = { n = name, z = zone ~= "" and zone or nil, x = tonumber(h[4]), y = tonumber(h[5]), f = (fac == "H" or fac == "A" or fac == "N") and fac or nil, m = tonumber(h[7]) }
+	else
+		key = nil
+	end
+	local ids, prev = {}, 0
+	for d in f[3]:gmatch("[^,]+") do
+		prev = prev + from36(d)
+		ids[#ids + 1] = prev
+	end
+	NS.MergeTrainer(line, ids, key, info, true)
 end
 
 handlers.K = function(payload)

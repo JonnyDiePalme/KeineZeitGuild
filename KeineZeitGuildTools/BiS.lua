@@ -27,6 +27,20 @@ do
 	end
 end
 
+-- Ruestungssets passen auf Brust, Haende, Beine und Fuesse. Aeltere Daten haben sie nur bei der Brust
+do
+	local KITS = { 15, 2503, 8481, 8482, 8483, 8484, 8485, 8486, 8487, 8488, 8489, 8490, 8491, 8492, 8719 }
+	for _, eff in ipairs(KITS) do
+		local v = D.ench[eff .. ":5"]
+		if v then
+			for _, ty in ipairs({ 7, 9, 10 }) do
+				local k = eff .. ":" .. ty
+				if not D.ench[k] then D.ench[k] = v end
+			end
+		end
+	end
+end
+
 local B = { Data = D, NO_ENCH = NO_ENCH }
 T.BiS = B
 

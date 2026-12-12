@@ -268,6 +268,191 @@ function NS.MergeAll(line, ids)
 	return added
 end
 
+-- Rezepte vom Berufslehrer: eigene Scans und Daten der Gilde, true wenn etwas neu war.
+-- db.trainer[Linie][Rezept] = { [Lehrer] = true }, db.tnpc[Lehrer] = { n = Name, z = Gebiet, x, y, f = Fraktion, m = Karte }
+local function clean(v) return (tostring(v or ""):gsub("[%^~,;]", " ")) end
+function NS.MergeTrainer(line, ids, key, info, quiet)
+	local db = NS.db
+	db.trainer = db.trainer or {}
+	db.tnpc = db.tnpc or {}
+	local t = db.trainer[line] or {}
+	local added = false
+	if key and info then
+		local o = db.tnpc[key]
+		if not o or o.n ~= info.n or o.z ~= info.z or (info.f and o.f ~= info.f) or (info.m and o.m ~= info.m) then
+			db.tnpc[key] = { n = clean(info.n), z = clean(info.z), x = info.x, y = info.y, f = info.f or (o and o.f), m = info.m or (o and o.m) }
+			added = true
+		end
+	end
+	for _, id in ipairs(ids) do
+		local e = t[id]
+		if type(e) ~= "table" then
+			e = {}
+			t[id] = e
+			added = true
+		end
+		if key and not e[key] then
+			e[key] = true
+			added = true
+		end
+	end
+	if added then
+		db.trainer[line] = t
+		NS.Changed()
+		-- eigener Scan: nur diesen Lehrer an die Gilde. Was von der Gilde kam, geht nicht zurueck
+		if not quiet and NS.QueueTrainer then NS.QueueTrainer(line, false, key) end
+	end
+	return added
+end
+-- Lehrer, die das Rezept beibringen: Liste { n, z, x, y, f }, nil wenn kein Lehrerrezept.
+-- Nur Lehrer der eigenen Fraktion (und neutrale), pro Gebiet nur einer
+function NS.TrainersOf(id)
+	local db = NS.db
+	local mine = Call("UnitFactionGroup", "player")
+	mine = str(mine) and mine:sub(1, 1) or nil
+	for _, t in pairs(db and db.trainer or {}) do
+		local e = t[id]
+		if e then
+			local all = {}
+			if type(e) == "table" then
+				for key in pairs(e) do
+					local i = db.tnpc and db.tnpc[key]
+					if i and (not i.f or i.f == "N" or not mine or i.f == mine) then all[#all + 1] = i end
+				end
+			end
+			table.sort(all, function(a, b) return (a.z or "") .. (a.n or "") < (b.z or "") .. (b.n or "") end)
+			-- bis 6 alle zeigen, erst darueber pro Gebiet nur einen
+			if #all <= 6 then return all end
+			local out, seen = {}, {}
+			for _, i in ipairs(all) do
+				local z = i.z or ""
+				if not seen[z] then
+					seen[z] = true
+					out[#out + 1] = i
+				end
+			end
+			return out
+		end
+	end
+	return nil
+end
+function NS.IsTrainer(id) return NS.TrainersOf(id) ~= nil end
+-- Anzahl Eintraege (Rezept und Lehrer) eines Berufs und eine Pruefsumme, fuer den Abgleich.
+-- Wird gemerkt, bis sich etwas aendert
+local trSum = {}
+function NS.TrainerCount(line)
+	local c = trSum[line]
+	if c and c.v == NS.version then return c.n, c.h end
+	local n, parts = 0, {}
+	for id, e in pairs(NS.db and NS.db.trainer and NS.db.trainer[line] or {}) do
+		n = n + 1
+		local keys = {}
+		if type(e) == "table" then
+			for k in pairs(e) do
+				n = n + 1
+				keys[#keys + 1] = k
+			end
+		end
+		table.sort(keys)
+		parts[#parts + 1] = id .. "=" .. table.concat(keys, ",")
+	end
+	table.sort(parts)
+	local h = NS.Hash and ("%x"):format(NS.Hash(table.concat(parts, ";"))) or ""
+	trSum[line] = { v = NS.version, n = n, h = h }
+	return n, h
+end
+
+-- Berufslehrer auslesen: kurz alle Filter an, alles lesen, Filter vom Spieler wieder so wie vorher.
+-- Zuordnung zum Rezept ueber das hergestellte Item, sonst ueber den Namen (Verzauberungen)
+local trainerBusy = false
+function NS.ScanTrainer()
+	if trainerBusy or NS.demoWorld or not NS.db then return end
+	if not Call("IsTradeskillTrainer") then return end
+	-- 0 Eintraege heisst nicht leer: die Filter koennen alles ausblenden (zb nur bereits bekannte)
+	local n = Call("GetNumTrainerServices")
+	if not num(n) then return end
+	trainerBusy = true
+	local F = { "available", "unavailable", "used" }
+	local old = {}
+	for _, f in ipairs(F) do
+		local v = Call("GetTrainerServiceTypeFilter", f)
+		old[f] = v == true or v == 1
+	end
+	-- Forever will true/false, alte Clients 1/0
+	local function setF(f, on)
+		if not SetTrainerServiceTypeFilter then return end
+		if not pcall(SetTrainerServiceTypeFilter, f, on) then pcall(SetTrainerServiceTypeFilter, f, on and 1 or 0) end
+	end
+	for _, f in ipairs(F) do setF(f, true) end
+	n = Call("GetNumTrainerServices") or 0
+	local rows, skillName = {}, nil
+	for i = 1, (num(n) and n or 0) do
+		local name = Call("GetTrainerServiceInfo", i)
+		local link = Call("GetTrainerServiceItemLink", i)
+		local sk = Call("GetTrainerServiceSkillReq", i)
+		if str(sk) and not skillName then skillName = sk end
+		local item = str(link) and tonumber(link:match("item:(%d+)")) or nil
+		if str(name) then rows[#rows + 1] = { name = name, item = item } end
+	end
+	for _, f in ipairs(F) do setF(f, old[f]) end
+	trainerBusy = false
+	if #rows == 0 then return end
+	-- welcher Lehrer und wo er steht
+	local key, info
+	local guid = Call("UnitGUID", "npc")
+	local npcID = str(guid) and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)")) or nil
+	local nname = Call("UnitName", "npc")
+	if npcID and str(nname) then
+		key = npcID
+		local fac = Call("UnitFactionGroup", "npc")
+		info = { n = nname, f = str(fac) and fac:sub(1, 1) or "N" }
+		local map = Call("C_Map.GetBestMapForUnit", "player")
+		if num(map) then
+			info.m = map
+			local mi = Call("C_Map.GetMapInfo", map)
+			if type(mi) == "table" and str(mi.name) then info.z = mi.name end
+			local pos = Call("C_Map.GetPlayerMapPosition", map, "player")
+			if pos and pos.GetXY then
+				local ok, x, y = pcall(pos.GetXY, pos)
+				if ok and num(x) and num(y) then info.x, info.y = math.floor(x * 1000 + 0.5) / 10, math.floor(y * 1000 + 0.5) / 10 end
+			end
+		end
+		if not info.z then info.z = Call("GetRealZoneText") end
+	end
+	-- welcher Beruf: Name vom Lehrer, sonst der Beruf, zu dem die meisten Items passen.
+	-- Erst nur ueber die Items (schnell), die Namen nur im gefundenen Beruf, damit nichts ruckelt
+	local db = NS.db
+	local lines = {}
+	for line, pname in pairs(db.names) do
+		if skillName and pname == skillName then lines = { line } break end
+		lines[#lines + 1] = line
+	end
+	local best, bestIds, bestByItem = nil, nil, nil
+	for _, line in ipairs(lines) do
+		local byItem = {}
+		for _, id in ipairs(db.all[line] or {}) do
+			local it = db.out[id]
+			if type(it) == "number" and it > 0 then byItem[it] = id end
+		end
+		local ids = {}
+		for _, r in ipairs(rows) do
+			if r.item and byItem[r.item] then ids[#ids + 1] = byItem[r.item] end
+		end
+		if not bestIds or #ids > #bestIds then best, bestIds, bestByItem = line, ids, byItem end
+	end
+	if best and #bestIds < #rows then
+		local byName = {}
+		for _, id in ipairs(db.all[best] or {}) do
+			local nm = NS.RecipeInfo(id)
+			if str(nm) then byName[nm] = id end
+		end
+		for _, r in ipairs(rows) do
+			if not (r.item and bestByItem[r.item]) and byName[r.name] then bestIds[#bestIds + 1] = byName[r.name] end
+		end
+	end
+	if best and bestIds and #bestIds > 0 then NS.MergeTrainer(best, bestIds, key, info) end
+end
+
 -- Kategorien eines Berufs ergaenzen (eigene Scans und Daten der Gilde), true wenn etwas neu war
 function NS.MergeCats(line, map, info)
 	local db = NS.db
@@ -1562,7 +1747,7 @@ function NS.Start()
 	for _, e in ipairs({ "SKILL_LINES_CHANGED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED",
 		"GUILD_TRADESKILL_UPDATE", "GUILD_ROSTER_UPDATE", "GET_ITEM_INFO_RECEIVED",
 		"GUILDBANKFRAME_OPENED", "GUILDBANKBAGSLOTS_CHANGED", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED",
-		"PLAYER_REGEN_ENABLED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" }) do
+		"PLAYER_REGEN_ENABLED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "TRAINER_SHOW" }) do
 		pcall(ev.RegisterEvent, ev, e)
 	end
 	later("profs", 3, NS.ScanProfessions)
@@ -1607,6 +1792,8 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		later("itemcd", 1, NS.ScanItemCDs)
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		C_Timer.After(2, NS.CheckReadyPopup)
+	elseif event == "TRAINER_SHOW" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and arg == 7) then
+		later("trainer", 0.5, NS.ScanTrainer)
 	elseif event == "GUILDBANKFRAME_OPENED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and arg == 10) then
 		-- Forever meldet die Gildenbank als Nummer 10
 		-- alle Faecher einmal anfragen, damit auch die nicht angeklickten geladen werden

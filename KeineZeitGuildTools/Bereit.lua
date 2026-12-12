@@ -6,9 +6,9 @@ if not G or not G.Tools then return end
 local T, L = G.Tools, G.L
 
 G.AddTexts({
-	RDY_TITLE = "Bereitschaftscheck: dir fehlt noch", RDY_MISSING = "fehlt", RDY_SOON = "läuft in %s ab",
+	RDY_TITLE = "Bereitschaftscheck: dir fehlt noch", RDY_MISSING = "fehlt", RDY_SOON = "läuft in %s ab", RDY_DONE = "Alles da",
 }, {
-	RDY_TITLE = "Ready check: you are still missing", RDY_MISSING = "missing", RDY_SOON = "runs out in %s",
+	RDY_TITLE = "Ready check: you are still missing", RDY_MISSING = "missing", RDY_SOON = "runs out in %s", RDY_DONE = "All set",
 })
 
 local SOON = 300
@@ -105,11 +105,20 @@ local function line(i)
 end
 
 local hideTimer
-local function show()
+-- refresh: Fenster ist schon offen, nur die Liste neu (Platz und Zeit bleiben). Ist alles da, kurz "Alles da" und zu
+local function show(refresh)
 	if InCombatLockdown() then return end
 	local ok, list = pcall(collect)
 	if not ok or #list == 0 then
-		f:Hide()
+		if refresh and f:IsShown() and ok then
+			f.title:SetText("|cff40ff40" .. L.RDY_DONE .. "|r")
+			for i = 1, #lines do lines[i].icon:Hide() lines[i].text:Hide() lines[i].right:Hide() end
+			f:SetHeight(32)
+			if hideTimer then hideTimer:Cancel() end
+			hideTimer = C_Timer.NewTimer(3, function() f:Hide() end)
+		else
+			f:Hide()
+		end
 		return
 	end
 	f.title:SetText(L.RDY_TITLE)
@@ -131,6 +140,7 @@ local function show()
 		lines[i].icon:Hide() lines[i].text:Hide() lines[i].right:Hide()
 	end
 	f:SetHeight(36 + n * 22)
+	if refresh then return end
 	f:ClearAllPoints()
 	if ReadyCheckFrame and ReadyCheckFrame:IsShown() then
 		f:SetPoint("BOTTOM", ReadyCheckFrame, "TOP", 0, 8)
@@ -142,15 +152,40 @@ local function show()
 	hideTimer = C_Timer.NewTimer(40, function() f:Hide() end)
 end
 
+-- solange das Fenster offen ist: nimmst du etwas, verschwindet es aus der Liste (kurz warten, bis die Raid
+-- Consumables den neuen Buff kennen)
+local pend
+local function refreshSoon()
+	if pend or not f:IsShown() then return end
+	pend = true
+	C_Timer.After(0.8, function()
+		pend = nil
+		if f:IsShown() then show(true) end
+	end)
+end
+local upd = CreateFrame("Frame")
+upd:SetScript("OnEvent", refreshSoon)
+f:SetScript("OnShow", function()
+	if upd.RegisterUnitEvent then
+		upd:RegisterUnitEvent("UNIT_AURA", "player")
+		upd:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
+	else
+		upd:RegisterEvent("UNIT_AURA")
+		upd:RegisterEvent("UNIT_INVENTORY_CHANGED")
+	end
+	upd:RegisterEvent("BAG_UPDATE_DELAYED")
+end)
+f:SetScript("OnHide", function() upd:UnregisterAllEvents() end)
+
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("READY_CHECK")
 ev:RegisterEvent("READY_CHECK_FINISHED")
 ev:SetScript("OnEvent", function(_, event)
 	if event == "READY_CHECK" then
 		-- kurz warten, bis das Fenster vom Spiel da ist
-		C_Timer.After(0.3, show)
+		C_Timer.After(0.3, function() show() end)
 	else
 		f:Hide()
 	end
 end)
-T.ReadyCheckPreview = show
+T.ReadyCheckPreview = function() show() end

@@ -24,6 +24,8 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		db.rcat = db.rcat or {}       -- Kategorie eines Rezepts: Linie -> Rezept -> Kategorie
 		db.cats = db.cats or {}       -- Kategorien: Nummer -> { n = Name, o = Reihenfolge }
 		db.out = db.out or {}         -- welches Item ein Rezept herstellt: Rezept -> Item (0 = keins)
+		db.trainer = db.trainer or {} -- Rezepte vom Berufslehrer: Linie -> { [Rezept] = { [Lehrer] = true } }
+		db.tnpc = db.tnpc or {}       -- Lehrer: NPC Nummer -> { n = Name, z = Gebiet, x, y }
 		NS.db = db
 		-- Umbauten der gespeicherten Daten der Reihe nach, jeder genau einmal.
 		-- Die Aufteilung nach Gilden (NS.MigrateGuilds) braucht die Gilde und laeuft darum spaeter

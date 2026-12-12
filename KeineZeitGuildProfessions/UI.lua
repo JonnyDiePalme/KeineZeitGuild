@@ -478,6 +478,196 @@ dName:SetPoint("TOPLEFT", dIcon, "TOPRIGHT", 8, -1)
 dName:SetPoint("RIGHT", -72, 0)
 dName:SetJustifyH("LEFT")
 dName:SetWordWrap(false)
+-- kleines Rezept Symbol hinter dem Namen: zeigt das Rezept selbst (Werkzeug, Mats), Shift Klick in den Chat
+local dRecipe = CreateFrame("Button", nil, detail)
+dRecipe:SetSize(18, 18)
+dRecipe.tex = dRecipe:CreateTexture(nil, "ARTWORK")
+dRecipe.tex:SetAllPoints()
+dRecipe.tex:SetTexture("Interface\\Icons\\INV_Scroll_03")
+dRecipe.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+dRecipe:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+dRecipe:SetScript("OnLeave", function() GameTooltip:Hide() end)
+local function recipeLink(id)
+	local l = NS.Call("C_TradeSkillUI.GetRecipeLink", id)
+	if type(l) ~= "string" or NS.Secret(l) or l == "" then l = NS.Call("GetSpellLink", id) end
+	if type(l) ~= "string" or NS.Secret(l) or l == "" then l = NS.Call("C_Spell.GetSpellLink", id) end
+	return type(l) == "string" and not NS.Secret(l) and l ~= "" and l or nil
+end
+dRecipe:SetScript("OnEnter", function(self)
+	local id = state.recipe
+	if not id then return end
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	local l = recipeLink(id)
+	local ok = l and pcall(GameTooltip.SetHyperlink, GameTooltip, l)
+	if not ok then pcall(GameTooltip.SetSpellByID, GameTooltip, id) end
+	if l then GameTooltip:AddLine(L.RECIPE_LINK_TIP, 0.6, 0.6, 0.6) end
+	GameTooltip:Show()
+end)
+dRecipe:SetScript("OnClick", function()
+	local l = state.recipe and recipeLink(state.recipe)
+	if l and IsShiftKeyDown() and ChatEdit_InsertLink then ChatEdit_InsertLink(l) end
+end)
+-- Lehrer Symbol oben rechts: das Rezept lernt man beim Lehrer. Eigener kleiner Tooltip mit drei Spalten
+-- (Name, Gebiet, Koordinaten), damit alles sauber untereinander steht
+local tTip = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+tTip:SetFrameStrata("TOOLTIP")
+tTip:Hide()
+skin(tTip)
+tTip.head = tTip:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+tTip.head:SetPoint("TOPLEFT", 10, -9)
+tTip.rows = {}
+local function tipRow(i)
+	local r = tTip.rows[i]
+	if not r then
+		r = {}
+		for k, font in pairs({ n = "GameFontHighlightSmall", z = "GameFontDisableSmall", c = "GameFontDisableSmall" }) do
+			r[k] = tTip:CreateFontString(nil, "OVERLAY", font)
+			r[k]:SetJustifyH("LEFT")
+		end
+		tTip.rows[i] = r
+	end
+	return r
+end
+-- Lehrer auf der Karte markieren: Wegpunkt vom Spiel, dazu TomTom, wenn es da ist
+local function markTrainer(t)
+	if not (t.m and t.x and t.y) then
+		print(NS.CHAT_PROF .. L.TRAINER_NOPOS:format(t.n or "?"))
+		return
+	end
+	local ok = false
+	if TomTom and TomTom.AddWaypoint then
+		ok = pcall(TomTom.AddWaypoint, TomTom, t.m, t.x / 100, t.y / 100, { title = t.n, persistent = false }) or ok
+	end
+	if C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+		local okP, p = pcall(UiMapPoint.CreateFromCoordinates, t.m, t.x / 100, t.y / 100)
+		if okP and p and pcall(C_Map.SetUserWaypoint, p) then
+			ok = true
+			if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+		end
+	end
+	if not InCombatLockdown() and OpenWorldMap then pcall(OpenWorldMap, t.m) end
+	print(NS.CHAT_PROF .. (ok and L.TRAINER_MARKED or L.TRAINER_WHERE):format(t.n or "?", t.z or "", t.x, t.y))
+end
+-- Menue beim Klick auf das Lehrer Symbol: eine Zeile pro Lehrer, Klick markiert ihn auf der Karte
+local tmenu = CreateFrame("Frame", "KeineZeitGPTrainerMenu", win, "BackdropTemplate")
+tmenu:SetFrameStrata("DIALOG")
+tmenu:EnableMouse(true)
+skin(tmenu, "menu")
+NS.Popup(tmenu)
+tmenu:Hide()
+tmenu.title = tmenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+tmenu.title:SetPoint("TOPLEFT", 8, -7)
+local tClose = NS.MakeClose(tmenu)
+tClose:SetPoint("TOPRIGHT", 2, 2)
+tmenu.rows = {}
+local function showTrainerMenu(anchor)
+	local list = state.recipe and NS.TrainersOf and NS.TrainersOf(state.recipe) or {}
+	if #list == 0 then return end
+	tmenu.title:SetText(L.TRAINER_MENU)
+	local w = { 0, 0, 0 }
+	for i, t in ipairs(list) do
+		local r = tmenu.rows[i]
+		if not r then
+			r = CreateFrame("Button", nil, tmenu)
+			r:SetHeight(20)
+			local hl = r:CreateTexture(nil, "HIGHLIGHT")
+			hl:SetAllPoints()
+			hl:SetColorTexture(1, 1, 1, 0.08)
+			r.n = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			r.z = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+			r.c = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+			tmenu.rows[i] = r
+		end
+		r.n:SetText(t.n or "?")
+		r.z:SetText(t.z or "")
+		r.c:SetText((t.x and t.y) and ("%.1f / %.1f"):format(t.x, t.y) or "")
+		w[1] = math.max(w[1], r.n:GetStringWidth())
+		w[2] = math.max(w[2], r.z:GetStringWidth())
+		w[3] = math.max(w[3], r.c:GetStringWidth())
+		r:SetScript("OnClick", function()
+			tmenu:Hide()
+			markTrainer(t)
+		end)
+	end
+	local width = 8 + w[1] + 14 + w[2] + 12 + w[3] + 8
+	width = math.max(width, tmenu.title:GetStringWidth() + 40)
+	for i, r in ipairs(tmenu.rows) do
+		if i <= #list then
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", 4, -24 - (i - 1) * 20)
+			r:SetWidth(width - 8)
+			r.n:ClearAllPoints() r.z:ClearAllPoints() r.c:ClearAllPoints()
+			r.n:SetPoint("LEFT", 4, 0)
+			r.z:SetPoint("LEFT", 4 + w[1] + 14, 0)
+			r.c:SetPoint("LEFT", 4 + w[1] + 14 + w[2] + 12, 0)
+			r:Show()
+		else
+			r:Hide()
+		end
+	end
+	tmenu:SetSize(width, 30 + #list * 20)
+	tmenu:ClearAllPoints()
+	tmenu:SetPoint("TOPLEFT", anchor, "BOTTOMRIGHT", 4, -2)
+	tmenu:Show()
+end
+local dTrainer = CreateFrame("Frame", nil, detail)
+dTrainer:SetSize(20, 20)
+dTrainer.tex = dTrainer:CreateTexture(nil, "ARTWORK")
+dTrainer.tex:SetAllPoints()
+dTrainer.tex:SetTexture("Interface\\GossipFrame\\TrainerGossipIcon")
+dTrainer:EnableMouse(true)
+dTrainer:SetScript("OnEnter", function(self)
+	local list = state.recipe and NS.TrainersOf and NS.TrainersOf(state.recipe) or {}
+	tTip.head:SetText(L.TRAINER_TIP)
+	for _, r in ipairs(tTip.rows) do r.n:Hide() r.z:Hide() r.c:Hide() end
+	local rows = {}
+	if #list == 0 then
+		rows[1] = { L.TRAINER_NONE, "", "" }
+	else
+		for _, t in ipairs(list) do
+			rows[#rows + 1] = { t.n or "?", t.z or "", (t.x and t.y) and ("%.1f / %.1f"):format(t.x, t.y) or "" }
+		end
+	end
+	local w = { 0, 0, 0 }
+	for i, d in ipairs(rows) do
+		local r = tipRow(i)
+		r.n:SetText(d[1]) r.z:SetText(d[2]) r.c:SetText(d[3])
+		r.n:SetTextColor(1, 1, 1)
+		w[1] = math.max(w[1], r.n:GetStringWidth())
+		w[2] = math.max(w[2], r.z:GetStringWidth())
+		w[3] = math.max(w[3], r.c:GetStringWidth())
+	end
+	local hint = #list > 0
+	if hint then
+		local r = tipRow(#rows + 1)
+		r.n:SetText(L.TRAINER_CLICK) r.z:SetText("") r.c:SetText("")
+		r.n:SetTextColor(0.6, 0.6, 0.6)
+		rows[#rows + 1] = { L.TRAINER_CLICK, "", "" }
+	end
+	local y = -30
+	for i = 1, #rows do
+		local r = tTip.rows[i]
+		r.n:ClearAllPoints() r.z:ClearAllPoints() r.c:ClearAllPoints()
+		r.n:SetPoint("TOPLEFT", 10, y)
+		r.z:SetPoint("TOPLEFT", 10 + w[1] + 14, y)
+		r.c:SetPoint("TOPLEFT", 10 + w[1] + 14 + w[2] + 12, y)
+		r.n:Show() r.z:Show() r.c:Show()
+		y = y - 16
+	end
+	local width = 10 + w[1] + (w[2] > 0 and 14 + w[2] or 0) + (w[3] > 0 and 12 + w[3] or 0) + 10
+	if hint then width = math.max(width, tTip.rows[#rows].n:GetStringWidth() + 20) end
+	tTip:SetSize(math.max(width, tTip.head:GetStringWidth() + 20), -y + 6)
+	tTip:ClearAllPoints()
+	tTip:SetPoint("TOPLEFT", self, "BOTTOMRIGHT", 4, -2)
+	tTip:Show()
+end)
+dTrainer:SetScript("OnLeave", function() tTip:Hide() end)
+dTrainer:SetScript("OnMouseUp", function(self)
+	tTip:Hide()
+	if tmenu:IsShown() then tmenu:Hide() else showTrainerMenu(self) end
+end)
+dTrainer:SetScript("OnHide", function() tTip:Hide() end)
+dTrainer:Hide()
 local dSub = detail:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 dSub:SetPoint("TOPLEFT", dName, "BOTTOMLEFT", 0, -3)
 dSub:SetPoint("RIGHT", -10, 0)
@@ -911,6 +1101,8 @@ local function showDetail()
 	local q = QUALITY[quality or 1] or QUALITY[1]
 	dName:SetText(name)
 	dName:SetTextColor(q[1], q[2], q[3])
+	dRecipe:ClearAllPoints()
+	dRecipe:SetPoint("LEFT", dName, "LEFT", math.min(dName:GetStringWidth(), dName:GetWidth() > 0 and dName:GetWidth() or 999) + 6, 0)
 	dSub:SetText(NS.ProfName(state.line))
 	cLabel:SetText(L.COUNT)
 	shopAdd:SetText(L.SHOP_ADD)
@@ -922,6 +1114,9 @@ local function showDetail()
 	headDetail:SetText(L.DETAIL)
 	dBack:SetText(L.BACK)
 	dBack:SetShown(#history > 0)
+	dTrainer:ClearAllPoints()
+	if #history > 0 then dTrainer:SetPoint("RIGHT", dBack, "LEFT", -6, 0) else dTrainer:SetPoint("TOPRIGHT", -10, -10) end
+	dTrainer:SetShown(NS.IsTrainer and NS.IsTrainer(id) or false)
 	-- Zeilen aufbauen: Material, darunter klein und eingerueckt das, woraus es hergestellt wird
 	local rows = {}
 	for _, m in ipairs(mats) do
@@ -1094,6 +1289,7 @@ local function recipeRows(ids, filter, idx, opt)
 		-- Verzauberungen (ohne hergestelltes Item): kurze Wirkung dahinter, auch fuer die Suche
 		local fx = NS.db.out[id] == 0 and NS.SpellEffect and NS.SpellEffect(id) or nil
 		local keep = not filter or name:lower():find(filter, 1, true) or (fx and fx:lower():find(filter, 1, true))
+		local bop = false
 		-- Saison der Entdeckungen gibt es auf Forever nicht
 		if keep and NS.IsSoD(id) then keep = false end
 		if keep and opt then
@@ -1105,11 +1301,14 @@ local function recipeRows(ids, filter, idx, opt)
 				end
 			end
 			if keep and opt.class and NS.RecipeClass(id) ~= opt.class then keep = false end
-			-- gebunden beim Aufheben kann man nicht fuer andere herstellen: standardmaessig aus
-			if keep and not opt.bop and NS.IsBoP(id) then keep = false end
+			-- gebunden beim Aufheben kann man nicht fuer andere herstellen: standardmaessig aus.
+			-- Wer danach sucht, sieht es trotzdem, mit dem Hinweis "gebunden"
+			if keep and not opt.bop and NS.IsBoP(id) then
+				if filter then bop = true else keep = false end
+			end
 		end
 		if keep then
-			rows[#rows + 1] = { id = id, name = name, icon = icon, link = link, quality = quality, known = known, fx = fx }
+			rows[#rows + 1] = { id = id, name = name, icon = icon, link = link, quality = quality, known = known, fx = fx, bop = bop }
 		end
 	end
 	local guildFirst = opt and opt.sort == "guild"
@@ -1221,7 +1420,7 @@ local function fillRecipes(list, rows, whoIdx, emptyText)
 			return
 		end
 		r.icon:SetTexture(d.icon)
-		r.text:SetText(d.name .. (d.fx and ("  |cff9d9d9d(" .. d.fx .. ")|r") or ""))
+		r.text:SetText(d.name .. (d.fx and ("  |cff9d9d9d(" .. d.fx .. ")|r") or "") .. (d.bop and ("  |cff9d9d9d" .. L.BOP_TAG .. "|r") or ""))
 		-- Stern rechts: gefuellt ist Favorit, Umriss nicht. Klick schaltet um
 		r.xb = r.xb or {}
 		local sb = r.xb.star

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.5
+- Professions: trainer icon at the top right of a recipe. It shows which trainer teaches it and where he stands (only your faction), a click marks him on the map. The addon reads a trainer as soon as someone in the guild opens his window, whatever filters are on, and shares it with the guild with little traffic
+- Professions: small recipe icon next to the name shows the recipe like the profession window, shift click puts it into chat
+- Professions: while searching, recipes that bind on pickup show up too, marked (bind on pickup)
+- Ready check: the window updates right away when you take something. When nothing is missing it says All set and closes by itself
+
 ## 1.4.4
 - Loot Rules: every char now has its own list with groups, keep and settings. On the first login each char starts with a copy of the old list. Under Import you can now also take rules from your other chars
 - Professions: the bars between the columns can be dragged in the search too, and there is a new bar left of the recipe details

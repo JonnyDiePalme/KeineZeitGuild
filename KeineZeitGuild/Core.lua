@@ -148,6 +148,20 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.4.5",
+		de = {
+			"Berufe: Lehrer Symbol oben rechts am Rezept. Es zeigt, welcher Lehrer das Rezept lehrt und wo er steht (nur deine Fraktion), ein Klick markiert ihn auf der Karte. Das Addon liest einen Lehrer, sobald jemand aus der Gilde sein Fenster öffnet, egal welche Filter an sind, und teilt das sparsam mit der Gilde",
+			"Berufe: kleines Rezept Symbol neben dem Namen zeigt das Rezept wie im Berufsfenster, Shift Klick setzt es in den Chat",
+			"Berufe: beim Suchen erscheinen auch Rezepte, die beim Aufheben gebunden sind, mit dem Hinweis (gebunden)",
+			"Bereitschaftscheck: das Fenster aktualisiert sich sofort, wenn du etwas nimmst. Fehlt nichts mehr, steht Alles da und es geht von selbst zu",
+		},
+		en = {
+			"Professions: trainer icon at the top right of a recipe. It shows which trainer teaches it and where he stands (only your faction), a click marks him on the map. The addon reads a trainer as soon as someone in the guild opens his window, whatever filters are on, and shares it with the guild with little traffic",
+			"Professions: small recipe icon next to the name shows the recipe like the profession window, shift click puts it into chat",
+			"Professions: while searching, recipes that bind on pickup show up too, marked (bind on pickup)",
+			"Ready check: the window updates right away when you take something. When nothing is missing it says All set and closes by itself",
+		},
+	},
 	{ "1.4.4",
 		de = {
 			"Loot Regeln: jeder Char hat jetzt seine eigene Liste mit Gruppen, Behalten und Einstellungen. Beim ersten Einloggen startet jeder Char mit einer Kopie der bisherigen Liste. Unter Import kannst du jetzt auch Regeln von deinen anderen Chars holen",

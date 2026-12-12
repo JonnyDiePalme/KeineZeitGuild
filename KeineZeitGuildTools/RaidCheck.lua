@@ -41,7 +41,10 @@ G.AddTexts({
 	RC_CLEAR = "Liste leeren", RC_CLEAR_TIP = "Löscht alle gescannten Spieler aus der Liste. Vorlagen und BiS VZ bleiben. Danach einfach neu scannen.", RC_CLEAR_ASK = "Alle gescannten Spieler aus dem Raid Check löschen?",
 	RC_BUFFS = "Buffs", RC_BUFF_PICK = "Buffs wählen", RC_BUFF_PICK_T = "Welche Buffs prüfen?",
 	RC_BUFF_SUM = "%d von %d Spielern haben alle Buffs", RC_BUFF_WAIT = "Prüft alle 30 Sekunden, nie im Kampf.",
-	RC_BUFF_FOOT = "Grün da, rot fehlt, grau nicht zu sehen (zu weit weg oder offline). Alle 30 Sekunden, nie im Kampf.",
+	RC_BUFF_FOOT = "Grün da, gelb halb, rot fehlt, grau nicht zu sehen oder keiner im Raid kann es geben. Segen zählen pro Paladin. Alle 30 Sekunden, nie im Kampf.",
+	RC_NOGIVER = "Keiner im Raid kann das geben, zählt nicht.",
+	RC_BUFF_NOCLASS = "Für die gewählten Buffs ist keine passende Klasse im Raid.", RC_C_flask = "Fläschchen oder 2 Elixiere", RC_C_food = "Satt (Buff Essen)",
+	RC_C_HAS_FLASK = "Fläschchen drauf", RC_C_ELIXIRS = "%d Elixiere drauf", RC_GROUP_NEED = "Braucht %d (Geber im Raid: %d)",
 	RC_BUFF_NONE = "Noch keine Buffs gewählt. Oben rechts auf Buffs wählen.", RC_BUFF_AGO = "geprüft vor %s",
 	RC_PARTY = "Auch in Gruppen", RC_PARTY_TIP = "Scannt nicht nur im Schlachtzug, sondern auch in einer normalen Gruppe. Allein dann dich selbst und dein Ziel, zum Ausprobieren.",
 	RC_FOOT = "Rot fehlt, gelb ist eine andere VZ als in der Liste. Ohne Liste zählt nur, ob etwas drauf ist.",
@@ -94,7 +97,10 @@ G.AddTexts({
 	RC_CLEAR = "Clear list", RC_CLEAR_TIP = "Removes all scanned players from the list. Templates and BiS enchants stay. Then just scan again.", RC_CLEAR_ASK = "Remove all scanned players from the raid check?",
 	RC_BUFFS = "Buffs", RC_BUFF_PICK = "Pick buffs", RC_BUFF_PICK_T = "Which buffs to check?",
 	RC_BUFF_SUM = "%d of %d players have all buffs", RC_BUFF_WAIT = "Checks every 30 seconds, never in combat.",
-	RC_BUFF_FOOT = "Green is on, red is missing, grey is not visible (too far or offline). Every 30 seconds, never in combat.",
+	RC_BUFF_FOOT = "Green on, yellow half, red missing, grey not visible or nobody in the raid can give it. Blessings count per paladin. Every 30 seconds, never in combat.",
+	RC_NOGIVER = "Nobody in the raid can give this, does not count.",
+	RC_BUFF_NOCLASS = "No fitting class in the raid for the picked buffs.", RC_C_flask = "Flask or 2 elixirs", RC_C_food = "Well Fed (buff food)",
+	RC_C_HAS_FLASK = "Flask on", RC_C_ELIXIRS = "%d elixirs on", RC_GROUP_NEED = "Needs %d (givers in raid: %d)",
 	RC_BUFF_NONE = "No buffs picked yet. Click Pick buffs at the top right.", RC_BUFF_AGO = "checked %s ago",
 	RC_PARTY = "Also in groups", RC_PARTY_TIP = "Scans not only in a raid but also in a normal group. Alone it scans you and your target, to try it out.",
 	RC_FOOT = "Red is missing, yellow is a different enchant than the list. Without a list it only counts whether something is on.",
@@ -213,28 +219,64 @@ local function priceOf(id)
 	end
 	return p
 end
--- Kopf und Beine (Arkanum, Glyphe): erst das Item selbst. Sonst die Mats vom Rezept, dabei zaehlen nur die Mats mit Preis
-local function cost(slot, e)
-	local b = B()
-	if not b or not e or e == true then return nil end
-	if b.EnchantIsItem and b.EnchantIsItem(slot) then
-		local en = b.Enchant and b.Enchant(slot, e)
-		local p = en and (en[2] or 0) > 0 and priceOf(en[2])
-		if p then return p end
+local cost
+do
+-- Arkanum (Kopf und Beine) gibt es nur per Quest: Libram, Mats und Gebuehr. Nur was handelbar ist, steht hier drin
+-- { Gebuehr in Kupfer, { Item, Anzahl }, ... }. Wirkung der Verzauberung wie bei WowSims
+local ARCANUM = {}
+do
+	local BD, PBD, LBS = 11754, 18335, 14344
+	ARCANUM[1483] = { 300000, { 11732, 1 }, { BD, 1 }, { 8424, 1 } }                -- Rumination: Gizzard Gum
+	ARCANUM[1503] = { 300000, { 11733, 1 }, { BD, 1 }, { 8411, 1 }, { 11952, 4 } }  -- Konstitution: Lung Juice, Night Dragon's Breath
+	ARCANUM[1504] = { 300000, { 11734, 1 }, { BD, 1 } }                             -- Hartnaeckigkeit
+	ARCANUM[1505] = { 300000, { 11736, 1 }, { BD, 1 } }                             -- Widerstandskraft
+	for eff = 1506, 1510 do
+		ARCANUM[eff] = { 300000, { 11737, 1 }, { BD, 1 }, { 11951, 4 } }           -- Gefraessigkeit: Whipper Root Tuber
 	end
-	if not G.RecipeMats then return nil end
-	local rid = b.EnchantCraft and b.EnchantCraft(slot, e)
-	local ok, mats = pcall(G.RecipeMats, rid or 0)
-	if not rid or not ok or type(mats) ~= "table" or #mats == 0 then return nil end
+	ARCANUM[2543] = { 0, { 18332, 1 }, { PBD, 1 }, { LBS, 2 } }                     -- Schnelligkeit
+	ARCANUM[2544] = { 0, { 18333, 1 }, { PBD, 1 }, { LBS, 4 } }                     -- Fokus
+	ARCANUM[2545] = { 0, { 18334, 1 }, { PBD, 1 }, { LBS, 2 }, { 12735, 1 } }       -- Schutz: Frayed Abomination Stitching
+end
+-- Summe der Mats, nur die mit Preis zaehlen (nil, wenn keiner einen Preis hat)
+local function matsCost(list, from)
 	local c, any = 0, false
-	for _, x in ipairs(mats) do
-		local p = priceOf(x.id)
+	for i = from or 1, #list do
+		local x = list[i]
+		local id, n = x.id or x[1], x.count or x[2] or 1
+		local p = id and priceOf(id)
 		if p then
-			c = c + p * (x.count or 1)
+			c = c + p * n
 			any = true
 		end
 	end
 	return any and c or nil
+end
+-- Kopf und Beine (Arkanum, Ruestungsset): erst das Item selbst, beim Arkanum dann Libram und Mats.
+-- Sonst die Mats vom Rezept, dabei zaehlen nur die Mats mit Preis. Zuletzt das Item selbst (zb Ruestungsset)
+function cost(slot, e)
+	local b = B()
+	if not b or not e or e == true then return nil end
+	local en = b.Enchant and b.Enchant(slot, e)
+	local item = en and (en[2] or 0) > 0 and en[2] or nil
+	if b.EnchantIsItem and b.EnchantIsItem(slot) then
+		local p = item and priceOf(item)
+		if p then return p end
+		local a = ARCANUM[e]
+		if a then
+			local m = matsCost(a, 2)
+			if m or a[1] > 0 then return (m or 0) + a[1] end
+		end
+	end
+	if G.RecipeMats then
+		local rid = b.EnchantCraft and b.EnchantCraft(slot, e)
+		local ok, mats = pcall(G.RecipeMats, rid or 0)
+		if rid and ok and type(mats) == "table" and #mats > 0 then
+			local m = matsCost(mats)
+			if m then return m end
+		end
+	end
+	return item and priceOf(item) or nil
+end
 end
 local function money(c) return G.Money and G.Money(math.floor(c + 0.5)) or tostring(c) end
 -- Tooltip einer Verzauberung: Zauber oder Item aus dem Spiel, sonst Name und Wirkung, dazu der Preis
@@ -1779,6 +1821,7 @@ local function rowIcon(r, i, x)
 	b:ClearAllPoints()
 	b:SetPoint("LEFT", r, "LEFT", NAME_W + (x or (i - 1) * (ICON + GAP)), 0)
 	b.cost:SetText("")
+	b:SetAlpha(1)
 	return b
 end
 local function iconTip(b, slot, item, have, want)
@@ -2147,15 +2190,22 @@ RC.draw = draw
 -- Reiter Buffs: gewaehlte Buffs bei allen im Raid pruefen (Auren lesen, kein Addon noetig).
 -- Hoechstens alle 30 Sekunden, nie im Kampf, nur solange die Seite offen ist
 ------------------------------------------------------------
+do -- eigener Block, sonst zu viele lokale Namen in der Datei
 local RBD = KeineZeitRaidbuff_Daten or { buffs = {} }
-local BUFF_DEFAULT = { "Arcane Intellect", "Mark of the Wild", "Power Word: Fortitude", "Blessing of Kings", "Prayer of Spirit" }
-local bscan = { t = 0, p = {} }  -- Name -> { [Buff] = true / false } oder false = nicht zu sehen
+local BUFF_DEFAULT = { "Arcane Intellect", "Mark of the Wild", "Power Word: Fortitude", "Greater Blessing of Kings", "Prayer of Spirit", "_flask", "_food" }
+local CONS = { "_flask", "_food" } -- keine Buffs aus den Raidbuff Daten: Flaeschchen oder Elixiere, Satt
+local bscan = { t = 0, p = {} }  -- Name -> { [Buff] = true / false, _flask = true / "half" / false } oder false = nicht zu sehen
 local function buffSel()
 	local d = db()
 	if not d then return {} end
 	if not d.buffSel then
 		d.buffSel = {}
 		for _, n in ipairs(BUFF_DEFAULT) do d.buffSel[n] = true end
+	end
+	-- alter Name aus 1.4.4: Koenige heissen in den Daten Grosser Segen der Koenige; Consumables einmal dazu
+	if not d.buffSelV2 then
+		if d.buffSel["Blessing of Kings"] then d.buffSel["Blessing of Kings"], d.buffSel["Greater Blessing of Kings"] = nil, true end
+		d.buffSel._flask, d.buffSel._food, d.buffSelV2 = true, true, true
 	end
 	return d.buffSel
 end
@@ -2167,16 +2217,43 @@ local function buffList()
 	return out
 end
 local function rbApi() return T.Raidbuffs end
+local function spellName(id)
+	local R = rbApi()
+	return R and R.SpellName and R.SpellName(id) or nil
+end
 -- Namen eines Buffs (alle Raenge und die Gruppenversion tragen denselben Namen wie ihr Zauber)
 local function namesOf(e)
-	local R, out = rbApi(), {}
+	local out = {}
 	local function add(id)
-		local n = R and R.SpellName and R.SpellName(id)
+		local n = spellName(id)
 		if n then out[n] = true end
 	end
 	add(e.spell)
 	for _, a in ipairs(e.alts or {}) do add(a) end
 	return out
+end
+-- Namen der Auren von Flaeschchen und Elixieren, aus den Raid Consumables Daten (einmal, sobald das Spiel sie kennt)
+local consNames
+local function consSets()
+	if consNames then return consNames end
+	local V = KeineZeitVerbrauch_Daten
+	local flask, elixir, n = {}, {}, 0
+	for _, it in pairs(V and V.items or {}) do
+		if (it.t == "flask" or it.t == "elixir") and it.b then
+			local nm = spellName(it.b)
+			if nm then
+				if it.t == "flask" then flask[nm] = true else elixir[nm] = true end
+				n = n + 1
+			end
+		end
+	end
+	if n > 0 then consNames = { flask = flask, elixir = elixir } end
+	return { flask = flask, elixir = elixir }
+end
+local function wellFed()
+	local n = spellName(19705)
+	if type(n) ~= "string" then n = GetLocale() == "deDE" and "Satt" or "Well Fed" end
+	return n
 end
 local function aurasOf(u)
 	local have = {}
@@ -2202,21 +2279,30 @@ function RC.BuffScan(force)
 	if not force and GetTime() - bscan.t < 30 then return false end
 	bscan.t = GetTime()
 	wipe(bscan.p)
-	local list = buffList()
-	local names = {}
-	for _, e in ipairs(list) do names[e.n] = namesOf(e) end
+	-- alle Buffs pruefen (auch nicht gewaehlte): Segen zaehlen in der Gruppe, egal welcher
+	local all, names = RBD.buffs or {}, {}
+	for _, e in ipairs(all) do names[e.n] = namesOf(e) end
+	local cs, fed = consSets(), wellFed()
 	for _, u in ipairs(units()) do
 		local name = nameOf(u)
 		if name and UnitExists(u) and levelOk(u) then
 			if UnitIsConnected(u) and (UnitIsVisible(u) or UnitIsUnit(u, "player")) then
 				local have, res = aurasOf(u), {}
-				for _, e in ipairs(list) do
+				for _, e in ipairs(all) do
 					local ok = false
 					for n in pairs(names[e.n]) do
 						if have[n] then ok = true break end
 					end
 					res[e.n] = ok
 				end
+				-- Flaeschchen oder zwei Elixiere, eins ist halb
+				local fl, el = false, 0
+				for n in pairs(have) do
+					if cs.flask[n] then fl = true elseif cs.elixir[n] then el = el + 1 end
+				end
+				res._flask = (fl or el >= 2) and true or (el == 1 and "half" or false)
+				res._flaskN = fl and -1 or el
+				res._food = have[fed] and true or false
 				bscan.p[name] = res
 			else
 				bscan.p[name] = false
@@ -2225,14 +2311,73 @@ function RC.BuffScan(force)
 	end
 	return true
 end
+-- Spalten wie bei Raidbuffs: ohne passende Klasse im Raid faellt ein Buff weg, Segen (und Auren, Totems je Element)
+-- sind ein Feld: so viele wie Paladine da sind, hoechstens so viele wie gewaehlt
+local function buffCols()
+	local R = rbApi()
+	local GROUP = R and R.GroupOf or {}
+	local cnt = {}
+	for _, u in ipairs(units()) do
+		if UnitExists(u) then
+			local _, c = UnitClass(u)
+			if c then cnt[c] = (cnt[c] or 0) + 1 end
+		end
+	end
+	local cols, groups = {}, {}
+	for _, e in ipairs(buffList()) do
+		local gk = GROUP[e.n]
+		-- alle gewaehlten bleiben sichtbar; kann keiner im Raid den Buff geben, wird das Feld grau und zaehlt nicht
+		local can = (cnt[e.class] or 0) > 0 and (not R or not R.TalentAvail or R.TalentAvail(e.n, e.class, "raid") ~= false)
+		if gk then
+			local g = groups[gk]
+			if not g then
+				g = { kind = "group", key = gk, e = e, sel = {}, all = {}, prov = cnt[e.class] or 0 }
+				for _, a in ipairs(RBD.buffs or {}) do
+					if GROUP[a.n] == gk then g.all[#g.all + 1] = a end
+				end
+				groups[gk] = g
+				cols[#cols + 1] = g
+			end
+			if can then g.sel[#g.sel + 1] = e end
+		else
+			cols[#cols + 1] = { kind = "buff", e = e, noGiver = not can }
+		end
+	end
+	for _, g in pairs(groups) do
+		g.need = math.min(g.prov, #g.sel)
+		g.noGiver = g.need == 0
+	end
+	local s = buffSel()
+	for _, k in ipairs(CONS) do
+		if s[k] then cols[#cols + 1] = { kind = "cons", key = k } end
+	end
+	return cols
+end
+local CONS_ICON = { _flask = 13510, _food = 13931 }
+local function consIcon(k)
+	local i = G.Call("C_Item.GetItemIconByID", CONS_ICON[k])
+	if not i then i = G.Call("GetItemIcon", CONS_ICON[k]) end
+	return i or 134400
+end
+-- Zustand einer Spalte bei einem Spieler: true, "half", false oder nil (nicht zu sehen)
+local function colState(c, res)
+	if type(res) ~= "table" then return nil end
+	if c.noGiver then return res[c.e.n] and true or "none" end
+	if c.kind == "buff" then return res[c.e.n] end
+	if c.kind == "cons" then return res[c.key] end
+	local have = 0
+	for _, a in ipairs(c.all) do if res[a.n] then have = have + 1 end end
+	if have >= c.need then return true end
+	return have > 0 and "half" or false
+end
 C_Timer.NewTicker(5, function()
 	if page:IsVisible() and state.mode == "buff" and not state.view then
 		if RC.BuffScan(false) then draw() end
 	end
 end)
--- Auswahl der Buffs
+-- Auswahl der Buffs (oben Consumables, darunter die Raidbuffs)
 local bpick = CreateFrame("Frame", nil, main, "BackdropTemplate")
-bpick:SetSize(330, 380)
+bpick:SetSize(330, 400)
 bpick:SetFrameStrata("DIALOG")
 bpick:Hide()
 G.Skin(bpick, "menu")
@@ -2250,17 +2395,20 @@ local function bpDraw()
 	if not bpick:IsShown() then return end
 	bpick.title:SetText(L.RC_BUFF_PICK_T)
 	local s, R = buffSel(), rbApi()
-	local all = RBD.buffs or {}
+	local all = {}
+	for _, k in ipairs(CONS) do all[#all + 1] = { cons = k } end
+	for _, e in ipairs(RBD.buffs or {}) do all[#all + 1] = { e = e } end
 	bpList:Set(#all, function(r, i)
-		local e = all[i]
+		local x = all[i]
+		local key = x.cons or x.e.n
 		r.hasIcon = true
-		r.icon:SetTexture(R and R.Icon and R.Icon(e) or 134400)
-		local box = s[e.n] and "|TInterface\\Buttons\\UI-CheckBox-Check:16:16|t " or "|TInterface\\Buttons\\UI-CheckBox-Up:16:16|t "
-		r.text:SetText(box .. (R and R.FullLabel and R.FullLabel(e) or e.n))
+		r.icon:SetTexture(x.cons and consIcon(x.cons) or (R and R.Icon and R.Icon(x.e) or 134400))
+		local box = s[key] and "|TInterface\\Buttons\\UI-CheckBox-Check:16:16|t " or "|TInterface\\Buttons\\UI-CheckBox-Up:16:16|t "
+		r.text:SetText(box .. (x.cons and L["RC_C" .. x.cons] or (R and R.FullLabel and R.FullLabel(x.e) or x.e.n)))
 		r.text:SetTextColor(1, 1, 1)
 		r.right:SetText("")
 		r:SetScript("OnClick", function()
-			s[e.n] = (not s[e.n]) or nil
+			s[key] = (not s[key]) or nil
 			bscan.t = 0
 			bpDraw()
 			G.Changed()
@@ -2280,13 +2428,38 @@ bpBtn:SetScript("OnShow", function(self) self:SetText(L.RC_BUFF_PICK) end)
 bpBtn:Hide()
 bpick:SetScript("OnHide", function() if RC.BuffScan(true) then draw() end end)
 RC.BuffPickBtn = bpBtn
+local function colTip(owner, c, res)
+	local R = rbApi()
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	if c.kind == "cons" then
+		GameTooltip:AddLine(L["RC_C" .. c.key], 1, 1, 1)
+		if c.key == "_flask" and type(res) == "table" then
+			local n = res._flaskN or 0
+			GameTooltip:AddLine(n < 0 and L.RC_C_HAS_FLASK or L.RC_C_ELIXIRS:format(n), 0.8, 0.8, 0.8)
+		end
+	elseif c.kind == "group" then
+		GameTooltip:AddLine(L.RC_GROUP_NEED:format(c.need, c.prov), 1, 1, 1)
+		for _, a in ipairs(c.all) do
+			local on = type(res) == "table" and res[a.n]
+			local sel = false
+			for _, x in ipairs(c.sel) do if x == a then sel = true end end
+			if on or sel then
+				GameTooltip:AddLine((R and R.FullLabel and R.FullLabel(a) or a.n), on and 0.35 or 0.6, on and 0.9 or 0.6, on and 0.35 or 0.6)
+			end
+		end
+	else
+		GameTooltip:AddLine(R and R.FullLabel and R.FullLabel(c.e) or c.e.n, 1, 1, 1)
+	end
+	if c.noGiver then GameTooltip:AddLine(L.RC_NOGIVER, 0.6, 0.6, 0.6) end
+	GameTooltip:Show()
+end
 function RC.DrawBuffs(lst, sumText, footText)
-	local list = buffList()
+	local cols = buffCols()
 	local R = rbApi()
 	footText:SetText(L.RC_BUFF_FOOT)
-	if #list == 0 then
+	if #cols == 0 then
 		sumText:SetText("")
-		lst:Set(0, function() end, L.RC_BUFF_NONE)
+		lst:Set(0, function() end, #buffList() > 0 and L.RC_BUFF_NOCLASS or L.RC_BUFF_NONE)
 		return
 	end
 	local rows = {}
@@ -2303,7 +2476,10 @@ function RC.DrawBuffs(lst, sumText, footText)
 	for _, r in ipairs(rows) do
 		local m = 0
 		if type(r.res) == "table" then
-			for _, e in ipairs(list) do if r.res[e.n] == false then m = m + 1 end end
+			for _, c in ipairs(cols) do
+				local st = colState(c, r.res)
+				if st ~= true and st ~= "none" then m = m + 1 end
+			end
 			if m == 0 then full = full + 1 end
 		else
 			m = -1
@@ -2324,24 +2500,22 @@ function RC.DrawBuffs(lst, sumText, footText)
 		r.rightPad = 0
 		local m = miss[e]
 		r.right:SetText(m == -1 and ("|cff808080" .. L.RC_NOTYET .. "|r") or (m == 0 and "|cff40ff40OK|r" or ("|cffff4040" .. m .. "|r")))
-		for k, b in ipairs(list) do
+		for k, c in ipairs(cols) do
 			local ic = rowIcon(r, k)
-			ic.icon:SetTexture(R and R.Icon and R.Icon(b) or 134400)
-			local st = type(e.res) == "table" and e.res[b.n]
-			local c = st == true and GREEN or st == false and RED or { 0.3, 0.3, 0.3 }
-			ic.bg:SetColorTexture(c[1], c[2], c[3], 1)
+			ic.icon:SetTexture(c.kind == "cons" and consIcon(c.key) or (R and R.Icon and R.Icon(c.e) or 134400))
+			local st = colState(c, e.res)
+			local col = st == true and GREEN or st == "half" and YELLOW or st == false and RED or { 0.3, 0.3, 0.3 }
+			ic.bg:SetColorTexture(col[1], col[2], col[3], 1)
 			ic.icon:SetDesaturated(st ~= true)
-			ic:SetScript("OnEnter", function(self)
-				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				GameTooltip:AddLine(R and R.FullLabel and R.FullLabel(b) or b.n, 1, 1, 1)
-				GameTooltip:Show()
-			end)
+			ic:SetAlpha(st == "none" and 0.5 or 1)
+			ic:SetScript("OnEnter", function(self) colTip(self, c, e.res) end)
 			ic:SetScript("OnClick", nil)
 			ic:Show()
 		end
 		r:SetScript("OnClick", nil)
 		r:SetScript("OnEnter", nil)
 	end, L.RC_NONE)
+end
 end
 page:SetScript("OnShow", draw)
 T.AddPage("rcheck", page, draw)
