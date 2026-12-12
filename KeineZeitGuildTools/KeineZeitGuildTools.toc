@@ -3,7 +3,7 @@
 ## Notes: Zusatz Tools im Fenster von Keine Zeit Guild: Raid Consumables, Consumables, Raidbuffs, Loot Regeln
 ## Notes-enUS: Extra tools inside the Keine Zeit Guild window: raid consumables planner, consumables supply, raid buffs, loot rules
 ## Author: JonnyDiePalme
-## Version: 1.4.5
+## Version: 1.4.6
 ## Dependencies: KeineZeitGuild
 ## OptionalDeps: OneForAll, KeineZeitGuildProfessions, Auctionator, Gargul
 ## SavedVariables: KeineZeitGuildToolsDB

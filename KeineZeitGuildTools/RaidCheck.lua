@@ -40,6 +40,8 @@ G.AddTexts({
 	RC_X_INSTEAD = " statt %s", RC_X_NONE = "keine VZ drauf", RC_X_SUM = "Zusammen ca %s", RC_X_CA = "ca %s",
 	RC_CLEAR = "Liste leeren", RC_CLEAR_TIP = "Löscht alle gescannten Spieler aus der Liste. Vorlagen und BiS VZ bleiben. Danach einfach neu scannen.", RC_CLEAR_ASK = "Alle gescannten Spieler aus dem Raid Check löschen?",
 	RC_BUFFS = "Buffs", RC_BUFF_PICK = "Buffs wählen", RC_BUFF_PICK_T = "Welche Buffs prüfen?",
+	RC_OXM_SHOW = "OXM Daten anzeigen", RC_OXM_SHOW_TIP = "Zeigt in Gear und VZ auch die Aufstellung aus OXM mit Gear und VZ, wie gescannte Spieler. Wer im Spiel neuer gescannt ist, zählt mit dem eigenen Scan. Neu holen: auf dem PC OXM Aufstellung holen, dann /reload.",
+	RC_OXM_GEAR = "Gear aus OXM, vor %s", RC_SPEC_UNKNOWN = "Skillung unbekannt", RC_LEVEL = "Stufe %d", RC_LEVEL_UNKNOWN = "Stufe unbekannt",
 	RC_BUFF_SUM = "%d von %d Spielern haben alle Buffs", RC_BUFF_WAIT = "Prüft alle 30 Sekunden, nie im Kampf.",
 	RC_BUFF_FOOT = "Grün da, gelb halb, rot fehlt, grau nicht zu sehen oder keiner im Raid kann es geben. Segen zählen pro Paladin. Alle 30 Sekunden, nie im Kampf.",
 	RC_NOGIVER = "Keiner im Raid kann das geben, zählt nicht.",
@@ -96,6 +98,8 @@ G.AddTexts({
 	RC_X_INSTEAD = " instead of %s", RC_X_NONE = "no enchant on", RC_X_SUM = "Together about %s", RC_X_CA = "about %s",
 	RC_CLEAR = "Clear list", RC_CLEAR_TIP = "Removes all scanned players from the list. Templates and BiS enchants stay. Then just scan again.", RC_CLEAR_ASK = "Remove all scanned players from the raid check?",
 	RC_BUFFS = "Buffs", RC_BUFF_PICK = "Pick buffs", RC_BUFF_PICK_T = "Which buffs to check?",
+	RC_OXM_SHOW = "Show OXM data", RC_OXM_SHOW_TIP = "Also shows the roster from OXM with gear and enchants in Gear and Ench, like scanned players. Whoever was scanned in game more recently counts with that scan. To refresh: run Get OXM roster on the PC, then /reload.",
+	RC_OXM_GEAR = "Gear from OXM, %s ago", RC_SPEC_UNKNOWN = "spec unknown", RC_LEVEL = "Level %d", RC_LEVEL_UNKNOWN = "level unknown",
 	RC_BUFF_SUM = "%d of %d players have all buffs", RC_BUFF_WAIT = "Checks every 30 seconds, never in combat.",
 	RC_BUFF_FOOT = "Green on, yellow half, red missing, grey not visible or nobody in the raid can give it. Blessings count per paladin. Every 30 seconds, never in combat.",
 	RC_NOGIVER = "Nobody in the raid can give this, does not count.",
@@ -396,10 +400,14 @@ local function levelOk(u)
 	return type(l) ~= "number" or l <= 0 or l >= maxLevel()
 end
 -- gemerkter Eintrag (ausserhalb vom Raid): mit Stufe und Gilde, falls bekannt
-local function infoOk(info)
+-- Stufe und Gilde: die aktuelle Gildenliste geht vor dem gemerkten Wert (Scans ohne Stufe, alte Scans)
+local function infoOk(info, name)
 	if type(info) ~= "table" then return true end
-	if onlyMax() and info.lvl and info.lvl < maxLevel() then return false end
-	if onlyGuild() and info.gu == false then return false end
+	local r = name and RC.Roster and RC.Roster()
+	local g = r and r[name]
+	local lvl = (g and g.lvl) or info.lvl
+	if onlyMax() and lvl and lvl < maxLevel() then return false end
+	if onlyGuild() and (info.gu == false or (name and RC.InGuild and RC.InGuild(name) == false)) then return false end
 	return true
 end
 local function readSelf()
@@ -420,12 +428,13 @@ local function guildRoster()
 	rosterT = GetTime()
 	local n = G.Call("GetNumGuildMembers")
 	if type(n) ~= "number" or n == 0 then return roster end
-	local r = {}
+	local r, got = {}, 0
 	for i = 1, n do
-		local name, _, _, _, _, _, _, _, _, _, cls = G.Call("GetGuildRosterInfo", i)
+		local name, _, _, lvl, _, _, _, _, _, _, cls = G.Call("GetGuildRosterInfo", i)
 		if type(name) == "string" and not (G.Secret and G.Secret(name)) then
 			name = short(name)
-			r[name] = { full = name, cls = cls }
+			r[name] = { full = name, cls = cls, lvl = type(lvl) == "number" and lvl > 0 and lvl or nil }
+			got = got + 1
 			local first = name:match("^(%S+)%s")
 			if first then
 				-- gleicher Vorname zweimal: nur mit passender Klasse eindeutig
@@ -435,6 +444,8 @@ local function guildRoster()
 		end
 	end
 	roster = r
+	-- nur wenn wirklich alle Mitglieder drin sind (auch die offline), darf "nicht in der Gilde" gelten
+	RC.rosterFull = got >= n
 	return roster
 end
 -- voller Name einer Einheit, nil wenn nicht in der Gilde
@@ -454,6 +465,15 @@ fullName = function(u)
 	return nil
 end
 RC.FullName = fullName
+RC.Roster = guildRoster
+-- in der Gilde? true, false (sicher nicht) oder nil (Gildenliste nicht vollstaendig)
+function RC.InGuild(name)
+	local r = guildRoster()
+	if not name or not next(r) then return nil end
+	if r[name] then return true end
+	if RC.rosterFull then return false end
+	return nil
+end
 -- Standard nur im Schlachtzug. Mit der Einstellung "Auch in Gruppen" auch in einer 5er Gruppe,
 -- allein dann du selbst und dein Ziel (zum Ausprobieren)
 local function partyOk()
@@ -679,7 +699,7 @@ local function storeRemote(x)
 	if old and (old.t or 0) > x.t then return false end
 	local e = old
 	if not (old and old.t == x.t and old.src == "a") then
-		e = { c = x.c or (old and old.c), t = x.t, g = {}, src = "a", gu = true,
+		e = { c = x.c or (old and old.c), t = x.t, g = {}, src = "a", gu = RC.InGuild(x.name) ~= false,
 			tree = (x.tree and x.tree > 0) and x.tree or (old and old.tree),
 			lvl = (x.lvl and x.lvl > 0) and x.lvl or (old and old.lvl) }
 		d.p[x.name] = e
@@ -704,7 +724,8 @@ local function sendSelf()
 	local _, cls = UnitClass("player")
 	local okT, tree = pcall(readTree, false)
 	local info = { c = cls, lvl = UnitLevel("player"), tree = okT and tree or nil, t = stamp(), g = readGear("player") }
-	local name = fullName("player") or short(UnitName("player"))
+	-- nur wer in der Gilde ist, schickt sein Gear
+	local name = fullName("player")
 	if not name then return end
 	local parts = encode(name, info)
 	-- gleiches Gear vor kurzem schon geschickt: nicht nochmal (Zeit und Stand zaehlen dabei nicht)
@@ -767,7 +788,9 @@ local function onMsg(kind, payload, sender)
 			rcomm.Send("A", sender, "GUILD", true)
 			local cut = stamp() - DAY
 			for name, info in pairs(d.p) do
-				if type(info) == "table" and info.g and (info.t or 0) > cut and (have[name] or 0) < info.t then
+				-- nur Gilde und volle Stufe weitergeben, keine Twinks von ausserhalb
+				if type(info) == "table" and info.g and (info.t or 0) > cut and (have[name] or 0) < info.t
+					and info.gu ~= false and RC.InGuild(name) ~= false and not (info.lvl and info.lvl < maxLevel()) then
 					for _, part in ipairs(encode(name, info)) do rcomm.Send("D", part, "WHISPER", true, sender) end
 				end
 			end
@@ -1209,7 +1232,7 @@ scanBtn:SetPoint("TOPLEFT", 10, -10)
 if G.FitText then G.FitText(scanBtn) end
 G.Tip(scanBtn, function() return L.RC_SCAN_TIP end)
 local scanPop = CreateFrame("Frame", nil, main, "BackdropTemplate")
-scanPop:SetSize(250, 144)
+scanPop:SetSize(250, 168)
 scanPop:SetPoint("TOPLEFT", scanBtn, "BOTTOMLEFT", 0, -4)
 scanPop:SetFrameStrata("DIALOG")
 scanPop:Hide()
@@ -1231,6 +1254,7 @@ end
 local cMax = popCheck("onlyMax", -8, "RC_ONLY_MAX")
 local cGuild = popCheck("onlyGuild", -32, "RC_ONLY_GUILD")
 local cAuto = popCheck("auto", -56, "RC_AUTO", "RC_AUTO_TIP")
+scanPop.oxm = popCheck("oxmShow", -80, "RC_OXM_SHOW", "RC_OXM_SHOW_TIP")
 local scanNow = G.MakeButton(scanPop, 230, 22)
 scanNow:SetPoint("BOTTOMLEFT", 10, 10)
 local askBtn = G.MakeButton(scanPop, 230, 22)
@@ -1259,6 +1283,13 @@ scanPop:SetScript("OnShow", function()
 		c.text:SetText(L[c.label])
 		c:SetChecked(d[c.key] ~= false)
 	end
+	-- OXM Daten: nur sichtbar, wenn das lokale Extern Addon eine Aufstellung hat, Standard aus
+	scanPop.oxm.text:SetText(L[scanPop.oxm.label])
+	scanPop.oxm:SetChecked(d.oxmShow == true)
+	local has = type(KeineZeitGuildExtern_OXMRoster) == "table"
+	scanPop.oxm:SetShown(has)
+	scanPop.oxm.text:SetShown(has)
+	scanPop:SetHeight(has and 168 or 144)
 	scanNow:SetText(L.RC_SCAN_NOW)
 	RC.AskShow()
 end)
@@ -1907,7 +1938,8 @@ end
 
 local function drawPlayer(name)
 	local d = db()
-	local info = d and d.p[name]
+	-- gescannt oder Gear aus OXM, das neuere
+	local info = d and (RC.BestInfo and RC.BestInfo(name) or d.p[name])
 	if not info then state.view = nil return false end
 	list:Shown(false)
 	sum:SetText("")
@@ -1939,6 +1971,25 @@ local function drawPlayer(name)
 		title = (G.ClassHex and G.ClassHex(info.c) or "") .. name .. "|r",
 		enchOk = function(id, e) return actual[id] ~= nil and (e == 0 or actual[id] == e) end,
 	})
+	-- unter dem Namen: Klasse und Skillung (aus den Talenten beim Scannen oder aus OXM)
+	if doll.title then
+		if not doll.rcSpec then
+			doll.rcSpec = doll.title:GetParent():CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			doll.rcSpec:SetPoint("TOP", doll.title, "BOTTOM", 0, -3)
+		end
+		local tn = info.tree and treeName(info.c, info.tree)
+		doll.rcSpec:SetText("|cffb0b0b0" .. className(info.c) .. ", " .. (tn or L.RC_SPEC_UNKNOWN) .. "|r")
+		doll.rcSpec:Show()
+		-- darunter die Stufe: aktuelle Gildenliste, sonst gemerkt
+		if not doll.rcLvl then
+			doll.rcLvl = doll.title:GetParent():CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			doll.rcLvl:SetPoint("TOP", doll.rcSpec, "BOTTOM", 0, -2)
+		end
+		local r = RC.Roster and RC.Roster()
+		local lvl = (r and r[name] and r[name].lvl) or info.lvl
+		doll.rcLvl:SetText("|cffb0b0b0" .. (lvl and L.RC_LEVEL:format(lvl) or L.RC_LEVEL_UNKNOWN) .. "|r")
+		doll.rcLvl:Show()
+	end
 	foot:SetText(L.RC_AGO:format(ago(info.t)))
 	return true
 end
@@ -2006,12 +2057,19 @@ local function draw()
 			local name = nameOf(u)
 			if name and UnitExists(u) and levelOk(u) then
 				local _, cls = UnitClass(u)
-				rows[#rows + 1] = { name = name, cls = cls, info = d.p[name] }
+				rows[#rows + 1] = { name = name, cls = cls, info = RC.BestInfo and RC.BestInfo(name) or d.p[name] }
 			end
 		end
 	else
+		-- gemerkte Spieler, mit Haken OXM Daten dazu (das neuere Gear zaehlt)
+		local seen = {}
 		for name, info in pairs(d.p) do
-			if infoOk(info) then rows[#rows + 1] = { name = name, cls = info.c, info = info } end
+			seen[name] = true
+			local best = RC.BestInfo and RC.BestInfo(name) or info
+			if infoOk(info, name) and infoOk(best, name) then rows[#rows + 1] = { name = name, cls = best.c, info = best } end
+		end
+		for name, info in pairs(RC.OxmInfos and RC.OxmInfos() or {}) do
+			if not seen[name] and infoOk(info, name) then rows[#rows + 1] = { name = name, cls = info.c, info = info } end
 		end
 	end
 	local tOk, tAll, complete, unscanned = 0, 0, 0, 0
@@ -2178,7 +2236,7 @@ local function draw()
 			GameTooltip:AddLine(e.name, classColor(e.cls))
 			local p, how = RC.PresetFor(e.name, info)
 			GameTooltip:AddLine(L.RC_PRESET:format(p and p.label or (how == "any" and L.RC_ANY or L.RC_NOPRESET)), 0.8, 0.8, 0.8)
-			if info and info.t then GameTooltip:AddLine(L.RC_SCANNED:format(ago(info.t)), 0.6, 0.6, 0.6) end
+			if info and info.t then GameTooltip:AddLine((info.src == "oxm" and L.RC_OXM_GEAR or L.RC_SCANNED):format(ago(info.t)), 0.6, 0.6, 0.6) end
 			GameTooltip:AddLine(L.RC_TIP_CLICK, 0.5, 0.8, 1)
 			GameTooltip:Show()
 		end)
@@ -2515,6 +2573,65 @@ function RC.DrawBuffs(lst, sumText, footText)
 		r:SetScript("OnClick", nil)
 		r:SetScript("OnEnter", nil)
 	end, L.RC_NONE)
+end
+end
+------------------------------------------------------------
+-- OXM Daten: die Aufstellung aus OXM mit Gear und VZ. Die Daten holt ein Script auf dem PC
+-- (zusatz tools, OXM Aufstellung holen) ins lokale Addon KeineZeitGuildExtern. Nichts davon kommt ins Paket.
+-- Mit Haken unter Scannen erscheinen sie in Gear und VZ wie gescannte Spieler
+------------------------------------------------------------
+do -- eigener Block, sonst zu viele lokale Namen in der Datei
+local function oxm()
+	local d = db()
+	local x = KeineZeitGuildExtern_OXMRoster
+	if not (d and d.oxmShow) then return nil end
+	return type(x) == "table" and type(x.members) == "table" and x or nil
+end
+-- Spec aus OXM zum Talentbaum (Reihenfolge wie im Spiel), damit die eigenen BiS VZ Listen greifen
+local TREES = {
+	WARRIOR = { "arms", "fury", "prot" }, PALADIN = { "holy", "prot", "retri" }, HUNTER = { "beast", "marks", "surv" },
+	ROGUE = { "assa", "combat", "sub" }, PRIEST = { "disc", "holy", "shadow" }, SHAMAN = { "elem", "enh", "resto" },
+	MAGE = { "arcane", "fire", "frost" }, WARLOCK = { "affl", "demo", "destr" }, DRUID = { "bal", "feral|guardian|bear|cat", "resto" },
+}
+local function treeOf(cls, spec)
+	local s = (spec or ""):lower()
+	for i, pat in ipairs(TREES[cls] or {}) do
+		for p in pat:gmatch("[^|]+") do
+			if s:find(p, 1, true) then return i end
+		end
+	end
+	return nil
+end
+-- Gear aus OXM als Eintrag wie ein Scan: { c, tree, g = { [Platz] = { Item, VZ } }, t, src = "oxm" }
+local cache
+function RC.OxmInfos()
+	local x = oxm()
+	if not x then return {} end
+	if cache and cache.x == x then return cache.p end
+	local p = {}
+	for _, m in ipairs(x.members) do
+		local name, cls, spec, gear, gt, lvl = m[1], m[2], m[3], m[6], m[7], m[8]
+		if type(name) == "string" and type(gear) == "table" and next(gear) then
+			local g = {}
+			for slot, v in pairs(gear) do
+				if type(slot) == "number" and slot >= 1 and slot <= 18 and type(v) == "table" and v[1] then
+					g[slot] = { v[1], (v[2] and v[2] > 0) and v[2] or nil }
+				end
+			end
+			p[name] = { c = cls, tree = treeOf(cls, spec), g = g, t = (type(gt) == "number" and gt > 0) and gt or x.t, src = "oxm",
+				lvl = (type(lvl) == "number" and lvl > 0) and lvl or nil, gu = true }
+		end
+	end
+	cache = { x = x, p = p }
+	return p
+end
+-- gescannt oder aus OXM: das neuere zaehlt (OXM nur mit Haken)
+function RC.BestInfo(name)
+	local d = db()
+	local mine = d and d.p[name]
+	local ox = RC.OxmInfos()[name]
+	if mine and mine.g and (not ox or (mine.t or 0) >= (ox.t or 0)) then return mine end
+	return ox or mine
 end
 end
 page:SetScript("OnShow", draw)

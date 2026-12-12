@@ -148,6 +148,14 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.4.6",
+		de = {
+			"Kleine Fehler behoben",
+		},
+		en = {
+			"Small bug fixes",
+		},
+	},
 	{ "1.4.5",
 		de = {
 			"Berufe: Lehrer Symbol oben rechts am Rezept. Es zeigt, welcher Lehrer das Rezept lehrt und wo er steht (nur deine Fraktion), ein Klick markiert ihn auf der Karte. Das Addon liest einen Lehrer, sobald jemand aus der Gilde sein Fenster öffnet, egal welche Filter an sind, und teilt das sparsam mit der Gilde",
