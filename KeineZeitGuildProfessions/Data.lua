@@ -27,6 +27,11 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		db.trainer = db.trainer or {} -- Rezepte vom Berufslehrer: Linie -> { [Rezept] = { [Lehrer] = true } }
 		db.tnpc = db.tnpc or {}       -- Lehrer: NPC Nummer -> { n = Name, z = Gebiet, x, y }
 		NS.db = db
+		-- F5: Berufsnamen kommen in der Sprache des Spiels. Andere Sprache: einmal neu holen
+		local lang = GetLocale and GetLocale() or "x"
+		if db.namesLang ~= lang then
+			db.names, db.namesLang = {}, lang
+		end
 		-- Umbauten der gespeicherten Daten der Reihe nach, jeder genau einmal.
 		-- Die Aufteilung nach Gilden (NS.MigrateGuilds) braucht die Gilde und laeuft darum spaeter
 		local MIGRATIONS = {

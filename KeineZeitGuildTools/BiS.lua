@@ -82,6 +82,8 @@ function B.Own()
 	b.msSpec = b.msSpec or 1
 	if b.hint == nil then b.hint = true end
 	b.bank = b.bank or {}
+	-- 1.5.0: ein offener Vorschlag aus der Zukunft stammt aus einer Faelschung
+	if b.pending and (b.pending.t or 0) > G.Now() + 300 then b.pending = nil end
 	-- Plaetze ohne Verzauberung (Schultern): alte Eintraege weg
 	for slot in pairs(B.NO_ENCH) do
 		b.ms.e[slot] = nil
@@ -110,13 +112,46 @@ local function adb()
 			end
 		end
 	end
+	-- 1.5.0: einmal aufraeumen, was aus gefaelschten Nachrichten stammen kann: Staende aus der Zukunft,
+	-- Rang Einstellungen ausserhalb von 0 bis 9
+	if not a.fix150 then
+		a.fix150 = true
+		local limit = G.Now() + 300
+		for _, list in pairs(a.g) do
+			if type(list) == "table" then
+				for n, r in pairs(list) do
+					if type(r) ~= "table" or (r.u or 0) > limit then
+						list[n] = nil
+					elseif r.pend and (r.pend.t or 0) > limit then
+						r.pend = nil
+					end
+				end
+			end
+		end
+		for _, t in ipairs({ a.rank, a.gearRank or {} }) do
+			for g, n in pairs(t) do
+				if type(n) ~= "number" or n < 0 or n > 9 then t[g] = nil end
+			end
+		end
+	end
 	return a
 end
 B.Account = adb
+-- Gilde als Schluessel mit Realm und Fraktion (ab 1.5.0), nur zum Speichern
 function B.Guild()
-	local g = GetGuildInfo and GetGuildInfo("player")
-	if type(g) == "string" and g ~= "" and not secret(g) then return g end
-	return nil
+	return G.CurGuild and G.CurGuild() or nil
+end
+-- 1.5.0: BiS Listen, Raid Check und Loot Verlauf ziehen vom Gildennamen zum Schluessel um
+if G.OnGuildKey then
+	G.OnGuildKey(function(name, key)
+		local d = KeineZeitGuildToolsDB
+		if not d then return false end
+		local a = d.bis or {}
+		for _, t in ipairs({ a.g, a.rank, a.gearRank, d.rcheck and d.rcheck.rank, d.lootlog and d.lootlog.rank }) do
+			G.MoveKey(t, name, key)
+		end
+		return true
+	end)
 end
 -- Listen aller Spieler dieser Gilde (nur bei Offizieren gefuellt)
 function B.Players()
@@ -168,12 +203,10 @@ function B.CanSeeGear()
 	return r <= B.GearRank() or B.IsOfficer()
 end
 -- Rang eines Gildies aus der Gildenliste (nil, wenn nicht gefunden)
+-- P6: aus der gemeinsamen Gildenliste (Grundfenster), nicht jedes Mal die ganze Liste durchsuchen
 function B.RankOf(name)
-	if not GetNumGuildMembers or not GetGuildRosterInfo or type(name) ~= "string" then return nil end
-	for i = 1, (GetNumGuildMembers() or 0) do
-		local nm, _, ri = GetGuildRosterInfo(i)
-		if type(nm) == "string" and not secret(nm) and G.Short(nm) == name then return ri end
-	end
+	if type(name) ~= "string" then return nil end
+	if G.GuildRank then return G.GuildRank(name) end
 	return nil
 end
 function B.MyRank()
@@ -287,6 +320,16 @@ end
 function B.EnchOk(id, ench)
 	return B.ItemEnchants(id)[ench] == true
 end
+-- ist die Verzauberung auf dem, was ich an diesem Platz gerade trage (auch wenn es noch nicht das BiS Item ist)
+function B.EnchOnSlot(slot, ench)
+	if not slot or not ench then return false end
+	local _, e = B.LinkEnchant(G.Call("GetInventoryItemLink", "player", slot))
+	return e == ench
+end
+-- eigene Ansicht: BiS Item hat sie, oder das angezogene Item am selben Platz
+function B.EnchOkOwn(id, ench, slot)
+	return B.EnchOk(id, ench) or B.EnchOnSlot(slot, ench)
+end
 -- was von den eigenen Listen schon da ist
 local function ownHave()
 	local o = B.Own()
@@ -353,6 +396,16 @@ local function ownIE()
 			end
 		end
 	end
+	-- was am selben Platz gerade angezogen ist, zaehlt auch (die Verzauberung ist schon da)
+	for _, l in ipairs({ o.ms, o.os }) do
+		for slot, id in pairs(l.s) do
+			local e = l.e[slot]
+			if e and B.EnchOnSlot(slot, e) then
+				out[id] = out[id] or {}
+				out[id][e] = true
+			end
+		end
+	end
 	return out
 end
 local function encIE(t)
@@ -397,7 +450,9 @@ local function decHist(text)
 	for part in (text or ""):gmatch("[^,]+") do
 		local t, w, l, s, o, n, k = part:match("^(%w+)/([^/]*)/([mo])/(%w+)/(%w+)/(%w+)/?(e?)$")
 		if t then
-			out[#out + 1] = { t = from36(t), w = w, l = l, s = from36(s), o = from36(o), n = from36(n), k = k ~= "" and k or nil }
+			if #out < 200 then
+				out[#out + 1] = { t = from36(t), w = clean(w), l = l, s = from36(s), o = from36(o), n = from36(n), k = k ~= "" and k or nil }
+			end
 		end
 	end
 	return out
@@ -431,13 +486,15 @@ local function decRecord(text)
 	local f = {}
 	for part in (text .. "~"):gmatch("(.-)~") do f[#f + 1] = part end
 	if #f < 10 or not G.ValidName(f[1]) then return nil end
-	local r = { class = f[2] ~= "" and f[2] or nil, u = from36(f[3]), msName = f[4], osName = f[5],
+	-- S8: Texte gesaeubert, Klasse nur als Wort aus Grossbuchstaben
+	local cls = f[2]:match("^%u+$") and #f[2] <= 12 and f[2] or nil
+	local r = { class = cls, u = from36(f[3]), msName = clean(f[4]), osName = clean(f[5]),
 		ms = decList(f[6]), os = decList(f[7]), have = decHave(f[8]), hist = decHist(f[9]), noAddon = f[10] == "1" }
 	-- ab 1.4.0: Verzauberungen auf den angezogenen Items ("e" davor, damit auch "keine" ankommt)
 	if f[12] and f[12]:sub(1, 1) == "i" then r.ie = decIE(f[12]:sub(2)) end
 	if f[11] and f[11] ~= "" then
 		local l, by, t, list = f[11]:match("^([mo]);([^;]*);(%w+);(.*)$")
-		if l then r.pend = { l = l, by = by, t = from36(t), list = decList(list) } end
+		if l then r.pend = { l = l, by = clean(by), t = from36(t), list = decList(list) } end
 	end
 	return f[1], r
 end
@@ -464,8 +521,13 @@ end
 -- Austausch
 ------------------------------------------------------------
 local comm
+-- Liste eines Spielers: steckt fuer denselben Spieler und Weg schon eine aeltere in der Schlange
+-- (zum Beispiel waehrend eines Raids), nimmt die neue ihren Platz ein, die neue enthaelt alles
 local function send(kind, payload, chan, target)
-	if comm then comm.Send(kind, payload, chan, false, target) end
+	if not comm then return end
+	local key
+	if kind == "L" then key = "L" .. (payload:match("^([^~]+)~") or "") .. "|" .. (chan or "") .. "|" .. (target or "") end
+	comm.Send(kind, payload, chan, false, target, nil, key)
 end
 local sendTimer
 -- eigene Listen an die Offiziere, die online sind (gebuendelt, damit mehrere Aenderungen eine Nachricht sind)
@@ -496,12 +558,17 @@ function B.SendRank()
 	local a, g = adb(), B.Guild()
 	if a and g and a.gearRank and a.gearRank[g] then send("G", tostring(a.gearRank[g]), "GUILD") end
 end
--- Rang Einstellungen nur von Offizieren annehmen
+-- S3: Rang Einstellungen nur von Gildenleitung und dem Rang darunter laut Gildenliste. Fehlt die Liste noch, gilt nichts
 local function fromOfficer(sender, chan)
 	if chan ~= "GUILD" then return false end
 	local r = B.RankOf(sender)
-	return r == nil or r <= B.Threshold()
+	return r ~= nil and r <= 1
 end
+local function validRank(n)
+	return type(n) == "number" and n >= 0 and n <= B.MaxRank() and n == math.floor(n)
+end
+-- Stand aus der Zukunft: falsche Uhr oder Faelschung, zaehlt nie
+local function future(t) return (t or 0) > now() + 300 end
 -- Stand eines Datensatzes: Daten des Spielers (u) oder ein Vorschlag eines Offiziers, was neuer ist
 local function ver(r) return math.max(r.u or 0, r.pend and r.pend.t or 0) end
 B.Ver = ver
@@ -523,7 +590,8 @@ function B.Store(name, rec, fromPlayer)
 		if fromPlayer then
 			if (rec.u or 0) <= (old.u or 0) then return false end
 			if old.pend and (rec.u or 0) <= (old.pend.t or 0) then rec.pend = old.pend end
-		elseif ver(rec) <= ver(old) then
+		elseif ver(rec) < ver(old) or (ver(rec) == ver(old) and (rec.u or 0) <= (old.u or 0)) then
+			-- gleicher Vorschlag, aber neuere eigene Liste des Spielers: die nehmen (sonst blieb sie aus)
 			return false
 		end
 	end
@@ -538,11 +606,15 @@ local function handler(kind, payload, sender, chan)
 	if kind == "L" then
 		local name, rec = decRecord(payload)
 		if not name or not B.IsOfficer() then return end
+		if future(rec.u) or (rec.pend and future(rec.pend.t)) then return end
 		-- direkt vom Spieler: nur seine eigenen Listen, ohne Vorschlaege
 		local direct = chan == "WHISPER"
 		if direct then
 			if name ~= sender then return end
 			rec.pend = nil
+		elseif chan ~= "OFFICER" then
+			-- S2: weitergegebene Listen (auch fremde, mit Vorschlag) nur ueber den Offizierskanal
+			return
 		end
 		if B.Store(name, rec, direct) and direct then
 			send("L", encRecord(name, B.Players()[name]), "OFFICER")
@@ -571,10 +643,12 @@ local function handler(kind, payload, sender, chan)
 		-- einmal zurueck, damit der andere auch schickt, was mir fehlt
 		if GetTime() - lastSummary > 60 then B.SendSummary() end
 	elseif kind == "P" then
-		-- Vorschlag eines Offiziers fuer meine Liste
+		-- Vorschlag eines Offiziers fuer meine Liste. S4: nur von jemandem, der laut Gildenliste Offizier ist
 		if chan ~= "WHISPER" then return end
+		local sr = B.RankOf(sender)
+		if sr == nil or sr > B.Threshold() then return end
 		local l, t, list = payload:match("^([mo]);(%w+);(.*)$")
-		if not l then return end
+		if not l or future(from36(t)) then return end
 		local o = B.Own()
 		-- schon entschieden (zb ueber einen anderen Char auf dem gleichen Konto): nicht nochmal
 		if (o.pendDone or 0) >= from36(t) then return end
@@ -584,14 +658,14 @@ local function handler(kind, payload, sender, chan)
 	elseif kind == "R" then
 		local n = tonumber(payload)
 		local a, g = adb(), B.Guild()
-		if n and a and g and fromOfficer(sender, chan) then
+		if validRank(n) and a and g and fromOfficer(sender, chan) then
 			a.rank[g] = n
 			G.Changed()
 		end
 	elseif kind == "G" then
 		local n = tonumber(payload)
 		local a, g = adb(), B.Guild()
-		if n and a and g and fromOfficer(sender, chan) then
+		if validRank(n) and a and g and fromOfficer(sender, chan) then
 			a.gearRank = a.gearRank or {}
 			a.gearRank[g] = n
 			G.Changed()
@@ -1140,7 +1214,8 @@ local function itemFromLink(link)
 	if type(link) ~= "string" or secret(link) then return nil end
 	return tonumber(link:match("item:(%d+)"))
 end
-function B.OnDrops(ids)
+-- lead: ich verteile gerade (Pluendermeister oder habe den Wurf in Gargul gestartet)
+function B.OnDrops(ids, lead)
 	local fresh = {}
 	local t = GetTime()
 	for _, id in ipairs(ids) do
@@ -1150,9 +1225,9 @@ function B.OnDrops(ids)
 		end
 	end
 	if #fresh == 0 then return end
-	-- Offiziere: wer braucht es
+	-- wer braucht es: nur beim Offizier, der gerade verteilt. Alle anderen sehen nur ihren eigenen Hinweis
 	local a = adb()
-	if B.IsOfficer() and T.Enabled("bisl") and a and a.popup and B.ShowDrops then
+	if lead and B.IsOfficer() and T.Enabled("bisl") and a and a.popup and B.ShowDrops then
 		local rows = {}
 		for _, id in ipairs(fresh) do
 			local need, has = B.WhoNeeds(id)
@@ -1169,6 +1244,13 @@ function B.OnDrops(ids)
 		end
 	end
 end
+-- bin ich Pluendermeister?
+local function iAmLooter()
+	local method, partyIdx, raidIdx = G.Call("GetLootMethod")
+	if method ~= "master" then return false end
+	if raidIdx then return G.Call("UnitIsUnit", "raid" .. raidIdx, "player") and true or false end
+	return partyIdx == 0
+end
 local function onLootOpened()
 	local ids = {}
 	local n = G.Call("GetNumLootItems") or 0
@@ -1176,16 +1258,19 @@ local function onLootOpened()
 		local id = itemFromLink(G.Call("GetLootSlotLink", i))
 		if id then ids[#ids + 1] = id end
 	end
-	B.OnDrops(ids)
+	B.OnDrops(ids, iAmLooter())
 end
 local function hookGargul()
 	local GL = _G.Gargul
 	if B.gargul or type(GL) ~= "table" or not GL.Events or type(GL.Events.register) ~= "function" then return end
 	B.gargul = true
 	pcall(GL.Events.register, GL.Events, "KeineZeitBiSRollStart", "GL.ROLLOFF_STARTED", function()
-		local cur = GL.RollOff and GL.RollOff.CurrentRollOff
+		local ro = GL.RollOff
+		local cur = ro and ro.CurrentRollOff
 		local id = cur and (tonumber(cur.itemID) or itemFromLink(cur.itemLink))
-		if id then B.OnDrops({ id }) end
+		local ok, mine = false, false
+		if ro and type(ro.startedByMe) == "function" then ok, mine = pcall(ro.startedByMe, ro) end
+		if id then B.OnDrops({ id }, ok and mine and true or false) end
 	end)
 end
 
@@ -1244,6 +1329,14 @@ ev:SetScript("OnEvent", function(_, event, a1)
 			B.SendOwn(1)
 		end)
 		C_Timer.After(5, hookGargul)
+		-- Offiziere gleichen alle 30 Minuten kurz ab (eine Nachricht), so holt jeder nach, was er verpasst hat
+		local function loop()
+			C_Timer.After(1800 + math.random(0, 300), function()
+				if not (G.InInstance and G.InInstance()) and GetTime() - lastSummary > 600 then pcall(B.SendSummary) end
+				loop()
+			end)
+		end
+		loop()
 	elseif event == "LOOT_OPENED" then
 		pcall(onLootOpened)
 	elseif event == "START_LOOT_ROLL" then

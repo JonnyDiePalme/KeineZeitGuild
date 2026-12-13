@@ -581,7 +581,7 @@ local function drawGuildMenu()
 			b:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 22)
 			gmRows[i] = b
 		end
-		b:SetText(g .. (g == cur and ("  " .. L.GUILD_NOW) or ""))
+		b:SetText(NS.GuildLabel(g) .. (g == cur and ("  " .. L.GUILD_NOW) or ""))
 		b:SetActive(g == view)
 		b:SetScript("OnClick", function()
 			guildMenu:Hide()
@@ -767,8 +767,8 @@ refresh = function()
 	-- immer da, sobald man eine Gilde kennt
 	guildBtn:SetShown(#guilds > 0)
 	if #guilds > 0 then
-		local v = NS.ViewGuild() or "?"
-		guildBtn:SetText(L.GUILD_VIEW:format(v))
+		local v = NS.ViewGuild()
+		guildBtn:SetText(L.GUILD_VIEW:format(v and NS.GuildLabel(v) or "?"))
 		-- eine andere Gilde als die aktuelle anschauen: Knopf leuchtet
 		guildBtn:SetActive(v ~= NS.CurGuild())
 	end

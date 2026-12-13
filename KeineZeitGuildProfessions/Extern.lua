@@ -127,8 +127,8 @@ end
 local comm
 local lastS = {}          -- Stand -> Zeit, zuletzt in der Gilde gemeldet
 local pending             -- laufender Abgleich { from, t, index, want, got }
-local function send(kind, payload, chan, target)
-	if comm then comm.Send(kind, payload, chan, false, target) end
+local function send(kind, payload, chan, target, stale, key)
+	if comm then comm.Send(kind, payload, chan, false, target, stale, key) end
 end
 
 local function announce()
@@ -211,13 +211,19 @@ local function finish()
 	end)
 end
 
+-- S1: einen neuen Stand holt man nur vom Besitzer oder von der Gildenleitung und dem Rang darunter.
+-- Ein Stand aus der Zukunft (falsche Uhr oder Faelschung) zaehlt nie
+local function trusted(sender)
+	return sender == OWNER or (NS.IsHighRank and NS.IsHighRank(sender)) or false
+end
+local function future(t) return t > NS.Now() + 300 end
 local handlers = {}
 handlers.S = function(payload, sender)
 	local t = from36(payload)
 	local s = store()
-	if not s then return end
+	if not s or future(t) then return end
 	lastS[t] = GetTime()
-	if t > (s.t or 0) then
+	if t > (s.t or 0) and trusted(sender) then
 		-- neuer Stand: Index holen, wenn nicht schon ein Abgleich laeuft
 		if pending and GetTime() - pending.started < 600 then return end
 		pending = { from = sender, t = t, started = GetTime(), index = nil, want = {}, got = 0 }
@@ -235,11 +241,14 @@ handlers.I = function(payload, sender)
 	if not s or (s.t or 0) == 0 then return end
 	local list = {}
 	for name, c in pairs(s.chars) do list[#list + 1] = name .. "," .. to36(c.synced or 0) end
-	send("X", to36(s.t) .. "|" .. table.concat(list, ";"), "WHISPER", sender)
+	-- die Liste geht an alle: wer gerade abgleicht, nimmt sie mit. Fragen mehrere, solange sie noch
+	-- in der Schlange steckt, geht sie trotzdem nur einmal raus (alte Versionen nehmen das auch an)
+	send("X", to36(s.t) .. "|" .. table.concat(list, ";"), "GUILD", nil, nil, "X" .. to36(s.t))
 end
 handlers.X = function(payload, sender)
 	local p = pending
-	if not p or p.from ~= sender then return end
+	-- die Liste geht an alle: wer sie schon hat, braucht sie nicht nochmal
+	if not p or p.index or p.from ~= sender or not trusted(sender) then return end
 	local t, body = payload:match("^(%w+)|(.*)$")
 	if not t or from36(t) ~= p.t then return end
 	local s = store()
@@ -263,17 +272,28 @@ handlers.X = function(payload, sender)
 		send("W", table.concat(want, ";"), "WHISPER", sender)
 	end
 end
+-- Die Daten gehen einmal an alle statt einzeln an jeden, der fragt: wer gerade abgleicht, nimmt sie mit.
+-- Steckt ein Char noch in der Schlange, kommt er nicht nochmal dazu (alte Versionen nehmen das auch an)
+local queuedC = {}
 handlers.W = function(payload, sender)
 	local s = store()
 	if not s then return end
 	for name in payload:gmatch("[^;]+") do
-		local enc = encodeChar(s, name)
-		if enc then send("C", enc, "WHISPER", sender) end
+		local key = name .. "@" .. (s.t or 0)
+		if not queuedC[key] then
+			local enc = encodeChar(s, name)
+			if enc then
+				queuedC[key] = true
+				-- kurz bevor das erste Stueck rausgeht: ab jetzt wieder senden, wenn noch jemand fragt
+				send("C", enc, "GUILD", nil, function() queuedC[key] = nil return false end)
+			end
+		end
 	end
 end
 handlers.C = function(payload, sender)
 	local p = pending
-	if not p or p.from ~= sender then return end
+	-- gleicher Stand von jemand anderem aus der Gildenleitung zaehlt auch (es geht an alle)
+	if not p or not p.want or not trusted(sender) then return end
 	local t, name, c = decodeChar(payload)
 	if not t or t ~= p.t or not p.want[name] then return end
 	local s = store()
@@ -290,6 +310,12 @@ end
 
 function NS.StartExtern()
 	if comm then return end
+	-- einmal aufraeumen: ein Stand aus der Zukunft stammt aus einer Faelschung, dann alles verwerfen
+	for _, s in pairs(NS.db and NS.db.ext or {}) do
+		if type(s) == "table" and (s.t or 0) > NS.Now() + 300 then
+			s.t, s.origin, s.chars = 0, nil, {}
+		end
+	end
 	comm = NS.NewComm(PREFIX, dispatch, { whisper = true })
 	-- nach dem Einloggen: eigene Datei uebernehmen (nur der Besitzer) und den Stand melden, leicht versetzt
 	C_Timer.After(30 + math.random() * 60, function()
@@ -300,7 +326,14 @@ function NS.StartExtern()
 	-- haengen gebliebener Abgleich: nach 10 Minuten verwerfen, beim naechsten Melden geht es weiter
 	local function loop()
 		C_Timer.After(120, function()
-			if pending and GetTime() - pending.started > 600 then pending = nil end
+			if pending and GetTime() - pending.started > 600 then
+				pending = nil
+				-- nicht einfach aufgeben (zum Beispiel war der Besitzer im Raid und hat nichts geschickt):
+				-- etwas spaeter den eigenen Stand melden, dann meldet sich wer Neueres hat und es geht weiter
+				C_Timer.After(30 + math.random() * 240, function()
+					if not pending and IsInGuild() then announce() end
+				end)
+			end
 			loop()
 		end)
 	end

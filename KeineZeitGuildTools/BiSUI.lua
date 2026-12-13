@@ -365,7 +365,7 @@ local function makeDoll(parent)
 			b.enchMiss = nil
 			if o.enchOk and id and ench and not B.NO_ENCH[s] then
 				en = en + 1
-				b.enchMiss = not o.enchOk(id, ench)
+				b.enchMiss = not o.enchOk(id, ench, s)
 				if not b.enchMiss then eh = eh + 1 else missing[#missing + 1] = { s = s, e = ench } end
 			end
 			if b.enchMiss then b.dot:SetVertexColor(1, 0.35, 0.35) else b.dot:SetVertexColor(1, 1, 1) end
@@ -1220,7 +1220,7 @@ local function drawProp()
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	end, L.BIS_PROP_EMPTY)
 end
-G.OnChange(drawProp)
+G.OnChange(drawProp, { prof = true, bank = true })
 gProp:SetScript("OnClick", function()
 	local o = B.Own()
 	local p = o and o.pending
@@ -1280,7 +1280,7 @@ local function drawGear()
 	local key = gstate.key
 	local pend = p and ((p.l == "m") == (key == "ms")) and p.list or nil
 	gDoll.Set({
-		list = o[key], have = B.HasOwn, enchOk = B.EnchOk, pend = pend, edit = true, who = G.Short((G.RealMe or G.Me)()), class = select(2, UnitClass("player")),
+		list = o[key], have = B.HasOwn, enchOk = B.EnchOkOwn, pend = pend, edit = true, who = G.Short((G.RealMe or G.Me)()), class = select(2, UnitClass("player")),
 		onSet = function(slot, id) B.SetOwnSlot(key, slot, id, o[key].e[slot]) end,
 		onEnch = function(slot, eff) B.SetOwnSlot(key, slot, o[key].s[slot], eff) end,
 		-- Vorschlag eines Offiziers nur fuer diesen Platz annehmen oder ablehnen

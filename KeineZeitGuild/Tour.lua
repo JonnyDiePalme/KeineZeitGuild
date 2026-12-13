@@ -459,7 +459,14 @@ function Tour.Stop()
 	if G.Changed then G.Changed() end
 	if G.Refresh then G.Refresh() end
 	restoreGeo()
+	-- waehrend der Einfuehrung wurde nichts angenommen: danach einmal neu abgleichen
+	C_Timer.After(3, function()
+		if co then return end
+		for _, fn in ipairs(G.tourEnd or {}) do pcall(fn) end
+	end)
 end
+G.tourEnd = G.tourEnd or {}
+function G.OnTourEnd(fn) table.insert(G.tourEnd, fn) end
 -- Frage vor dem Start: Ja startet, Nein laesst es
 StaticPopupDialogs["KEINEZEIT_TOUR_START"] = {
 	text = "%s",

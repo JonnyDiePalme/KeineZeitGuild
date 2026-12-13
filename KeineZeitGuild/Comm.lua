@@ -56,6 +56,18 @@ local function pump()
 		return
 	end
 	local delay = 0.35
+	-- P1: eine Nachricht, die noch gar nicht angefangen hat und inzwischen ueberfluessig ist, faellt ganz weg
+	if e.stale and e.first then
+		local ok, gone = pcall(e.stale)
+		if ok and gone then
+			local id = e.msg
+			for i = #queue, 1, -1 do
+				if queue[i].msg == id then table.remove(queue, i) end
+			end
+			C_Timer.After(0.05, pump)
+			return
+		end
+	end
 	-- im Kampf gar nichts, in Dungeons und Raids nur kleine Nachrichten. Der Rest wartet
 	local wait = InCombatLockdown and InCombatLockdown()
 	if not wait and inInstance() then
@@ -80,8 +92,11 @@ local function pump()
 	elseif NS.Call("C_ChatInfo.InChatMessagingLockdown") == true then
 		delay = 5
 	else
-		local res = NS.Call("C_ChatInfo.SendAddonMessage", e.prefix, e.text, e.chan, e.target)
-		if res == nil or res == 0 or res == true then
+		-- ein Fehler beim Aufruf zaehlt als nicht gesendet (frueher galt er als gesendet und das Stueck fehlte)
+		local fn = C_ChatInfo and C_ChatInfo.SendAddonMessage
+		local okCall, res = false, nil
+		if fn then okCall, res = pcall(fn, e.prefix, e.text, e.chan, e.target) end
+		if okCall and (res == nil or res == 0 or res == true) then
 			table.remove(queue, 1)
 			fails = 0
 			-- die ersten zehn zuegig, danach eine pro Sekunde, so bremst das Spiel nicht
@@ -103,6 +118,49 @@ local function pump()
 		end
 	end
 	C_Timer.After(delay, pump)
+end
+
+------------------------------------------------------------
+-- Gildenliste fuer die Pruefungen beim Empfang: wer ist in der Gilde und mit welchem Rang (0 = Gildenleitung).
+-- Leer, solange das Spiel die Liste noch nicht geliefert hat
+------------------------------------------------------------
+local ranks, rosterN, rosterDue = {}, 0, false
+local function readRoster()
+	rosterDue = false
+	local n = NS.Call("GetNumGuildMembers")
+	if type(n) ~= "number" or NS.Secret(n) or n == 0 then return end
+	local r, c = {}, 0
+	for i = 1, n do
+		local name, _, rank = NS.Call("GetGuildRosterInfo", i)
+		if type(name) == "string" and not NS.Secret(name) and type(rank) == "number" and not NS.Secret(rank) then
+			r[NS.Short(name)] = rank
+			c = c + 1
+		end
+	end
+	if c > 0 then ranks, rosterN = r, c end
+end
+local rev = CreateFrame("Frame")
+rev:RegisterEvent("GUILD_ROSTER_UPDATE")
+rev:RegisterEvent("PLAYER_GUILD_UPDATE")
+rev:SetScript("OnEvent", function()
+	if rosterDue then return end
+	rosterDue = true
+	C_Timer.After(1, readRoster)
+end)
+-- Rang laut Gildenliste, nil wenn nicht drin oder die Liste noch fehlt
+function NS.GuildRank(name)
+	if type(name) ~= "string" then return nil end
+	if rosterN == 0 then readRoster() end
+	return ranks[NS.Short(name)]
+end
+function NS.RosterReady()
+	if rosterN == 0 then readRoster() end
+	return rosterN > 0
+end
+-- Gildenleitung oder der Rang direkt darunter
+function NS.IsHighRank(name)
+	local r = NS.GuildRank(name)
+	return r ~= nil and r <= 1
 end
 
 local function canOfficer()
@@ -141,6 +199,8 @@ ev:SetScript("OnEvent", function(_, _, prefix, text, chan, sender)
 	if NS.demoWorld then return end
 	sender = NS.Short(sender)
 	if sender == NS.Short(NS.Me()) then return end
+	-- Fluestern nimmt kein Teil von Fremden an: nur von Leuten aus der Gildenliste
+	if chan == "WHISPER" and not NS.GuildRank(sender) then return end
 	c.Receive(text, sender, chan)
 end)
 
@@ -150,7 +210,10 @@ function NS.NewComm(prefix, handler, opts)
 	NS.Call("C_ChatInfo.RegisterAddonMessagePrefix", prefix)
 	local c = { prefix = prefix, officer = opts and opts.officer, whisper = opts and opts.whisper, counter = math.random(0, 1000), buf = {}, lastPurge = 0 }
 	comms[prefix] = c
-	function c.Send(kind, payload, chan, small, target)
+	-- stale (optional): Funktion, die true gibt, wenn die Nachricht nicht mehr gebraucht wird (vor dem ersten Stueck geprueft)
+	-- key (optional): steckt eine Nachricht mit gleichem key noch ganz in der Schlange, nimmt die neue ihren Platz ein
+	-- (so wartet ein neuer Stand nicht hinter allem, was inzwischen dazugekommen ist)
+	function c.Send(kind, payload, chan, small, target, stale, key)
 		chan = chan or "GUILD"
 		if not IsInGuild() or NS.demoWorld then return end
 		if chan == "OFFICER" and not canOfficer() then return end
@@ -171,9 +234,22 @@ function NS.NewComm(prefix, handler, opts)
 		c.counter = c.counter + 1
 		msgSeq = msgSeq + 1
 		local id = to36(c.counter)
+		local at = #queue + 1
+		if key then
+			for j, q in ipairs(queue) do
+				if q.first and q.key == key and q.prefix == prefix then
+					local old = q.msg
+					for k = #queue, j, -1 do
+						if queue[k].msg == old then table.remove(queue, k) end
+					end
+					at = j
+					break
+				end
+			end
+		end
 		for i, p in ipairs(parts) do
-			queue[#queue + 1] = { prefix = prefix, chan = chan, target = target, msg = msgSeq, small = small and #parts == 1,
-				text = ("%s%s:%d:%d:%s"):format(kind, id, i, #parts, p) }
+			table.insert(queue, at + i - 1, { prefix = prefix, chan = chan, target = target, msg = msgSeq, small = small and #parts == 1,
+				text = ("%s%s:%d:%d:%s"):format(kind, id, i, #parts, p), stale = stale, first = i == 1, key = key })
 		end
 		if not running then
 			running = true
@@ -199,6 +275,14 @@ function NS.NewComm(prefix, handler, opts)
 			local key = sender .. "|" .. chan .. "|" .. kind .. id
 			local b = c.buf[key]
 			if not b or b.n ~= n then
+				-- hoechstens 20 halbe Nachrichten pro Absender gleichzeitig
+				if not b then
+					local open = 0
+					for k in pairs(c.buf) do
+						if k:sub(1, #sender + 1) == sender .. "|" then open = open + 1 end
+					end
+					if open >= 20 then return end
+				end
 				b = { n = n, got = 0, parts = {}, t = now }
 				c.buf[key] = b
 			end

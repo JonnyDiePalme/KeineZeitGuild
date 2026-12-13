@@ -32,8 +32,8 @@ local comm
 local sendDelta
 local chanSet, sendChanSet   -- weiter unten beim versteckten Kanal
 local SMALL = { W = true, N = true, R = true }
-local function send(kind, payload)
-	if comm then comm.Send(kind, payload, nil, SMALL[kind]) end
+local function send(kind, payload, stale)
+	if comm then comm.Send(kind, payload, nil, SMALL[kind], nil, stale) end
 end
 
 ------------------------------------------------------------
@@ -112,21 +112,27 @@ local function decodeChar(text)
 	if f[6]:find("h") then c.linkOnly = true end
 	if f[6]:find("g") then c.inGuild = true end
 	if f[6]:find("e") then c.extra = true end
+	local nProf = 0
 	for i = 7, #f do
 		local kind, body = f[i]:sub(1, 1), f[i]:sub(2)
-		if kind == "P" then
+		if kind == "P" and nProf < 15 then
+			nProf = nProf + 1
 			local line, rank, max, scanned, list = body:match("^(%d+)%.(%d+)%.(%d+)%.(%w*)%.(.*)$")
 			if line then
 				local recipes, prev = {}, 0
 				for d in list:gmatch("[^,]+") do
 					prev = prev + from36(d)
-					recipes[#recipes + 1] = prev
+					if #recipes < 800 then recipes[#recipes + 1] = prev end
 				end
 				local sc = from36(scanned)
 				c.profs[tonumber(line)] = { rank = tonumber(rank), max = tonumber(max), scanned = sc > 0 and sc or nil, recipes = recipes }
 			end
 		elseif kind == "C" then
-			for id, finish in body:gmatch("(%w+)%.(%w+)") do c.cds[from36(id)] = from36(finish) end
+			local n = 0
+			for id, finish in body:gmatch("(%w+)%.(%w+)") do
+				n = n + 1
+				if n <= 40 then c.cds[from36(id)] = from36(finish) end
+			end
 		elseif kind == "S" then
 			local sp = {}
 			for d in body:gmatch("%w+") do
@@ -178,7 +184,11 @@ local function sendChar(name)
 			my.sent[g] = true
 		end
 	end
-	send("D", encodeChar(name, c))
+	local stamp = c.updated
+	-- P1: liegt der Datensatz noch in der Schlange und hat ihn inzwischen jemand anderes geschickt, faellt er weg.
+	-- Eigene Chars gehen immer raus
+	local stale = not my and function() return (seenData[name] or 0) >= stamp end or nil
+	if comm then comm.Send("D", encodeChar(name, c), nil, false, nil, stale) end
 end
 
 -- Datensatz mit zufaelliger Verzoegerung senden, ausser jemand anderes war schneller
@@ -187,7 +197,11 @@ local function scheduleChar(name, fast)
 	local c = charFor(name)
 	if not c or not c.updated then return end
 	pendingData[name] = true
-	C_Timer.After(fast and (0.5 + math.random() * 1.5) or (1 + math.random() * 11), function()
+	-- fremde Daten: je mehr Leute online sind, desto laenger warten, dann schickt meist nur einer
+	local online = 0
+	for _, r in pairs(NS.roster) do if r.online then online = online + 1 end end
+	local spread = math.min(40, 10 + online / 2)
+	C_Timer.After(fast and (0.5 + math.random() * 1.5) or (1 + math.random() * spread), function()
 		pendingData[name] = nil
 		local cur = charFor(name)
 		if not cur or not cur.updated then return end
@@ -210,8 +224,13 @@ local function summaryParts()
 	-- eigene Chars nur, wenn sie diese Gilde etwas angehen
 	for name, c in pairs(db.chars) do
 		local my = db.myChars[name]
-		if my and c.updated and not c.test and (ownState(name, c) ~= "hidden" or (my.sent and my.sent[g])) then
-			parts[#parts + 1] = name .. "=" .. to36(c.updated)
+		if my and c.updated and not c.test then
+			-- eine Loeschung fuer einen Char ausserhalb der Gilde nehmen die anderen nicht an (nicht in der
+			-- Gildenliste). Stand er trotzdem in der Pruefsumme, passte sie nie und alle 20 Minuten fragten alle neu
+			local st, member = ownState(name, c)
+			if st ~= "hidden" or (my.sent and my.sent[g] and member) then
+				parts[#parts + 1] = name .. "=" .. to36(c.updated)
+			end
 		end
 	end
 	for name, c in pairs(NS.Others(g)) do
@@ -221,11 +240,13 @@ local function summaryParts()
 	return parts
 end
 -- Pruefsumme nur, wenn seit 25 Minuten keine alte Version (ohne Versionsangabe) mehr gesprochen hat
-local startT, lastOld, heardNew = GetTime(), -100000, false
+-- Pruefsumme, solange seit 25 Minuten keine ganz alte Version (vor 1.2) gesprochen hat. Auch gleich nach dem Login:
+-- passt sie bei jemandem nicht, bittet er um die ganze Liste (W)
+local lastOld = -100000
 local function sumOK()
-	local now = GetTime()
-	return heardNew and now - startT > 1500 and now - lastOld > 1500
+	return GetTime() - lastOld > 1500
 end
+local sumSeq, fullSeq = 0, 0
 local function sendSummary(full)
 	if not ready() then return end
 	local db = NS.db
@@ -253,8 +274,17 @@ local function sendSummary(full)
 		local n, h = NS.TrainerCount(line)
 		trs[#trs + 1] = line .. ":" .. n .. ":" .. h
 	end
+	-- eine aeltere Uebersicht, die noch in der Schlange steckt, faellt weg (eine ganze nur fuer eine neuere ganze)
+	local isFull = list:sub(1, 1) ~= "#"
+	sumSeq = sumSeq + 1
+	if isFull then fullSeq = fullSeq + 1 end
+	local mySum, myFull = sumSeq, fullSeq
+	local stale = function()
+		if isFull then return myFull ~= fullSeq end
+		return mySum ~= sumSeq
+	end
 	send("S", ("%d^%s^%d^%s^%s^%s^%s^%s^%s"):format(PROTO, NS.OwnerFor(g), blizzPairs(), list, table.concat(alls, ";"),
-		to36(db.gbank and db.gbank.updated or 0), NS.VERSION or "0", to36(chanSet(g).ts or 0), table.concat(trs, ";")))
+		to36(db.gbank and db.gbank.updated or 0), NS.VERSION or "0", to36(chanSet(g).ts or 0), table.concat(trs, ";")), stale)
 	db.lastSync = NS.Now()
 	NS.Changed()
 end
@@ -273,15 +303,21 @@ end
 
 -- ganze Rezeptliste eines Berufs, damit alle auch die fehlenden Rezepte sehen
 local allPending, allSeen = {}, {}
+local allSeenN, catSeen, catSeenN = {}, {}, {}
 local function sendAll(line)
 	local ids = NS.db.all[line]
 	if not ids or #ids == 0 then return end
+	-- bei vielen Leuten online stecken die Listen oft lange in der Schlange. Hat inzwischen jemand anderes
+	-- gleich viel oder mehr geschickt, faellt die eigene weg, statt dieselbe Liste nochmal an alle zu schicken
+	local at, nIds = GetTime(), #ids
+	local nCat = 0
+	for _ in pairs(NS.db.rcat[line] or {}) do nCat = nCat + 1 end
 	local enc, prev = {}, 0
 	for i = 1, #ids do
 		enc[i] = to36(ids[i] - prev)
 		prev = ids[i]
 	end
-	send("A", line .. "^" .. table.concat(enc, ","))
+	send("A", line .. "^" .. table.concat(enc, ","), function() return (allSeen[line] or -1) > at and (allSeenN[line] or 0) >= nIds end)
 	-- Kategorien dazu: pro Kategorie Nummer, Reihenfolge, Name und ihre Rezepte
 	local byCat = {}
 	for id, cat in pairs(NS.db.rcat[line] or {}) do
@@ -300,7 +336,7 @@ local function sendAll(line)
 		local name = (c and c.n or ""):gsub("[%^~]", " ")
 		parts[#parts + 1] = cat .. "~" .. (c and c.o or 0) .. "~" .. name .. "~" .. table.concat(e, ",")
 	end
-	if #parts > 0 then send("K", line .. "^" .. table.concat(parts, "^")) end
+	if #parts > 0 then send("K", line .. "^" .. table.concat(parts, "^"), function() return (catSeen[line] or -1) > at and (catSeenN[line] or 0) >= nCat end) end
 end
 function NS.QueueAll(line, slow)
 	if allPending[line] then return end
@@ -475,14 +511,18 @@ end
 handlers.S = function(payload, sender)
 	local f = split(payload, "^")
 	if NS.SeenVersion then NS.SeenVersion(f[7]) end
-	if f[7] then heardNew = true else lastOld = GetTime() end
+	if not f[7] then lastOld = GetTime() end
 	if tonumber(f[1]) ~= PROTO then return end
 	-- nur Pruefsumme: gleich wie bei mir, dann ist alles abgeglichen. Sonst um die ganze Liste bitten
 	local sumHash, sumN = (f[4] or ""):match("^#(%x+):(%d+)$")
 	if sumHash then
 		if not ready() then return end
 		local mine = summaryParts()
-		if ("%x"):format(NS.Hash(table.concat(mine, ";"))) ~= sumHash then
+		-- Versionen vor 1.5.0 zaehlen in der Pruefsumme anderes mit, sie passt dort fast nie. Nachfragen
+		-- bringt dann nichts ausser einer ganzen Liste alle 20 Minuten. Ihre Aenderungen kommen trotzdem an
+		local a, b = (f[7] or ""):match("^(%d+)%.(%d+)")
+		local modern = a and (tonumber(a) > 1 or (tonumber(a) == 1 and tonumber(b) >= 5))
+		if modern and ("%x"):format(NS.Hash(table.concat(mine, ";"))) ~= sumHash then
 			local now = GetTime()
 			if now - (wantAsked[sender] or -100) > 60 then
 				wantAsked[sender] = now
@@ -505,7 +545,11 @@ handlers.S = function(payload, sender)
 	local want = {}
 	for name, ts in pairs(theirs) do
 		local c = others[name]
-		if not db.myChars[name] and (not c or (c.updated or 0) < ts) then want[#want + 1] = name end
+		-- S5: nur Namen, die man kennt (Gildenliste oder schon gespeichert), hoechstens 50 pro Anfrage
+		local known = c ~= nil or NS.roster[name] ~= nil
+		if #want < 50 and known and NS.ValidName(name) and not db.myChars[name] and (not c or (c.updated or 0) < ts) then
+			want[#want + 1] = name
+		end
 	end
 	-- bei einer Pruefsumme nichts aus der (leeren) Liste schliessen: passt sie nicht, kommt die ganze Liste nach
 	if not sumHash then
@@ -567,28 +611,11 @@ handlers.A = function(payload)
 		prev = prev + from36(d)
 		ids[#ids + 1] = prev
 	end
+	allSeenN[line] = #ids
 	NS.MergeAll(line, ids)
 end
 
-handlers.G = function(payload)
-	local f = split(payload, "^")
-	local ts = from36(f[1])
-	if ts > NS.Now() + 300 then return end
-	bankSeen = math.max(bankSeen, ts)
-	local db = NS.db
-	if ts <= 0 or (db.gbank and (db.gbank.updated or 0) >= ts) then return end
-	local gb = { updated = ts, by = f[2] ~= "" and f[2] or nil, tabs = {}, guild = NS.Call("GetGuildInfo", "player") }
-	for i = 3, #f do
-		local t, list = f[i]:match("^(%d+):(.*)$")
-		if t then
-			local items = {}
-			for id, c in list:gmatch("(%w+)%.(%w+)") do items[from36(id)] = from36(c) end
-			gb.tabs[tonumber(t)] = items
-		end
-	end
-	db.gbank = gb
-	NS.Changed()
-end
+-- S7: den alten Gildenbank Bestand (G) nehmen die Berufe seit 1.5.0 nicht mehr an, das macht das Addon Gildenbank
 
 handlers.T = function(payload)
 	local f = split(payload, "^")
@@ -599,8 +626,13 @@ handlers.T = function(payload)
 	local key, name, zone = tonumber(h[1]), h[2], h[3]
 	local fac = h[6]
 	local info
-	if key and key > 0 and name and name ~= "" then
-		info = { n = name, z = zone ~= "" and zone or nil, x = tonumber(h[4]), y = tonumber(h[5]), f = (fac == "H" or fac == "A" or fac == "N") and fac or nil, m = tonumber(h[7]) }
+	name, zone = NS.CleanText(name, 40), NS.CleanText(zone, 40)
+	local function pos(v)
+		v = tonumber(v)
+		return v and v >= 0 and v <= 100 and v or nil
+	end
+	if key and key > 0 and key < 2147483647 and name ~= "" then
+		info = { n = name, z = zone ~= "" and zone or nil, x = pos(h[4]), y = pos(h[5]), f = (fac == "H" or fac == "A" or fac == "N") and fac or nil, m = tonumber(h[7]) }
 	else
 		key = nil
 	end
@@ -630,17 +662,23 @@ handlers.K = function(payload)
 			end
 		end
 	end
+	local n = 0
+	for _ in pairs(map) do n = n + 1 end
+	catSeen[line], catSeenN[line] = GetTime(), n
 	NS.MergeCats(line, map, info)
 end
 
 handlers.R = function(payload)
 	if not ready() then return end
+	local n = 0
 	for name in payload:gmatch("[^;]+") do
+		n = n + 1
+		if n > 50 then break end
 		if charFor(name) then scheduleChar(name, NS.db.myChars[name] ~= nil) end
 	end
 end
 
-handlers.D = function(payload)
+handlers.D = function(payload, sender)
 	local name, c = decodeChar(payload)
 	if not name then return end
 	-- Zeitstempel aus der Zukunft (falsche Uhr oder Absicht) wuerden echte Daten fuer immer blockieren
@@ -668,6 +706,21 @@ handlers.D = function(payload)
 	-- alles, was hier ankommt, gehoert zur Gilde, in der man gerade ist
 	local others = NS.Others(NS.CurGuild())
 	local old = others[name]
+	-- S13: ein Char, der nicht in der Gildenliste steht, kommt nur vom Besitzer selbst (sein Char schickt ihn)
+	-- oder ist schon mit demselben Besitzer bekannt. Pro Besitzer hoechstens 20 solche Chars
+	if next(NS.roster) and not NS.roster[name] then
+		local sc = others[sender]
+		local fromOwner = sender == name or (sc ~= nil and c.owner ~= nil and sc.owner == c.owner)
+		local known = old ~= nil and old.owner ~= nil and old.owner == c.owner
+		if not fromOwner and not known then return end
+		if not old then
+			local n = 0
+			for other, oc in pairs(others) do
+				if oc.owner == c.owner and not NS.roster[other] then n = n + 1 end
+			end
+			if n >= 20 then return end
+		end
+	end
 	-- Obergrenze, damit niemand den Speicher mit erfundenen Namen fuellen kann
 	if not old then
 		local n = 0
@@ -681,9 +734,9 @@ handlers.D = function(payload)
 	c.lastSeen = NS.Now()
 	others[name] = c
 	db.lastSync = NS.Now()
-	NS.QueueOutputs()
+	NS.Later("outputs", 3, NS.QueueOutputs)
 	if NS.Later and NS.CheckWatch then NS.Later("watch", 3, NS.CheckWatch) end
-	NS.Changed()
+	NS.Changed("prof")
 end
 
 handlers.U = function(payload)
@@ -724,9 +777,9 @@ handlers.U = function(payload)
 	end
 	old.updated, old.lastSeen = new, NS.Now()
 	NS.db.lastSync = NS.Now()
-	NS.QueueOutputs()
+	NS.Later("outputs", 3, NS.QueueOutputs)
 	if NS.Later and NS.CheckWatch then NS.Later("watch", 3, NS.CheckWatch) end
-	NS.Changed()
+	NS.Changed("prof")
 end
 
 handlers.B = function(payload)
@@ -752,7 +805,7 @@ handlers.B = function(payload)
 		b.seen = b.seen or now
 		end
 	end
-	if changed then NS.Changed() end
+	if changed then NS.Changed("prof") end
 end
 
 -- vollstaendige Nachricht an die passende Verarbeitung
@@ -779,7 +832,8 @@ function chanSet(g)
 end
 local function chanName(g)
 	local n = chanSet(g).n or 0
-	return ("KeineZeitPing%x"):format(NS.Hash(g)) .. (n > 0 and ("x" .. n) or "")
+	-- mit dem blossen Gildennamen (wie vor 1.5.0), alte Versionen sind so im selben Kanal
+	return ("KeineZeitPing%x"):format(NS.Hash(NS.GuildNameOf(g))) .. (n > 0 and ("x" .. n) or "")
 end
 -- nur vom Gildenmeister oder dem Rang direkt darunter annehmen (laut Gildenliste)
 local function highRank(name)
@@ -799,14 +853,16 @@ function NS.NewPingChannel()
 	NS.UpdateChannels()
 	print(NS.CHAT_PROF .. L.CHAN_NEW:format(NS.db.chanN[g].n))
 end
-handlers.N = function(payload)
+handlers.N = function(payload, sender)
 	local f = split(payload, "^")
 	local g = NS.CurGuild()
 	if not g then return end
-	local n, ts, by = from36(f[1]), from36(f[2]), NS.CleanText(f[3], 48)
+	local n, ts = from36(f[1]), from36(f[2])
 	local c = chanSet(g)
-	if ts <= (c.ts or 0) or ts > NS.Now() + 300 or not highRank(by) then return end
-	NS.db.chanN[g] = { n = n, ts = ts, by = by }
+	-- S6: der Rang zaehlt am echten Absender, die Nummer steigt nur wenig
+	if ts <= (c.ts or 0) or ts > NS.Now() + 300 or not highRank(sender) then return end
+	if n <= (c.n or 0) or n > (c.n or 0) + 3 then return end
+	NS.db.chanN[g] = { n = n, ts = ts, by = sender }
 	NS.UpdateChannels()
 end
 local function chanId(name)
@@ -968,6 +1024,11 @@ end)
 
 function NS.StartComm()
 	comm = comm or NS.NewComm(PREFIX, dispatch)
+	-- F2: nach einer Einfuehrung einmal abgleichen, waehrend der Einfuehrung kam nichts an
+	if NS.OnTourEnd and not NS.profTourHook then
+		NS.profTourHook = true
+		NS.OnTourEnd(function() if ready() then sendSummary(true) end end)
+	end
 	pcall(ev.RegisterEvent, ev, "CHAT_MSG_CHANNEL")
 	pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
 	setupKeys()

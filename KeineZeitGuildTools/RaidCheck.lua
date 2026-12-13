@@ -40,8 +40,8 @@ G.AddTexts({
 	RC_X_INSTEAD = " statt %s", RC_X_NONE = "keine VZ drauf", RC_X_SUM = "Zusammen ca %s", RC_X_CA = "ca %s",
 	RC_CLEAR = "Liste leeren", RC_CLEAR_TIP = "Löscht alle gescannten Spieler aus der Liste. Vorlagen und BiS VZ bleiben. Danach einfach neu scannen.", RC_CLEAR_ASK = "Alle gescannten Spieler aus dem Raid Check löschen?",
 	RC_BUFFS = "Buffs", RC_BUFF_PICK = "Buffs wählen", RC_BUFF_PICK_T = "Welche Buffs prüfen?",
-	RC_OXM_SHOW = "OXM Daten anzeigen", RC_OXM_SHOW_TIP = "Zeigt in Gear und VZ auch die Aufstellung aus OXM mit Gear und VZ, wie gescannte Spieler. Wer im Spiel neuer gescannt ist, zählt mit dem eigenen Scan. Neu holen: auf dem PC OXM Aufstellung holen, dann /reload.",
-	RC_OXM_GEAR = "Gear aus OXM, vor %s", RC_SPEC_UNKNOWN = "Skillung unbekannt", RC_LEVEL = "Stufe %d", RC_LEVEL_UNKNOWN = "Stufe unbekannt",
+	RC_OXM_SHOW = "Externe Daten anzeigen", RC_OXM_SHOW_TIP = "Zeigt in Gear und VZ auch die Aufstellung aus externer Quelle mit Gear und VZ, wie gescannte Spieler. Wer im Spiel neuer gescannt ist, zählt mit dem eigenen Scan. Neu holen: auf dem PC das Script für die Aufstellung starten, dann /reload.",
+	RC_OXM_GEAR = "Gear aus externer Quelle, vor %s", RC_SPEC_UNKNOWN = "Skillung unbekannt", RC_LEVEL = "Stufe %d", RC_LEVEL_UNKNOWN = "Stufe unbekannt",
 	RC_BUFF_SUM = "%d von %d Spielern haben alle Buffs", RC_BUFF_WAIT = "Prüft alle 30 Sekunden, nie im Kampf.",
 	RC_BUFF_FOOT = "Grün da, gelb halb, rot fehlt, grau nicht zu sehen oder keiner im Raid kann es geben. Segen zählen pro Paladin. Alle 30 Sekunden, nie im Kampf.",
 	RC_NOGIVER = "Keiner im Raid kann das geben, zählt nicht.",
@@ -98,8 +98,8 @@ G.AddTexts({
 	RC_X_INSTEAD = " instead of %s", RC_X_NONE = "no enchant on", RC_X_SUM = "Together about %s", RC_X_CA = "about %s",
 	RC_CLEAR = "Clear list", RC_CLEAR_TIP = "Removes all scanned players from the list. Templates and BiS enchants stay. Then just scan again.", RC_CLEAR_ASK = "Remove all scanned players from the raid check?",
 	RC_BUFFS = "Buffs", RC_BUFF_PICK = "Pick buffs", RC_BUFF_PICK_T = "Which buffs to check?",
-	RC_OXM_SHOW = "Show OXM data", RC_OXM_SHOW_TIP = "Also shows the roster from OXM with gear and enchants in Gear and Ench, like scanned players. Whoever was scanned in game more recently counts with that scan. To refresh: run Get OXM roster on the PC, then /reload.",
-	RC_OXM_GEAR = "Gear from OXM, %s ago", RC_SPEC_UNKNOWN = "spec unknown", RC_LEVEL = "Level %d", RC_LEVEL_UNKNOWN = "level unknown",
+	RC_OXM_SHOW = "Show external data", RC_OXM_SHOW_TIP = "Also shows the roster from an external source with gear and enchants in Gear and Ench, like scanned players. Whoever was scanned in game more recently counts with that scan. To refresh: run the roster script on the PC, then /reload.",
+	RC_OXM_GEAR = "Gear from an external source, %s ago", RC_SPEC_UNKNOWN = "spec unknown", RC_LEVEL = "Level %d", RC_LEVEL_UNKNOWN = "level unknown",
 	RC_BUFF_SUM = "%d of %d players have all buffs", RC_BUFF_WAIT = "Checks every 30 seconds, never in combat.",
 	RC_BUFF_FOOT = "Green on, yellow half, red missing, grey not visible or nobody in the raid can give it. Blessings count per paladin. Every 30 seconds, never in combat.",
 	RC_NOGIVER = "Nobody in the raid can give this, does not count.",
@@ -707,7 +707,6 @@ local function storeRemote(x)
 	for slot = (x.part == 1 and 1 or 10), (x.part == 1 and 9 or 18) do e.g[slot] = x.g[slot] end
 	return true
 end
-local function firstName(n) return n and (n:match("^(%S+)") or n) or nil end
 -- erst wenn es ruhig ist: nie im Kampf, fuer den Abgleich unter Offizieren auch nicht in Dungeons oder Raids.
 -- Wartet hoechstens 30 Minuten, sonst faellt es weg
 local function whenQuiet(fn, noInstance, tries)
@@ -745,7 +744,7 @@ local function redrawSoon()
 		if RC.AskShow then RC.AskShow() end
 	end)
 end
-local function onMsg(kind, payload, sender)
+local function onMsg(kind, payload, sender, chan)
 	if kind == "Q" then
 		-- ein Offizier fragt: eigenes Gear schicken, nur maximale Stufe, zufaellig verteilt
 		if not senderOfficer(sender) or RC.qWait then return end
@@ -763,8 +762,8 @@ local function onMsg(kind, payload, sender)
 		local x = decode(payload)
 		if not x or x.t > stamp() + 600 then return end
 		if kind == "G" then
-			-- jeder schickt nur sein eigenes Gear
-			if firstName(x.name) ~= firstName(sender) then return end
+			-- jeder schickt nur sein eigenes Gear (S9: ganzer Name, nur ueber den Gildenkanal)
+			if chan ~= "GUILD" or x.name ~= sender then return end
 		else
 			if not senderOfficer(sender) or stamp() - x.t > DAY then return end
 		end
@@ -1340,6 +1339,8 @@ G.Skin(fPop, "menu")
 G.Popup(fPop)
 fPop.head = fPop:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 fPop.head:SetPoint("TOPLEFT", 10, -10)
+local fExp
+do -- F6: eigener Block, spart lokale Namen
 local function fChanged()
 	G.Changed()
 	if RC.draw then RC.draw() end
@@ -1379,7 +1380,7 @@ fMax:HookScript("OnTextChanged", function(self, user)
 		if RC.draw then RC.draw() end
 	end
 end)
-local fExp = G.MakeButton(fPop, 264, 22)
+fExp = G.MakeButton(fPop, 264, 22)
 fExp:SetPoint("BOTTOMLEFT", 10, 10)
 fPop:SetScript("OnShow", function()
 	local d = db()
@@ -1397,7 +1398,10 @@ fPop:SetScript("OnShow", function()
 	fExp:SetText(L.RC_F_EXPORT)
 end)
 fBtn:SetScript("OnClick", function() fPop:SetShown(not fPop:IsShown()) end)
+end -- Filter
 -- Fenster mit Text zum Kopieren
+local showText
+do -- F6: eigener Block, spart lokale Namen
 local ex = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
 ex:SetSize(600, 380)
 ex:SetPoint("CENTER")
@@ -1422,7 +1426,7 @@ exBox:SetFontObject(ChatFontNormal)
 exBox:SetWidth(540)
 exBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 exScroll:SetScrollChild(exBox)
-local function showText(lines)
+function showText(lines)
 	ex.title:SetText(L.RC_X_TITLE)
 	ex.hint:SetText(L.RC_X_HINT)
 	exBox:SetText(#lines > 0 and table.concat(lines, "\n\n") or L.RC_X_EMPTY)
@@ -1430,6 +1434,7 @@ local function showText(lines)
 	exBox:SetFocus()
 	exBox:HighlightText()
 end
+end -- Text zum Kopieren
 local backBtn = G.MakeButton(main, 120, 24)
 backBtn:SetPoint("TOPLEFT", 10, -10)
 backBtn:SetScript("OnClick", function() state.view = nil RC.draw() end)
@@ -1581,6 +1586,8 @@ for i = 1, 3 do
 	epTree[i] = c
 end
 -- Import von WowSims: Export als JSON, nur die Verzauberungen werden genommen, Gear ist egal
+local imp
+do -- F6: eigener Block, spart lokale Namen
 local WS_ORDER = { 1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18 }
 function RC.ParseWS(text)
 	if type(text) ~= "string" then return nil end
@@ -1615,7 +1622,7 @@ function RC.ParseWS(text)
 	if n == 0 then return nil end
 	return e
 end
-local imp = CreateFrame("Frame", nil, ep, "BackdropTemplate")
+imp = CreateFrame("Frame", nil, ep, "BackdropTemplate")
 imp:SetSize(440, 300)
 imp:SetPoint("TOPLEFT", epImp, "BOTTOMLEFT", 0, -4)
 imp:SetFrameStrata("DIALOG")
@@ -1682,6 +1689,7 @@ imp:SetScript("OnShow", function()
 end)
 epImp:SetScript("OnClick", function() imp:SetShown(not imp:IsShown()) end)
 G.Tip(epImp, function() return L.RC_IMP_BTN_TIP end)
+end -- Import
 
 local function epDraw()
 	local d = db()

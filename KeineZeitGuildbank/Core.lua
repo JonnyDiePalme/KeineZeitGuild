@@ -38,10 +38,21 @@ local function same(a, b) return a and b and G.Short(a) == G.Short(b) end
 GB.to36, GB.from36, GB.clean, GB.Same = to36, from36, clean, same
 
 function GB.DB() return KeineZeitGuildbankDB end
+-- ab 1.5.0 der Schluessel mit Realm und Fraktion. Im Gildenkanal geht weiter nur der Name (wire)
 function GB.Guild()
-	local g = G.Call("GetGuildInfo", "player")
-	return str(g) and g or nil
+	return G.CurGuild and G.CurGuild() or nil
 end
+local function wire(g) return clean(G.GuildNameOf and G.GuildNameOf(g) or g) end
+GB.Wire = wire
+G.OnGuildKey(function(name, key)
+	local db = KeineZeitGuildbankDB
+	if not db then return false end
+	if db.banks and db.banks[name] and not db.banks[key] then
+		db.banks[name].guild = key
+	end
+	for _, t in ipairs({ db.banks, db.offTabs, db.logs, db.marks, db.worthDays }) do G.MoveKey(t, name, key) end
+	return true
+end)
 -- pro Gilde ein eigener Bestand. Angezeigt wird die Gilde, die oben im Fenster gewaehlt ist
 function GB.BankOf(g)
 	local db = KeineZeitGuildbankDB
@@ -98,7 +109,7 @@ end
 local receive
 local comm = G.NewComm(PREFIX, function(kind, payload, sender, chan) receive(kind, sender, payload, chan) end, { officer = true })
 local SMALL = { H = true, A = true, T = true }
-local function send(kind, payload, chan) comm.Send(kind, payload, chan, SMALL[kind]) end
+local function send(kind, payload, chan, stale, key) comm.Send(kind, payload, chan, SMALL[kind], nil, stale, key) end
 
 ------------------------------------------------------------
 -- Offiziersfaecher: ein Offizier markiert sie, ihr Inhalt und Verlauf gehen nur ueber den Offizierskanal.
@@ -106,7 +117,8 @@ local function send(kind, payload, chan) comm.Send(kind, payload, chan, SMALL[ki
 ------------------------------------------------------------
 local function offSet(g)
 	local db = KeineZeitGuildbankDB
-	if not db or not g then return { t = {}, ts = 0 } end
+	-- in der Einfuehrung nichts anlegen, die Gilde ist erfunden
+	if not db or not g or G.demoWorld then return { t = {}, ts = 0 } end
 	db.offTabs = db.offTabs or {}
 	db.offTabs[g] = db.offTabs[g] or { t = {}, ts = 0 }
 	return db.offTabs[g]
@@ -123,7 +135,9 @@ function GB.ToggleOffTab(t)
 	o.ts, o.by = G.Now(), (G.RealMe or G.Me)()
 	local list = {}
 	for n in pairs(o.t) do list[#list + 1] = n end
-	send("T", table.concat({ clean(g), to36(o.ts), clean(o.by), table.concat(list, ",") }, "^"), "OFFICER")
+	local tmsg = table.concat({ wire(g), to36(o.ts), clean(o.by), table.concat(list, ",") }, "^")
+	send("T", tmsg, "OFFICER")
+	send("T", tmsg, "GUILD")
 	-- gleich neu verteilen: das Fach verschwindet bei allen anderen, sobald der neue Stand ankommt
 	local b = GB.BankOf(g)
 	if b and b.guild == g and not b.test then
@@ -158,7 +172,7 @@ local function encodeBank(b, which)
 		tabs[#tabs + 1] = ("%d~%s~%s~%s~%s"):format(t, clean(tab.name), to36(tab.icon), table.concat(items, ","), table.concat(vars, ","))
 		end
 	end
-	return table.concat({ clean(b.guild), to36(b.updated), clean(b.by), to36(b.money), table.concat(tabs, ";") }, "^")
+	return table.concat({ wire(b.guild), to36(b.updated), clean(b.by), to36(b.money), table.concat(tabs, ";") }, "^")
 end
 local function decodeBank(text)
 	local f = split(text, "^")
@@ -196,14 +210,18 @@ end
 ------------------------------------------------------------
 -- Hallo und Abgleich
 ------------------------------------------------------------
+-- zuletzt an alle gegangener Stand (von mir oder jemand anderem) und wann
+local lastB = { u = 0, at = -1000 }
+-- steckt noch ein aelterer Bestand in der Schlange (zum Beispiel waehrend eines Raids), nimmt der neue seinen Platz ein
 function GB.SendBank()
 	local g = GB.Guild()
 	local b = GB.BankOf(g)
 	if not b or b.guild ~= g or b.test then return end
-	send("B", encodeBank(b, "pub"))
+	lastB.u, lastB.at = b.updated or 0, GetTime()
+	send("B", encodeBank(b, "pub"), nil, nil, "bank")
 	local anyOff = false
 	for t in pairs(b.tabs or {}) do if GB.IsOffTab(g, t) then anyOff = true end end
-	if anyOff and G.CanOfficer() then send("O", encodeBank(b, "off"), "OFFICER") end
+	if anyOff and G.CanOfficer() then send("O", encodeBank(b, "off"), "OFFICER", nil, "bankoff") end
 end
 function GB.Hello()
 	local g = GB.Guild()
@@ -216,10 +234,12 @@ function GB.Hello()
 	if (o.ts or 0) > 0 and G.CanOfficer() then
 		local list = {}
 		for n in pairs(o.t) do list[#list + 1] = n end
-		send("T", table.concat({ clean(g), to36(o.ts), clean(o.by), table.concat(list, ",") }, "^"), "OFFICER")
+		local tmsg = table.concat({ wire(g), to36(o.ts), clean(o.by), table.concat(list, ",") }, "^")
+		send("T", tmsg, "OFFICER")
+		send("T", tmsg, "GUILD")
 	end
 	-- an dritter Stelle "s": Frage vom Knopf Sync, dann antwortet einer kurz mit A
-	local f = { clean(g), to36(bankTs), GB.syncAsk and "s" or "0", "0" }
+	local f = { wire(g), to36(bankTs), GB.syncAsk and "s" or "0", "0" }
 	GB.syncAsk = nil
 	for _, fn in ipairs(GB.HelloParts) do f[#f + 1] = fn() or "" end
 	send("H", table.concat(f, "^"))
@@ -249,7 +269,7 @@ function receive(kind, sender, payload, chan)
 	local myBank = (mine and mine.guild == g and not mine.test) and mine.updated or 0
 	if kind == "H" then
 		local f = split(payload, "^")
-		if f[1] ~= clean(g) then return end
+		if f[1] ~= wire(g) then return end
 		-- Frage vom Knopf Sync: einer antwortet kurz, damit der andere weiss, dass jemand da ist
 		if f[3] == "s" then
 			later(function()
@@ -260,9 +280,13 @@ function receive(kind, sender, payload, chan)
 		if tb > G.Now() + 300 then tb = 0 end
 		-- nicht alle gleichzeitig antworten: kurz warten, und nur wenn keiner schon geschickt hat
 		local back = tb > myBank
-		if myBank > tb then
+		-- ging dieser Stand gerade erst an alle (in der letzten Minute), bekommt der Fragende ihn sowieso.
+		-- Sonst schickten bei vielen Leuten online alle bei jeder Begruessung die ganze Bank nochmal.
+		-- Laenger nicht: wer offline war, hat es verpasst und braucht ihn wirklich
+		local function covered() return lastB.u >= myBank and GetTime() - lastB.at < 60 end
+		if myBank > tb and not covered() then
 			heard = tb
-			later(function() if heard < myBank then heard = myBank GB.SendBank() end end)
+			later(function() if heard < myBank and not covered() then heard = myBank GB.SendBank() end end)
 		end
 		for i, fn in ipairs(GB.OnHello) do
 			local ok, r = pcall(fn, f[4 + i] or "", sender)
@@ -271,8 +295,9 @@ function receive(kind, sender, payload, chan)
 		if back then helloBack() end
 	elseif kind == "B" then
 		local b = decodeBank(payload)
-		if not b or b.guild ~= clean(g) then return end
+		if not b or b.guild ~= wire(g) then return end
 		if b.updated > heard then heard = b.updated end
+		if b.updated >= lastB.u then lastB.u, lastB.at = b.updated, GetTime() end
 		if b.updated > myBank then
 			b.guild = g
 			-- Offiziersfaecher kommen getrennt, die eigenen bleiben stehen
@@ -282,26 +307,28 @@ function receive(kind, sender, payload, chan)
 			b.offTs = mine and mine.offTs
 			GB.SetBank(g, b)
 			if KeineZeitGuildbankDB.opts.chat then print(G.CHAT_BANK .. L.GB_CHAT_NEW:format(b.by or "?")) end
-			G.Changed()
+			G.Changed("bank")
 		end
 	elseif kind == "O" and chan == "OFFICER" then
 		local b = decodeBank(payload)
-		if not b or b.guild ~= clean(g) then return end
+		if not b or b.guild ~= wire(g) then return end
 		if b.updated <= ((mine and mine.offTs) or 0) then return end
 		local cur = mine or { guild = g, updated = b.updated, by = b.by, money = b.money, tabs = {} }
 		for t, tab in pairs(b.tabs) do cur.tabs[t] = tab end
 		cur.offTs = b.updated
 		GB.SetBank(g, cur)
-		G.Changed()
-	elseif kind == "T" and chan == "OFFICER" then
+		G.Changed("bank")
+	elseif kind == "T" and (chan == "OFFICER" or (G.IsHighRank and G.IsHighRank(sender))) then
+		-- S15: die Nummern der Offiziersfaecher gehen auch an alle (nur von Gildenleitung und Rang darunter),
+		-- damit niemand den Inhalt dieser Faecher offen weiterschickt
 		local f = split(payload, "^")
-		if f[1] ~= clean(g) then return end
+		if f[1] ~= wire(g) then return end
 		local ts = from36(f[2])
 		local o = offSet(g)
 		if ts <= (o.ts or 0) or ts > G.Now() + 300 then return end
 		o.t, o.ts, o.by = {}, ts, G.CleanText(f[3], 48)
 		for n in (f[4] or ""):gmatch("%d+") do o.t[tonumber(n)] = true end
-		G.Changed()
+		G.Changed("bank")
 	elseif GB.Handlers[kind] then
 		GB.Handlers[kind](sender, payload, chan)
 	end
@@ -463,6 +490,12 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
 				end,
 				-- 2: frueher gab es nur ein Protokoll
 				function() if GB.MigrateLog then GB.MigrateLog() end end,
+				-- 3 (1.5.0): Reste der Demo Gilde aus frueheren Einfuehrungen weg
+				function()
+					for _, t in ipairs({ db.banks, db.offTabs, db.logs, db.marks, db.worthDays }) do
+						t["Demo Gilde"], t["Demo Guild"] = nil, nil
+					end
+				end,
 			}
 			db.schema = db.schema or 0
 			for v = db.schema + 1, #MIGRATIONS do
@@ -533,7 +566,8 @@ function GB.Worth(b)
 		worthCache, worthKey = w, key
 		-- Wert pro Tag merken, fuer die Linie in der Statistik
 		local db = KeineZeitGuildbankDB
-		if db and b.guild then
+		-- in der Einfuehrung (erfundene Bank) nichts merken
+		if db and b.guild and not G.demoWorld and not b.test then
 			db.worthDays = db.worthDays or {}
 			db.worthDays[b.guild] = db.worthDays[b.guild] or {}
 			db.worthDays[b.guild][date("%Y-%m-%d", b.updated or G.Now())] = math.floor(w.total)
@@ -593,6 +627,7 @@ function GB.WorthDays(g)
 end
 
 -- Hallo nach dem Einloggen und dann regelmaessig
+if G.OnTourEnd then G.OnTourEnd(function() GB.Hello() end) end
 G.OnStart(function()
 	C_Timer.After(15 + math.random() * 10, function()
 		GB.Hello()

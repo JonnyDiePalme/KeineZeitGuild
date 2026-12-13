@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+- Guilds with the same name on other realms or factions are now kept apart. If a guild name exists more than once, the realm is shown in the selection. Your data moves over by itself once at the first login
+- Safer guild sync: data is only accepted from people who are allowed to send it, timestamps from the future no longer count
+- Faster sync with fewer duplicate messages, especially when many are online
+- Guild bank: history entries that came from another player show who sent them
+- Guild bank: after a raid or login the new state arrives faster, the history is no longer sent to everyone several times
+- Fix: after an introduction, leftovers of the demo guild sometimes stayed behind
+
 ## 1.4.8
 - Shopping list: if none of your chars can craft a recipe, choose who in the guild crafts it with the green + next to the name. Trade puts their mats into the trade, the list remembers what they already have and is done when the finished item comes back
 - Shopping list: Auctionator and Still to buy follow the open tab (All, Recipes or Consumables)

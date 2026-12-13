@@ -74,10 +74,26 @@ end
 ------------------------------------------------------------
 -- Meldungen an die Fenster (entprellt)
 ------------------------------------------------------------
-local listeners, pending = {}, false
-function NS.OnChange(fn) listeners[#listeners + 1] = fn end
-function NS.Changed()
+-- P5: NS.Changed(kind) sagt, was sich geaendert hat ("prof" Berufe aus der Gilde, "bank" Gildenbank aus der Gilde).
+-- Ohne Angabe gilt alles. Ein Teil kann mit NS.OnChange(fn, { prof = true }) Arten auslassen, die ihn nicht angehen
+local listeners, pending, dirty = {}, false, {}
+function NS.OnChange(fn, ignore) listeners[#listeners + 1] = { fn = fn, ignore = ignore } end
+local function fire()
+	local d = dirty
+	dirty = {}
+	for _, l in ipairs(listeners) do
+		local skip = l.ignore ~= nil and not d.all
+		if skip then
+			for k in pairs(d) do
+				if not l.ignore[k] then skip = false break end
+			end
+		end
+		if not skip then pcall(l.fn) end
+	end
+end
+function NS.Changed(kind)
 	NS.version = (NS.version or 0) + 1
+	dirty[kind or "all"] = true
 	if pending then return end
 	pending = true
 	C_Timer.After(0.2, function()
@@ -87,7 +103,7 @@ function NS.Changed()
 			NS.combatDirty = true
 			return
 		end
-		for _, fn in ipairs(listeners) do pcall(fn) end
+		fire()
 	end)
 end
 local cev = CreateFrame("Frame")
@@ -96,7 +112,7 @@ cev:SetScript("OnEvent", function()
 	if NS.combatDirty then
 		NS.combatDirty = false
 		NS.version = (NS.version or 0) + 1
-		for _, fn in ipairs(listeners) do pcall(fn) end
+		fire()
 	end
 end)
 
@@ -151,6 +167,24 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.0",
+		de = {
+			"Gleichnamige Gilden auf anderen Realms oder Fraktionen werden jetzt sauber getrennt. Gibt es einen Gildennamen mehrfach, steht in der Auswahl der Realm dabei. Deine Daten ziehen beim ersten Login einmal von selbst um",
+			"Abgleich in der Gilde sicherer: Daten werden nur noch von Leuten angenommen, die sie auch schicken dürfen, Stände aus der Zukunft zählen nicht mehr",
+			"Abgleich schneller und mit weniger doppelten Nachrichten, besonders wenn viele online sind",
+			"Gildenbank: im Verlauf steht bei Einträgen, die von einem anderen Spieler kamen, von wem",
+			"Gildenbank: nach einem Raid oder Login kommt der neue Stand schneller an, der Verlauf geht nicht mehr mehrfach an alle",
+			"Fix: nach einer Einführung blieben manchmal Reste der Demo Gilde zurück",
+		},
+		en = {
+			"Guilds with the same name on other realms or factions are now kept apart. If a guild name exists more than once, the realm is shown in the selection. Your data moves over by itself once at the first login",
+			"Safer guild sync: data is only accepted from people who are allowed to send it, timestamps from the future no longer count",
+			"Faster sync with fewer duplicate messages, especially when many are online",
+			"Guild bank: history entries that came from another player show who sent them",
+			"Guild bank: after a raid or login the new state arrives faster, the history is no longer sent to everyone several times",
+			"Fix: after an introduction, leftovers of the demo guild sometimes stayed behind",
+		},
+	},
 	{ "1.4.8",
 		de = {
 			"Einkaufszettel: kann keiner deiner Chars ein Rezept, wählst du mit dem grünen + beim Namen, wer aus der Gilde es herstellt. Handeln legt im Handel seine Mats ein, der Zettel merkt sich, was er schon hat, und ist erledigt, wenn das fertige Item zurückkommt",
@@ -516,6 +550,9 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		NS.gdb = KeineZeitGuildDB
 	elseif event == "PLAYER_LOGIN" then
 		NS.gdb.guilds = NS.gdb.guilds or {}
+		-- Rest aus frueheren Einfuehrungen: die Demo Gilde gehoert nicht in die Liste
+		NS.gdb.guilds["Demo Gilde"], NS.gdb.guilds["Demo Guild"] = nil, nil
+		if NS.gdb.view == "Demo Gilde" or NS.gdb.view == "Demo Guild" then NS.gdb.view = nil end
 		place()
 		NS.ApplyMinimap()
 		-- die Teile haengen ihren Start hier an
@@ -595,9 +632,122 @@ end
 ------------------------------------------------------------
 -- Gilden: alle Gilden, in denen man selbst Chars hat. Angeschaut wird eine davon (Standard: die aktuelle)
 ------------------------------------------------------------
-function NS.CurGuild()
+-- Ab 1.5.0 ist eine Gilde Name, Realm und Fraktion ("Keine Zeit@Realm@Horde"). So mischen sich gleichnamige Gilden
+-- auf anderen Realms oder der anderen Fraktion nicht. Gespeichert wird unter diesem Schluessel, im Gildenkanal
+-- und im Fenster steht weiter nur der Name (NS.GuildNameOf, NS.GuildLabel)
+function NS.CurGuildName()
 	local g = NS.Call("GetGuildInfo", "player")
 	return type(g) == "string" and not NS.Secret(g) and g ~= "" and g or nil
+end
+local realmC, facC
+local function myRealm()
+	if realmC then return realmC end
+	local r = NS.Call("GetNormalizedRealmName")
+	if type(r) ~= "string" or NS.Secret(r) or r == "" then
+		r = NS.Call("GetRealmName")
+		if type(r) == "string" and not NS.Secret(r) then r = r:gsub("%s", "") end
+	end
+	realmC = type(r) == "string" and r ~= "" and r or nil
+	return realmC
+end
+local function myFaction()
+	if facC then return facC end
+	local f = NS.Call("UnitFactionGroup", "player")
+	facC = type(f) == "string" and not NS.Secret(f) and f ~= "" and f ~= "Neutral" and f or nil
+	return facC
+end
+NS.MyRealm, NS.MyFaction = myRealm, myFaction
+function NS.GuildKey(name, realm, fac)
+	if not name or not realm or not fac then return nil end
+	return name .. "@" .. realm .. "@" .. fac
+end
+local runMoves
+function NS.CurGuild()
+	local name = NS.CurGuildName()
+	local key = NS.GuildKey(name, myRealm(), myFaction())
+	-- bevor irgendwer unter dem neuen Schluessel speichert, ziehen die alten Daten um
+	if key and runMoves then runMoves(name, key) end
+	return key
+end
+-- Name der Gilde aus dem Schluessel (alte Daten ohne Realm: der ganze Text)
+function NS.GuildNameOf(key)
+	if type(key) ~= "string" then return key end
+	return key:match("^(.-)@[^@]*@[^@]*$") or key
+end
+local function partsOf(key)
+	local n, r, f = tostring(key):match("^(.-)@([^@]*)@([^@]*)$")
+	return n or key, r, f
+end
+-- Anzeige: nur der Name, ausser es gibt ihn mehrfach. Dann der Realm dazu, bei gleichem Realm die Fraktion
+function NS.GuildLabel(key)
+	if type(key) ~= "string" then return key end
+	local name, realm, fac = partsOf(key)
+	local sameName, sameRealm = false, false
+	for _, other in ipairs(NS.KnownGuilds and NS.KnownGuilds() or {}) do
+		if other ~= key then
+			local n2, r2 = partsOf(other)
+			if n2 == name then
+				sameName = true
+				if r2 == realm then sameRealm = true end
+			end
+		end
+	end
+	if not sameName or not realm then return name end
+	if sameRealm and fac then
+		local fl = (fac == "Horde" and FACTION_HORDE) or (fac == "Alliance" and FACTION_ALLIANCE) or fac
+		return ("%s (%s, %s)"):format(name, realm, tostring(fl))
+	end
+	return ("%s (%s)"):format(name, realm)
+end
+-- Umzug: Daten, die noch unter dem blossen Namen liegen, gehoeren zur Gilde, in der man gerade ist.
+-- Jeder Teil meldet seine Tabellen mit NS.OnGuildKey(fn(name, key)) an. fn gibt false zurueck, solange seine
+-- Daten noch nicht geladen sind, dann kommt er beim naechsten Mal nochmal dran. Laeuft beim ersten Abfragen der
+-- Gilde, macht aber nur etwas, solange es noch Daten unter dem Namen gibt (so landet alles bei der ersten Gilde
+-- mit diesem Namen, in der man sich nach dem Update einloggt)
+NS.keyMoves = {}
+function NS.OnGuildKey(fn) NS.keyMoves[#NS.keyMoves + 1] = fn end
+function NS.MoveKey(t, name, key)
+	if type(t) ~= "table" or name == nil or key == nil or name == key then return false end
+	if t[name] == nil then return false end
+	if t[key] == nil then t[key] = t[name] end
+	t[name] = nil
+	return true
+end
+local doneMoves, moving = {}, false
+function runMoves(name, key)
+	local done = doneMoves[key]
+	-- erledigt nur, wenn seither kein Teil neu dazugekommen ist (die Addons laden nacheinander)
+	if moving or (done and done.all and done.n == #NS.keyMoves) then return end
+	moving = true
+	done = done or {}
+	doneMoves[key] = done
+	local all, any = true, false
+	if not done.base then
+		if NS.gdb then
+			if NS.MoveKey(NS.gdb.guilds, name, key) then any = true end
+			if NS.gdb.view == name then NS.gdb.view = key end
+			done.base = true
+		else
+			all = false
+		end
+	end
+	for i, fn in ipairs(NS.keyMoves) do
+		if not done[i] then
+			local ok, res = pcall(fn, name, key)
+			if not ok then
+				if NS.SetError then NS.SetError("Umzug " .. tostring(res)) end
+				done[i] = true
+			elseif res == false then
+				all = false
+			else
+				done[i] = true
+				any = true
+			end
+		end
+	end
+	done.all, done.n = all, #NS.keyMoves
+	moving = false
+	if any then NS.Changed() end
 end
 -- die Teile melden Gilden, die sie aus ihren Daten kennen (zb die Gilde eines Twinks)
 NS.guildSources = {}
@@ -650,6 +800,8 @@ gev:RegisterEvent("PLAYER_GUILD_UPDATE")
 gev:RegisterEvent("GUILD_ROSTER_UPDATE")
 gev:RegisterEvent("PLAYER_ENTERING_WORLD")
 gev:SetScript("OnEvent", function(_, event)
+	-- waehrend einer Einfuehrung ist die Gilde erfunden, die wird nicht gemerkt
+	if NS.demoWorld then return end
 	local g = NS.CurGuild()
 	if g and NS.gdb then
 		NS.gdb.guilds = NS.gdb.guilds or {}

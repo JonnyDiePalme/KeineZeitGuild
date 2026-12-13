@@ -329,7 +329,7 @@ P.OnAuras = function()
 	if not box:IsShown() then return end
 	P.UpdateTimers()
 end
-G.OnChange(function() layout() end)
+G.OnChange(function() layout() end, { prof = true, bank = true })
 P.OnEnable = function() layout() end
 
 function P.ResetBox()

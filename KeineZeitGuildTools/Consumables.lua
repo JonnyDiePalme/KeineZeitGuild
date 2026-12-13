@@ -1121,7 +1121,7 @@ function C.ResetWin()
 	win:SetPoint("CENTER", 0, -260)
 	G.Changed()
 end
-G.OnChange(function() C.LayoutWin() end)
+G.OnChange(function() C.LayoutWin() end, { prof = true, bank = true })
 if G.AddMinimapRight then
 	-- Einkaufsliste immer, Fenster und Spec nur mit dem Haken in den Einstellungen
 	G.AddMinimapRight(function() return mmOn() and L.CS_MM_RIGHT or L.CS_MM_RIGHT_SHOP end, function() if C.ToggleShop then C.ShowMenu() end end)

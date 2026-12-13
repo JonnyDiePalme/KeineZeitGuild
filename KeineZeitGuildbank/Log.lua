@@ -85,6 +85,11 @@ local function merge(key, window)
 		end
 		if ok then best = k break end
 	end
+	-- S16: was man selbst am Bankier gesehen hat, gilt als bestaetigt
+	for j = 1, best do
+		local se = tl.e[tl.seq - best + j]
+		if se then se.src = nil end
+	end
 	local start = tl.seq + 1
 	-- volles Fenster vom Spiel (25) ohne Ueberlappung: dazwischen fehlen vermutlich Eintraege
 	if have > 0 and best == 0 and n >= 25 then
@@ -174,6 +179,7 @@ end
 GB.MergeIn = mergeIn
 
 local heardLog = {}   -- pro Fach: neueste Zeit, die schon jemand geschickt hat
+local lastBroad = {}  -- pro Fach: Zeit des aeltesten Eintrags, der zuletzt an alle ging (von mir oder jemand anderem), und wann
 local function lastT(tl) local e = tl.e[tl.seq] return e and e.t or 0 end
 GB.Handlers.L = function(sender, payload, chan)
 	local f = split(payload, "^")
@@ -186,10 +192,18 @@ GB.Handlers.L = function(sender, payload, chan)
 	local window = {}
 	for _, part in ipairs(f[3] ~= "" and split(f[3], ";") or {}) do
 		local e = decodeEntry(part)
-		if e then window[#window + 1] = e end
+		-- S16: merken, von wem der Eintrag kam (geht nicht weiter, beim Weitergeben zaehlt der Inhalt)
+		if e and #window < 60 then
+			e.src = sender
+			window[#window + 1] = e
+		end
 	end
 	if window[#window] and (window[#window].t or 0) > (heardLog[key] or 0) then heardLog[key] = window[#window].t end
-	if mergeIn(key, window) then G.Changed() end
+	if window[1] then
+		local lb = lastBroad[key]
+		if not lb or GetTime() - lb.at > 60 or (window[1].t or 0) <= lb.from then lastBroad[key] = { from = window[1].t or 0, at = GetTime() } end
+	end
+	if mergeIn(key, window) then G.Changed("bank") end
 end
 
 -- im Hallo: pro Fach die Zeit des neuesten Eintrags
@@ -201,6 +215,8 @@ GB.HelloParts[#GB.HelloParts + 1] = function()
 	return table.concat(out, ",")
 end
 -- wer Neueres hat, schickt alles ab der Zeit, die der andere zuletzt hat (hoechstens 500 Eintraege)
+-- Was gerade erst an alle ging (oder noch in der Schlange steckt), deckt auch spaetere Nachzuegler ab.
+-- Ohne das schickte jeder neue Spieler, der sich meldet, den ganzen Verlauf nochmal an alle
 GB.OnHello[#GB.OnHello + 1] = function(digest)
 	local theirs = {}
 	for _, part in ipairs(split(digest, ",")) do
@@ -208,23 +224,37 @@ GB.OnHello[#GB.OnHello + 1] = function(digest)
 		if k then theirs[k] = from36(s) end
 	end
 	local back = false
+	-- ab welchem Eintrag der andere etwas braucht: ab seiner letzten Zeit mit einer Stunde Ueberlappung,
+	-- damit er sauber anschliessen kann, hoechstens 500 Eintraege
+	local function fromFor(tl, t)
+		local from = math.max(tl.first, tl.seq - 499)
+		if t > 0 then
+			for sq = tl.seq, tl.first, -1 do
+				local e = tl.e[sq]
+				if e and (e.t or 0) < t - 3600 then from = math.max(from, sq) break end
+			end
+		end
+		return from
+	end
+	-- deckt etwas, das in der letzten Minute an alle ging, das schon ab? (laenger nicht: wer offline war,
+	-- hat es verpasst und braucht es wirklich)
+	local function covered(k, tl, from)
+		local lb, fe = lastBroad[k], tl.e[from]
+		return lb ~= nil and GetTime() - lb.at < 60 and fe ~= nil and lb.from <= (fe.t or 0)
+	end
 	for k, tl in pairs(logDB()) do
 		local t = theirs[k] or 0
 		local mine = lastT(tl)
-		if tl.seq > 0 and mine > t + 3600 and not tl.test and not offKey(k) then
+		if tl.seq > 0 and mine > t + 3600 and not tl.test and not offKey(k) and not covered(k, tl, fromFor(tl, t)) then
 			heardLog[k] = t
 			GB.Later(function()
 				-- hat schon jemand anderes geschickt, nicht nochmal
 				if (heardLog[k] or 0) >= mine - 3600 then return end
+				local from = fromFor(tl, t)
+				if covered(k, tl, from) then return end
 				heardLog[k] = mine
-				local from = math.max(tl.first, tl.seq - 499)
-				-- ab der letzten Zeit des anderen, mit einer Stunde Ueberlappung, damit er sauber anschliessen kann
-				if t > 0 then
-					for sq = tl.seq, tl.first, -1 do
-						local e = tl.e[sq]
-						if e and (e.t or 0) < t - 3600 then from = math.max(from, sq) break end
-					end
-				end
+				local fe = tl.e[from]
+				lastBroad[k] = { from = fe and fe.t or 0, at = GetTime() }
 				sendRange(k, from, tl.seq)
 			end)
 		end

@@ -791,7 +791,7 @@ local function bislisten()
 	end
 	if P.testBtn and P.testBtn:IsVisible() then
 		moveTo(P.testBtn)
-		say(T("Droppt im Raid ein Item, zeigt ein Fenster, wer es noch braucht, MS oder OS. Test zeigt es dir", "When an item drops in a raid, a window shows who still needs it, MS or OS. Test shows it to you"), 1)
+		say(T("Verteilst du im Raid die Beute, zeigt dir ein Fenster, wer das Item noch braucht, MS oder OS. Test zeigt es dir", "When you hand out loot in a raid, a window shows you who still needs the item, MS or OS. Test shows it to you"), 1)
 		click(P.testBtn)
 		wait(5)
 		if P.dw then P.dw:Hide() end

@@ -42,8 +42,10 @@ local function myChar()
 	-- in welcher Gilde der Char ist, merkt er sich selbst. Die Gildenliste kennt offline
 	-- Mitglieder nur, wenn im Gildenfenster "Offline anzeigen" an ist
 	-- kurz nach dem Login kennt das Spiel die Gilde oft noch nicht, darum hier nur setzen, nie loeschen
-	local g = Call("GetGuildInfo", "player")
+	-- ab 1.5.0 die Gilde als Schluessel mit Realm und Fraktion, dazu Realm und Fraktion vom Char selbst
+	local g = NS.CurGuild()
 	if str(g) then c.guild, c.noGuild = g, nil end
+	c.realm, c.fac = NS.MyRealm and NS.MyRealm() or c.realm, NS.MyFaction and NS.MyFaction() or c.fac
 	db.myChars[me] = db.myChars[me] or {}
 	if str(g) then NS.DefaultShare(me, g) end
 	return c, me
@@ -248,12 +250,25 @@ function NS.ScanRecipes()
 end
 
 -- Rezeptliste eines Berufs ergaenzen, gibt true zurueck, wenn etwas Neues dabei war
+-- S14: nur bekannte Berufe, nur Nummern, die das Spiel als Zauber kennt, und eine Obergrenze pro Beruf
+local LINES = { [129] = true, [164] = true, [165] = true, [171] = true, [182] = true, [185] = true, [186] = true,
+	[197] = true, [202] = true, [333] = true, [356] = true, [393] = true, [755] = true, [773] = true, [794] = true }
+NS.VALID_LINE = LINES
+local MAX_PER_LINE = 1200
+local function realRecipe(id)
+	if type(id) ~= "number" or id <= 0 or id >= 2147483647 then return false end
+	local n = Call("C_Spell.GetSpellName", id) or Call("GetSpellInfo", id)
+	return str(n) and true or false
+end
+NS.RealRecipe = realRecipe
 function NS.MergeAll(line, ids)
 	local db = NS.db
+	if not LINES[line] then return false end
 	local have, set, added = db.all[line] or {}, {}, false
 	for _, id in ipairs(have) do set[id] = true end
 	for _, id in ipairs(ids) do
-		if not set[id] then
+		if #have >= MAX_PER_LINE then break end
+		if not set[id] and realRecipe(id) then
 			set[id] = true
 			have[#have + 1] = id
 			added = true
@@ -262,8 +277,8 @@ function NS.MergeAll(line, ids)
 	if added then
 		table.sort(have)
 		db.all[line] = have
-		NS.QueueOutputs()
-		NS.Changed()
+		NS.Later("outputs", 3, NS.QueueOutputs)
+		NS.Changed("prof")
 	end
 	return added
 end
@@ -273,8 +288,15 @@ end
 local function clean(v) return (tostring(v or ""):gsub("[%^~,;]", " ")) end
 function NS.MergeTrainer(line, ids, key, info, quiet)
 	local db = NS.db
+	if not LINES[line] then return false end
 	db.trainer = db.trainer or {}
 	db.tnpc = db.tnpc or {}
+	-- S14: hoechstens 400 Lehrer, und nur echte Rezepte (bei Daten aus der Gilde)
+	if key and not db.tnpc[key] then
+		local n = 0
+		for _ in pairs(db.tnpc) do n = n + 1 end
+		if n >= 400 then key, info = nil, nil end
+	end
 	local t = db.trainer[line] or {}
 	local added = false
 	if key and info then
@@ -284,21 +306,26 @@ function NS.MergeTrainer(line, ids, key, info, quiet)
 			added = true
 		end
 	end
+	local cnt = 0
+	for _ in pairs(t) do cnt = cnt + 1 end
 	for _, id in ipairs(ids) do
 		local e = t[id]
-		if type(e) ~= "table" then
+		if type(e) ~= "table" and (cnt >= MAX_PER_LINE or (quiet and not realRecipe(id))) then
+			e = false
+		elseif type(e) ~= "table" then
+			cnt = cnt + 1
 			e = {}
 			t[id] = e
 			added = true
 		end
-		if key and not e[key] then
+		if e and key and not e[key] then
 			e[key] = true
 			added = true
 		end
 	end
 	if added then
 		db.trainer[line] = t
-		NS.Changed()
+		NS.Changed("prof")
 		-- eigener Scan: nur diesen Lehrer an die Gilde. Was von der Gilde kam, geht nicht zurueck
 		if not quiet and NS.QueueTrainer then NS.QueueTrainer(line, false, key) end
 	end
@@ -456,14 +483,24 @@ end
 -- Kategorien eines Berufs ergaenzen (eigene Scans und Daten der Gilde), true wenn etwas neu war
 function NS.MergeCats(line, map, info)
 	local db = NS.db
+	if not LINES[line] then return false end
 	db.rcat[line] = db.rcat[line] or {}
 	local t, added = db.rcat[line], false
+	-- S14: hoechstens 80 Kategorien insgesamt pro Beruf, nur Rezepte, die es gibt
+	local cats = {}
+	for _, c in pairs(t) do cats[c] = true end
+	local nc = 0
+	for _ in pairs(cats) do nc = nc + 1 end
 	for id, cat in pairs(map) do
-		if t[id] ~= cat then
+		if not cats[cat] then
+			if nc >= 80 or type(cat) ~= "number" or cat < 0 or cat > 100000 then cat = nil else cats[cat] = true nc = nc + 1 end
+		end
+		if cat and not realRecipe(id) then cat = nil end
+		if cat and t[id] ~= cat then
 			t[id] = cat
 			added = true
 		end
-		if not db.cats[cat] then
+		if cat and not db.cats[cat] then
 			-- Name und Reihenfolge vom Spiel holen, sonst das nehmen, was mitgeschickt wurde
 			local ci = Call("C_TradeSkillUI.GetCategoryInfo", cat)
 			local given = info and info[cat]
@@ -474,7 +511,7 @@ function NS.MergeCats(line, map, info)
 			end
 		end
 	end
-	if added then NS.Changed() end
+	if added then NS.Changed("prof") end
 	return added
 end
 
@@ -674,8 +711,7 @@ end
 -- Gildenbank: Inhalt merken, wenn jemand mit Addon sie oeffnet
 ------------------------------------------------------------
 local function guildName()
-	local g = Call("GetGuildInfo", "player")
-	return str(g) and g or nil
+	return NS.CurGuild()
 end
 
 function NS.ScanGuildBank()
@@ -780,8 +816,13 @@ function NS.ScanRoster()
 		local cur = NS.CurGuild()
 		if cur and count >= n and n > 1 then
 			local others = NS.Others(cur)
+			-- S13: Twinks ausserhalb der Gilde bleiben nur, wenn ein Char mit demselben Besitzer in der Gilde ist
+			local owners = {}
 			for name, c in pairs(others) do
-				if not r[name] and not c.extra and not c.linkOnly then others[name] = nil end
+				if r[name] and c.owner then owners[c.owner] = true end
+			end
+			for name, c in pairs(others) do
+				if not r[name] and (not (c.extra or c.linkOnly) or not (c.owner and owners[c.owner])) then others[name] = nil end
 			end
 			local blizz = NS.Blizz(cur)
 			for name in pairs(blizz or {}) do
@@ -800,7 +841,7 @@ end
 -- "Gilde" heisst immer die Gilde des Chars, auf dem man gerade ist. Ein Twink in einer anderen Gilde zaehlt
 -- hier wie einer ohne Gilde: die Gildies hier sehen nicht, ob er online ist
 function NS.MyCharInGuild(name, c)
-	local cur = Call("GetGuildInfo", "player")
+	local cur = NS.CurGuild()
 	if name == NS.Me() then return str(cur) and true or false end
 	if NS.roster[name] then return true end
 	c = c or NS.db.chars[name]
@@ -855,8 +896,9 @@ local function hash(s)
 	return h
 end
 NS.Hash = hash
+-- mit dem blossen Gildennamen gerechnet (wie vor 1.5.0), damit die Kennung gleich bleibt
 function NS.OwnerFor(g)
-	return ("%x"):format(hash((NS.db.account or "") .. "|" .. tostring(g)))
+	return ("%x"):format(hash((NS.db.account or "") .. "|" .. tostring(NS.GuildNameOf and NS.GuildNameOf(g) or g)))
 end
 -- Main pro Gilde: der eingestellte Main, wenn er dort freigegeben ist, sonst der erste freigegebene
 function NS.MainFor(g)
@@ -881,6 +923,30 @@ NS.AddGuildSource(function()
 	for g in pairs(db.g or {}) do out[#out + 1] = g end
 	return out
 end)
+-- 1.5.0: Daten unter dem blossen Gildennamen ziehen zum Schluessel mit Realm und Fraktion um
+NS.OnGuildKey(function(name, key)
+	local db = NS.db
+	if not db then return false end
+	local realm, fac = key:match("@([^@]*)@([^@]*)$")
+	NS.MoveKey(db.g, name, key)
+	NS.MoveKey(db.chanN, name, key)
+	NS.MoveKey(db.ext, name, key)
+	for _, my in pairs(db.myChars) do
+		NS.MoveKey(my.guilds, name, key)
+		NS.MoveKey(my.links, name, key)
+		NS.MoveKey(my.sent, name, key)
+		NS.MoveKey(my.seenIn, name, key)
+	end
+	-- eigene Chars: nur wenn Realm und Fraktion passen oder (alte Daten) noch unbekannt sind
+	for n, c in pairs(db.chars) do
+		if db.myChars[n] and c.guild == name and (c.realm == nil or c.realm == realm) and (c.fac == nil or c.fac == fac) then
+			c.guild = key
+		end
+	end
+	if type(db.gbank) == "table" and db.gbank.guild == name then db.gbank.guild = key end
+	return true
+end)
+
 -- Gilde vom Main, wenn man auf einem Char ohne Gilde ist
 function NS.HomeGuild()
 	local db = NS.db
@@ -936,7 +1002,7 @@ guildEv:SetScript("OnEvent", function(_, event)
 	if not NS.db or NS.demoWorld then return end
 	local c = NS.db.chars[NS.Me()]
 	if not c then return end
-	local g = Call("GetGuildInfo", "player")
+	local g = NS.CurGuild()
 	if str(g) then
 		NS.MigrateGuilds()
 		if c.guild ~= g or c.noGuild then

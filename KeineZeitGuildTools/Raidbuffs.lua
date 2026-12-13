@@ -1424,7 +1424,7 @@ function R.Enable(on)
 		dwin:Hide()
 	end
 end
-G.OnChange(function() R.LayoutAll() end)
+G.OnChange(function() R.LayoutAll() end, { prof = true, bank = true })
 
 ------------------------------------------------------------
 -- Seite: oben Buffs oder Debuffs und die Spec, links die Liste zum Anhaken, rechts das Fenster

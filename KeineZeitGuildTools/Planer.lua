@@ -1192,11 +1192,16 @@ local function sharePayload()
 	end
 	return table.concat(out, ";")
 end
+-- P4: nur senden, wenn sich etwas geaendert hat, sonst hoechstens alle 4 Stunden (fuer neue Gildies)
+local lastShared, lastShareT = nil, -100000
 local function share()
 	local a = adb()
-	if not comm or not a or not a.share or not IsInGuild() then return end
+	if not comm or not a or not a.share or not IsInGuild() or not P.cpOn then return end
 	local p = sharePayload()
-	if p ~= "" then comm.Send("R", p) end
+	if p == "" then return end
+	if p == lastShared and GetTime() - lastShareT < 4 * 3600 then return end
+	lastShared, lastShareT = p, GetTime()
+	comm.Send("R", p)
 end
 local shareQueued = false
 shareLater = function()
@@ -1226,6 +1231,7 @@ end
 ------------------------------------------------------------
 local running = false
 function P.Enable(on)
+	P.cpOn = on and true or false
 	if on and not running then
 		running = true
 		-- Einheiten Ereignisse nur fuer den eigenen Char: im Raid kommt UNIT_AURA sonst fuer alle 40 dauernd
@@ -1244,7 +1250,8 @@ function P.Enable(on)
 		scanAuras()
 		snapshot()
 		C_Timer.After(60, share)
-		C_Timer.NewTicker(1800, share)
+		-- F1: der Takt wird nur einmal angelegt, beim Ausschalten sendet share nichts mehr
+		if not P.shareTicker then P.shareTicker = C_Timer.NewTicker(1800, share) end
 	elseif not on and running then
 		running = false
 		lev:UnregisterAllEvents()

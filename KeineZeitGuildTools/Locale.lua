@@ -140,7 +140,7 @@ G.AddTexts({
 			{ "Bearbeiten", "[Bearbeiten] schaltet die Plätze frei (Klick auf einen Platz, dort Item und Verzauberung ändern), [Import] nimmt einen WowSims Export. Bei Gildies mit Addon ist das ein Vorschlag, den der Spieler bestätigen muss. Für Gildies ohne Addon legst du die Liste mit [+ Gildie ohne Addon] an, dort gilt es sofort." },
 			{ "Verlauf", "[Verlauf] zeigt 30 Tage lang, wer wann was geändert hat. Wurde ein Item in den letzten 24 Stunden auf die Liste gesetzt, steht beim Drop \"neu auf der Liste\"." },
 			{ "Wer braucht das", "[Wer braucht das?] oben rechts klappt das Feld auf. Dort ein Item hinziehen oder klicken und Shift Klick auf einen Link: zeigt, wer es braucht und wer es schon hat." },
-			{ "Drop Fenster", "Öffnet der Plündermeister die Beute oder startet Gargul einen Wurf, kommt oben ein Fenster mit allen, die das Item noch brauchen, MS vor OS. Verschiebbar, die Stelle wird gemerkt." },
+			{ "Drop Fenster", "Verteilst du als Plündermeister die Beute oder startest du in Gargul einen Wurf, kommt bei dir oben ein Fenster mit allen, die das Item noch brauchen, MS vor OS. Andere Offiziere sehen es nicht. Verschiebbar, die Stelle wird gemerkt." },
 		},
 	},
 }, {
@@ -278,7 +278,7 @@ G.AddTexts({
 			{ "Editing", "[Edit] unlocks the slots (click a slot, change item and enchant there), [Import] takes a WowSims export. For guildies with the addon this is a suggestion they have to confirm. For guildies without the addon create the list with [+ Guildie without addon], changes apply right away." },
 			{ "History", "[History] shows for 30 days who changed what and when. If an item was put on a list in the last 24 hours, the drop window says \"new on the list\"." },
 			{ "Who needs this", "[Who needs this?] at the top right opens the panel. Drag an item there or click and shift click a link: shows who needs it and who already has it." },
-			{ "Drop window", "When the master looter opens the loot or Gargul starts a roll, a window shows at the top with everyone who still needs the item, MS before OS. Movable, the position is remembered." },
+			{ "Drop window", "When you open the loot as master looter or start a roll in Gargul, a window shows at the top for you with everyone who still needs the item, MS before OS. Other officers don't see it. Movable, the position is remembered." },
 		},
 	},
 })

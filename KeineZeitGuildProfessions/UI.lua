@@ -2023,6 +2023,7 @@ local CD_STAND_X, CD_LEFT_X, CD_REMIND_X = 4, 122, 236
 ------------------------------------------------------------
 -- Erinnern: Warntext mitten im Bild oder ein Fenster, das mit X geschlossen wird
 ------------------------------------------------------------
+do -- F6: eigener Block, spart lokale Namen
 local rwin = CreateFrame("Frame", "KeineZeitGPRemind", UIParent, "BackdropTemplate")
 rwin:SetFrameStrata("DIALOG")
 rwin:SetSize(360, 100)
@@ -2149,6 +2150,7 @@ function NS.ToggleRemindMenu(anchor)
 	rmenu:Show()
 	drawRemindMenu()
 end
+end -- Erinnern
 
 -- Abklingzeiten in festen Spalten von rechts: Stand, Restzeit, Haken Erinnern
 local function colText(r, key, x)
@@ -2401,6 +2403,7 @@ end
 -- Haken bei den eigenen Chars: Abstand vom rechten Rand, rechts davon bleibt Platz fuer online und offline
 local MEM_GUILD_X, MEM_LINK_X = 100, 180
 
+do -- F6: eigener Block, spart lokale Namen
 -- Fenster: fuer welche Gilden ein eigener Char freigegeben ist
 local gpop = CreateFrame("Frame", "KeineZeitGPGuildShare", win, "BackdropTemplate")
 gpop:SetFrameStrata("DIALOG")
@@ -2458,7 +2461,7 @@ local function drawGuildPop()
 		else
 			on, note, can = my.guilds[g] == true, member and L.MEM_MEMBER or nil, true
 		end
-		b:SetText((on and "|cff40ff40>|r " or "   ") .. g .. (note and ("  |cff9d9d9d" .. note .. "|r") or ""))
+		b:SetText((on and "|cff40ff40>|r " or "   ") .. NS.GuildLabel(g) .. (note and ("  |cff9d9d9d" .. note .. "|r") or ""))
 		b:SetActive(on)
 		b:SetEnabled(can)
 		b:SetAlpha(can and 1 or 0.6)
@@ -2488,6 +2491,7 @@ function NS.ToggleGuildPop(anchor, name, mode)
 	gpop:Show()
 	drawGuildPop()
 end
+end -- Freigabe pro Gilde
 local function drawMembers()
 	local chars = NS.Chars()
 	-- Spieler mit Addon: Chars nach Besitzer zusammenfassen
@@ -2633,7 +2637,7 @@ local function drawMembers()
 				r.xb.lcheck = lb
 			end
 			-- erreichbar in jeder Gilde, in der er freigegeben ist oder Anfluestern gewaehlt ist
-			local links = linksOf(my, c)
+			local links = NS.LinksOf(my, c)
 			local nLink = 0
 			for _, g in ipairs(NS.KnownGuilds()) do
 				if my.guilds[g] or links[g] then nLink = nLink + 1 end
@@ -3000,6 +3004,7 @@ NS.AddModule({ key = "prof", order = 1, icon = "Interface\\Icons\\Trade_BlackSmi
 ------------------------------------------------------------
 -- OneForAll Infoleiste: eigene Abklingzeiten auf einen Blick. Ob es angezeigt wird, entscheidet der Spieler dort
 ------------------------------------------------------------
+do
 local IB_KEY = "keinezeit_cds"
 local function myCooldowns()
 	local list, ready = {}, 0
@@ -3084,6 +3089,7 @@ ibEv:SetScript("OnEvent", function()
 	end
 	C_Timer.After(60, every)
 end)
+end -- Infoleiste (F6: eigener Block, spart lokale Namen)
 
 -- Teile des Fensters fuer den Rundgang (Test Addon): wo die Maus hinfahren kann
 function NS.TourParts()

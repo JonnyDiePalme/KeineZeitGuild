@@ -75,6 +75,8 @@ local function marks(g)
 	g = g or (G.ViewGuild and G.ViewGuild()) or GB.Guild()
 	if not g then return {} end
 	db.marks = db.marks or {}
+	-- in der Einfuehrung nur lesen, nichts anlegen (die Gilde ist erfunden)
+	if G.demoWorld then return db.marks[g] or {} end
 	db.marks[g] = db.marks[g] or {}
 	return db.marks[g]
 end
@@ -697,7 +699,9 @@ local function entryText(d)
 	-- Twink: in Klammern, wessen Twink er ist (aus den Mitgliedern)
 	local main = G.MainOf and G.MainOf(e.n)
 	local who = nameCol(e.n) .. (main and ("  |cff888888(" .. main .. ")|r") or "")
-	return tag .. " " .. who .. "  " .. what
+	-- S16: Eintrag kam von einem anderen Spieler, noch nicht selbst am Bankier gesehen
+	local src = e.src and ("  |cff777777" .. L.GB_VIA:format(e.src) .. "|r") or ""
+	return tag .. " " .. who .. "  " .. what .. src
 end
 local function playerStats(entries)
 	local p = {}
