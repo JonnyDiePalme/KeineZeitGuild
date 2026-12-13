@@ -1678,6 +1678,76 @@ function NS.ScanItemCDs()
 	if changed then NS.OwnChanged() end
 end
 
+------------------------------------------------------------
+-- Engagiertes Studium (Zauber 1225469): nur fuer die eigenen Chars, wird nie an die Gilde geschickt.
+-- Gespeichert in db.study: voller Name -> Zeitpunkt, ab dem es bereit ist
+------------------------------------------------------------
+NS.STUDY_SPELL = 1225469
+local function studyKnown()
+	for _, f in ipairs({ "IsPlayerSpell", "IsSpellKnown", "C_SpellBook.IsSpellKnown" }) do
+		if Call(f, NS.STUDY_SPELL) == true then return true end
+	end
+	return false
+end
+function NS.ScanStudy()
+	local db, me = NS.db, NS.Me()
+	if not db or not str(me) or not db.myChars[me] then return end
+	db.study = db.study or {}
+	if not studyKnown() then
+		if db.study[me] then db.study[me] = nil end
+		return
+	end
+	local start, dur
+	local cd = Call("C_Spell.GetSpellCooldown", NS.STUDY_SPELL)
+	if type(cd) == "table" then start, dur = cd.startTime, cd.duration
+	else start, dur = Call("GetSpellCooldown", NS.STUDY_SPELL) end
+	local now, finish = NS.Now(), NS.Now()
+	-- unter 2 Sekunden ist nur die globale Abklingzeit
+	if num(start) and num(dur) and dur > 2 and start > 0 then
+		local left = start + dur - GetTime()
+		if left > dur then left = left - 4294967.296 end
+		finish = math.floor(now + math.max(0, math.min(dur, left)))
+	end
+	local old = db.study[me]
+	if not old or math.abs(old - finish) > 90 and (finish > now or old > now) then db.study[me] = finish end
+end
+-- Eintraege wie bei NS.Cooldowns, nur eigene Chars
+function NS.StudyList()
+	local out, db, now = {}, NS.db, NS.Now()
+	if not db or not db.study then return out end
+	local name = Call("GetSpellInfo", NS.STUDY_SPELL)
+	if not str(name) then
+		local i = Call("C_Spell.GetSpellInfo", NS.STUDY_SPELL)
+		name = type(i) == "table" and str(i.name) and i.name or L.STUDY
+	end
+	for who, finish in pairs(db.study) do
+		if db.myChars[who] and type(finish) == "number" then
+			out[#out + 1] = { study = true, name = who, line = "study", label = name, finish = finish, ready = finish <= now, recipes = {} }
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.ready ~= b.ready then return a.ready end
+		if a.finish ~= b.finish then return a.finish < b.finish end
+		return a.name < b.name
+	end)
+	return out
+end
+
+-- Ton der Erinnerung: Sound Kit Nummern aus dem Spiel, 0 = kein Ton
+NS.REMIND_SOUNDS = {
+	{ 8959, "SND_RAID" }, { 8960, "SND_READY" }, { 12889, "SND_CLOCK" }, { 3081, "SND_WHISPER" },
+	{ 888, "SND_LEVEL" }, { 880, "SND_INVITE" }, { 8459, "SND_BG" }, { 878, "SND_QUEST" },
+	{ 3175, "SND_PING" }, { 120, "SND_COIN" }, { 0, "SND_NONE" },
+}
+function NS.RemindSoundId()
+	local v = NS.db and NS.db.opts.remindSound
+	return type(v) == "number" and v or 8959
+end
+function NS.PlayRemindSound(id)
+	id = id or NS.RemindSoundId()
+	if id and id > 0 and PlaySound then pcall(PlaySound, id, "Master") end
+end
+
 -- Popup einmal pro Login, ausserhalb vom Kampf, wenn eine eigene Abklingzeit bereit ist
 -- Erinnern: beim Login alles Bereite, danach (wenn eingeschaltet) jede Abklingzeit, sobald sie bereit wird.
 -- Immer erst ausserhalb vom Kampf. Jede Abklingzeit nur einmal, bis sie wieder neu laeuft
@@ -1688,20 +1758,25 @@ function NS.CheckReadyPopup()
 	if InCombatLockdown and InCombatLockdown() then return end
 	local remind = NS.db.opts.remind or {}
 	local live = NS.db.opts.remindLive ~= false
+	local login = NS.db.opts.remindLogin ~= false
 	if firstDone and not live then return end
 	local list = {}
-	for _, g in ipairs(NS.Cooldowns(true)) do
+	local all = NS.Cooldowns(true)
+	for _, g in ipairs(NS.StudyList()) do all[#all + 1] = g end
+	for _, g in ipairs(all) do
 		local key = NS.RemindKey(g.name, g.line)
 		if g.ready and NS.db.myChars[g.name] and remind[key] then
 			local id = key .. ":" .. tostring(g.finish)
 			if not remindDone[id] then
 				remindDone[id] = true
-				list[#list + 1] = { line = g.line, label = (g.label:gsub(" %(%d+%)$", "")), name = g.name }
+				list[#list + 1] = { line = g.line, label = (g.label:gsub(" %(%d+%)$", "")), name = g.name, study = g.study }
 			end
 		end
 	end
+	-- beim ersten Mal (Login) nur, wenn eingeschaltet. Sonst gilt das Bereite als erledigt
+	local show = (firstDone and live) or (not firstDone and login)
 	firstDone = true
-	if #list > 0 and NS.ShowReminder then NS.ShowReminder(list) end
+	if show and #list > 0 and NS.ShowReminder then NS.ShowReminder(list) end
 end
 
 ------------------------------------------------------------
@@ -1813,7 +1888,7 @@ function NS.Start()
 	for _, e in ipairs({ "SKILL_LINES_CHANGED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED",
 		"GUILD_TRADESKILL_UPDATE", "GUILD_ROSTER_UPDATE", "GET_ITEM_INFO_RECEIVED",
 		"GUILDBANKFRAME_OPENED", "GUILDBANKBAGSLOTS_CHANGED", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED",
-		"PLAYER_REGEN_ENABLED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "TRAINER_SHOW" }) do
+		"SPELL_UPDATE_COOLDOWN", "LEARNED_SPELL_IN_TAB", "PLAYER_REGEN_ENABLED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "TRAINER_SHOW" }) do
 		pcall(ev.RegisterEvent, ev, e)
 	end
 	later("profs", 3, NS.ScanProfessions)
@@ -1833,7 +1908,9 @@ function NS.Start()
 	later("outputs", 8, NS.QueueOutputs)
 	later("itemcd", 6, NS.ScanItemCDs)
 	-- Popup erst, wenn die Daten der Gilde da sind, danach jede Minute nochmal pruefen
+	later("study", 7, NS.ScanStudy)
 	local function every()
+		pcall(NS.ScanStudy)
 		NS.CheckReadyPopup()
 		pcall(NS.CheckWatch)
 		C_Timer.After(60, every)
@@ -1856,6 +1933,8 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		later("roster", 2, NS.ScanRoster)
 	elseif event == "BAG_UPDATE_COOLDOWN" or event == "BAG_UPDATE_DELAYED" then
 		later("itemcd", 1, NS.ScanItemCDs)
+	elseif event == "SPELL_UPDATE_COOLDOWN" or event == "LEARNED_SPELL_IN_TAB" then
+		later("study", 3, NS.ScanStudy)
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		C_Timer.After(2, NS.CheckReadyPopup)
 	elseif event == "TRAINER_SHOW" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and arg == 7) then

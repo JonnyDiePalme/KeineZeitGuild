@@ -536,7 +536,9 @@ local function plan()
 				out.steps[#out.steps + 1] = t.step
 			end
 			seen[id] = true
-			for _, m in ipairs(opt.mats) do add(m.id, m.count * crafts, depth + 1, seen, noTw, src) end
+			-- noTw "self": nur das Item selbst nicht von Twinks (Consumables), die Mats schon
+			local mTw = noTw ~= "self" and noTw or nil
+			for _, m in ipairs(opt.mats) do add(m.id, m.count * crafts, depth + 1, seen, mTw, src) end
 			seen[id] = nil
 		else
 			t.buy = t.buy + missing
@@ -623,7 +625,8 @@ local function plan()
 				for _, m in ipairs(rec.mats) do add(m.id, m.count * it.makeN, 2, {}, nil, "cons") end
 				curGc = nil
 			else
-				add(it.id, it.miss + st, 1, {}, not allowTw, "cons")
+				-- fertige Consumables nicht von Twinks (ausser erlaubt), fehlende Mats fuers Herstellen aber schon
+				add(it.id, it.miss + st, 1, {}, (not allowTw) and "self" or nil, "cons")
 			end
 			out.cons[#out.cons + 1] = it
 		end

@@ -2051,7 +2051,9 @@ rText:SetSpacing(4)
 
 function NS.ShowReminder(list)
 	local lines = {}
-	for _, e in ipairs(list) do lines[#lines + 1] = L.CD_WARN:format(NS.ProfName(e.line), e.label, e.name) end
+	for _, e in ipairs(list) do
+		lines[#lines + 1] = e.study and L.STUDY_WARN:format(e.name) or L.CD_WARN:format(NS.ProfName(e.line), e.label, e.name)
+	end
 	if NS.db.opts.remindStyle == "window" then
 		rTitle:SetText(L.CD_POPUP)
 		rText:SetText(table.concat(lines, "\n"))
@@ -2073,7 +2075,7 @@ function NS.ShowReminder(list)
 			print(NS.CHAT_PROF .. line)
 		end
 	end
-	if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then pcall(PlaySound, SOUNDKIT.RAID_WARNING) end
+	NS.PlayRemindSound()
 end
 
 -- Menue unter der Ueberschrift Erinnern
@@ -2098,8 +2100,10 @@ local function myCdKeys()
 	for _, g in ipairs(NS.Cooldowns()) do
 		if NS.db.myChars[g.name] then keys[#keys + 1] = NS.RemindKey(g.name, g.line) end
 	end
+	for _, g in ipairs(NS.StudyList()) do keys[#keys + 1] = NS.RemindKey(g.name, g.line) end
 	return keys
 end
+local rmSoundOpen = false
 local function drawRemindMenu()
 	if not rmenu:IsShown() then return end
 	local o = NS.db.opts
@@ -2111,6 +2115,8 @@ local function drawRemindMenu()
 		{ text = all and L.REMIND_NONE or L.REMIND_ALL, click = function()
 			for _, k in ipairs(keys) do o.remind[k] = (not all) or nil end
 		end },
+		{ text = L.REMIND_WHEN, head = true },
+		{ text = L.REMIND_LOGIN, on = o.remindLogin ~= false, click = function() o.remindLogin = o.remindLogin == false end },
 		{ text = L.REMIND_LIVE, on = o.remindLive ~= false, click = function() o.remindLive = o.remindLive == false end },
 		{ text = L.REMIND_SHOW, head = true },
 		{ text = L.REMIND_WARN, on = o.remindStyle ~= "window", click = function() o.remindStyle = "warn" end },
@@ -2119,6 +2125,19 @@ local function drawRemindMenu()
 			NS.ShowReminder({ { line = 171, label = L.REMIND_SAMPLE, name = NS.Me() } })
 		end },
 	}
+	-- Ton: ausfahrbar, Klick waehlt und spielt ihn gleich ab
+	local cur, curName = NS.RemindSoundId(), nil
+	for _, s in ipairs(NS.REMIND_SOUNDS) do if s[1] == cur then curName = L[s[2]] end end
+	rows[#rows + 1] = { text = L.REMIND_SOUND:format(curName or "?") .. (rmSoundOpen and "  |cff59a6ff[-]|r" or "  |cff59a6ff[+]|r"),
+		fold = true, click = function() rmSoundOpen = not rmSoundOpen end }
+	if rmSoundOpen then
+		for _, s in ipairs(NS.REMIND_SOUNDS) do
+			rows[#rows + 1] = { text = "   " .. L[s[2]], on = s[1] == cur, click = function()
+				o.remindSound = s[1]
+				NS.PlayRemindSound(s[1])
+			end }
+		end
+	end
 	rmenu:SetHeight(46 + #rows * 20)
 	listRemind:Set(#rows, function(r, i)
 		local d = rows[i]
@@ -2131,7 +2150,7 @@ local function drawRemindMenu()
 		end
 		local mark = d.on == nil and "   " or (d.on and "|cff40ff40>|r " or "   ")
 		r.text:SetText(mark .. d.text)
-		if d.test then r.text:SetTextColor(0.5, 0.8, 1) else r.text:SetTextColor(1, 1, 1) end
+		if d.test then r.text:SetTextColor(0.5, 0.8, 1) elseif d.fold then r.text:SetTextColor(1, 0.82, 0) else r.text:SetTextColor(1, 1, 1) end
 		if d.on then r.sel:Show() end
 		r:SetScript("OnClick", function()
 			d.click()
@@ -2145,8 +2164,18 @@ function NS.ToggleRemindMenu(anchor)
 		rmenu:Hide()
 		return
 	end
+	-- fest am Hauptfenster, nicht an der Zeile: die Zeilen der Liste werden beim Neuzeichnen
+	-- wiederverwendet und verschoben, dann sprang das Menue mit
 	rmenu:ClearAllPoints()
-	rmenu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", -CD_REMIND_X + 120, -2)
+	local ar, ab = anchor:GetRight(), anchor:GetBottom()
+	local wl, wt = win:GetLeft(), win:GetTop()
+	if ar and ab and wl and wt then
+		local s = anchor:GetEffectiveScale() / win:GetEffectiveScale()
+		rmenu:SetPoint("TOPRIGHT", win, "TOPLEFT", ar * s - wl - CD_REMIND_X + 120, ab * s - wt - 2)
+	else
+		rmenu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", -CD_REMIND_X + 120, -2)
+	end
+	rmenu:SetClampedToScreen(true)
 	rmenu:Show()
 	drawRemindMenu()
 end
@@ -2181,13 +2210,16 @@ local function drawCooldowns()
 	for _, g in ipairs(cds) do
 		if NS.db.myChars[g.name] then mine[#mine + 1] = g else others[#others + 1] = g end
 	end
-	if #mine > 0 then
+	-- Engagiertes Studium: nur eigene Chars, ganz oben
+	local study = NS.StudyList()
+	if #mine > 0 or #study > 0 then
 		table.sort(mine, function(a, b)
 			if a.ready ~= b.ready then return a.ready end
 			if a.finish ~= b.finish then return a.finish < b.finish end
 			return a.name < b.name
 		end)
 		rows[#rows + 1] = { header = L.CD_MINE, icon = "Interface\\Icons\\INV_Misc_PocketWatch_01", remindHead = true }
+		for _, g in ipairs(study) do rows[#rows + 1] = g end
 		for _, g in ipairs(mine) do addGroup(g) end
 	end
 	-- danach die Gilde mit einer Ueberschrift pro Beruf
@@ -2250,6 +2282,7 @@ local function drawCooldowns()
 		end
 		local isGroup = #d.recipes > 1
 		local open = isGroup and state.cdOpen[d.key]
+		local study = d.study
 		-- eigene Chars: rechts ein Haken, ob einmal pro Login erinnert wird
 		if NS.db.myChars[d.name] then
 			if not r.remind then
@@ -2274,7 +2307,17 @@ local function drawCooldowns()
 			end)
 			r.remind:Show()
 		end
-		local _, icon, link = NS.RecipeInfo(d.recipes[1])
+		local _, icon, link
+		if study then
+			icon = NS.Call("GetSpellTexture", NS.STUDY_SPELL)
+			if not icon then
+				local i = NS.Call("C_Spell.GetSpellInfo", NS.STUDY_SPELL)
+				icon = type(i) == "table" and i.iconID or nil
+			end
+			icon = icon or 134915
+		else
+			_, icon, link = NS.RecipeInfo(d.recipes[1])
+		end
 		r.indent = 18
 		r.icon:SetTexture(icon)
 		local kind, on = NS.Presence(d.name)
@@ -2286,8 +2329,20 @@ local function drawCooldowns()
 		local st = d.ready and ("|cff4dff4d" .. L.READY .. "|r") or ("|cffff9933" .. L.CD_LEFT:format(duration(d.finish - now)) .. "|r")
 		r.right:SetText("")
 		colText(r, "cdLeft", CD_LEFT_X):SetText(st)
-		colText(r, "cdStand", CD_STAND_X):SetText("|cff808080" .. L.STAND:format(date("%d.%m. %H:%M", d.updated or now)) .. "|r")
+		colText(r, "cdStand", CD_STAND_X):SetText(study and "" or ("|cff808080" .. L.STAND:format(date("%d.%m. %H:%M", d.updated or now)) .. "|r"))
 		local target = on or d.name
+		if study then
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+				if not pcall(GameTooltip.SetSpellByID, GameTooltip, NS.STUDY_SPELL) or GameTooltip:NumLines() == 0 then
+					GameTooltip:AddLine(d.label, 1, 0.82, 0)
+				end
+				GameTooltip:AddLine(L.STUDY_TIP, 0.5, 0.8, 1, true)
+				GameTooltip:Show()
+			end)
+			r:SetScript("OnClick", nil)
+			return
+		end
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
 			GameTooltip:AddLine(d.label, 1, 0.82, 0)
@@ -3009,7 +3064,9 @@ local IB_KEY = "keinezeit_cds"
 local function myCooldowns()
 	local list, ready = {}, 0
 	if not NS.db then return list, ready end
-	for _, g in ipairs(NS.Cooldowns(true)) do
+	local all = NS.Cooldowns(true)
+	for _, g in ipairs(NS.StudyList()) do all[#all + 1] = g end
+	for _, g in ipairs(all) do
 		if NS.db.myChars[g.name] then
 			list[#list + 1] = g
 			if g.ready then ready = ready + 1 end

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.2
+- Profession cooldowns: Engaged Study shows at the top for your own chars, with remind like the other cooldowns. The guild does not see it
+- Remind for cooldowns: the reminder at login can be turned off, and there are 10 sounds to choose from
+- Shopping list: missing mats for consumables now also come from your alts, like for recipes
+- Raid Consumables: Elixir of the Phalanx does not stack with other armor or health elixirs and potions, this now shows in red
+- WowSims data updated, many elixirs now last 1 hour
+
 ## 1.5.1
 - Shopping list: enchants are recognized. If someone puts the enchant on your item in a trade or you do it yourself, the entry is done and a note shows in chat
 - Trade on the shopping list and in Consumables now reliably recognizes the crafter by the full name with surname

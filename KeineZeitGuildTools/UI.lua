@@ -654,7 +654,7 @@ local function paintSlot(b, set, r, field, id, spec, slot, step)
 			GameTooltip:SetItemByID(id)
 			if why then
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine(why, 1, 0.82, 0, true)
+				if lvl == "block" then GameTooltip:AddLine(why, 1, 0.25, 0.25, true) else GameTooltip:AddLine(why, 1, 0.82, 0, true) end
 			end
 			if alts then
 				GameTooltip:AddLine(" ")

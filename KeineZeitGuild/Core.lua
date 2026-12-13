@@ -167,6 +167,22 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.2", img = "news_152",
+		de = {
+			"Berufe Abklingzeiten: Engagiertes Studium steht ganz oben bei deinen eigenen Chars, mit Erinnern wie bei den anderen Abklingzeiten. Die Gilde sieht das nicht",
+			"Erinnern bei den Abklingzeiten: die Erinnerung beim Einloggen lässt sich abschalten, dazu gibt es 10 Töne zur Auswahl",
+			"Einkaufszettel: fehlende Mats für Consumables kommen jetzt auch von deinen Twinks, wie bei den Rezepten",
+			"Raid Consumables: Elixier der Phalanx stapelt nicht mit anderen Elixieren und Tränken für Rüstung oder Leben, das wird jetzt rot angezeigt",
+			"Daten von WowSims neu geholt, viele Elixiere halten jetzt 1 Stunde",
+		},
+		en = {
+			"Profession cooldowns: Engaged Study shows at the top for your own chars, with remind like the other cooldowns. The guild does not see it",
+			"Remind for cooldowns: the reminder at login can be turned off, and there are 10 sounds to choose from",
+			"Shopping list: missing mats for consumables now also come from your alts, like for recipes",
+			"Raid Consumables: Elixir of the Phalanx does not stack with other armor or health elixirs and potions, this now shows in red",
+			"WowSims data updated, many elixirs now last 1 hour",
+		},
+	},
 	{ "1.5.1",
 		de = {
 			"Einkaufszettel: Verzauberungen werden erkannt. Macht dir jemand im Handel die Verzauberung drauf oder machst du sie selbst, ist der Eintrag erledigt und im Chat steht ein Hinweis",

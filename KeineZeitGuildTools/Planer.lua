@@ -183,6 +183,18 @@ local function adb()
 	d.cp.pairs = d.cp.pairs or {}
 	d.cp.cand = d.cp.cand or {}
 	if d.cp.share == nil then d.cp.share = true end
+	-- 1.5.2: altes Gelerntes zum Elixier der Phalanx weg (die feste Regel gilt jetzt)
+	if not d.cp.phx then
+		d.cp.phx = true
+		local ph = D.items[250329]
+		if ph and ph.b then
+			local b = tostring(ph.b)
+			for key in pairs(d.cp.pairs) do
+				local x, y = key:match("^(%d+):(%d+)$")
+				if x == b or y == b then d.cp.pairs[key] = nil end
+			end
+		end
+	end
 	return d.cp
 end
 P.AccDB = adb
@@ -524,7 +536,32 @@ local function pairKey(a, b)
 	if a > b then a, b = b, a end
 	return a .. ":" .. b
 end
+-- Feste Regeln aus dem Spiel, die WowSims nicht kennt (stehen ueber WowSims und ueber dem Gelernten).
+-- Elixier der Phalanx: gibt Leben und Ruestung, stapelt mit keinem Elixier oder Trank fuer Ruestung oder Leben
+local fixed
+local function fixedPairs()
+	if fixed then return fixed end
+	fixed = {}
+	local ph = D.items[250329]
+	if not (ph and ph.b) then return fixed end
+	local set = {}
+	for _, it in pairs(D.items) do
+		if it.b and it.b ~= ph.b and (it.t == "elixir" or it.t == "potion") then
+			for _, f in ipairs(it.fx or {}) do
+				if f[1] == "A_MOD_ARMOR_NO_MODS" or f[1] == "A_MOD_INCREASE_HEALTH" then set[it.b] = true end
+			end
+		end
+	end
+	fixed[ph.b] = set
+	return fixed
+end
+local function isFixed(b1, b2)
+	local f = fixedPairs()
+	return (f[b1] and f[b1][b2]) or (f[b2] and f[b2][b1]) or false
+end
+P.IsFixed = isFixed
 function P.Learned(b1, b2)
+	if b1 and b2 and isFixed(b1, b2) then return "c" end
 	local a = adb()
 	if not a or not b1 or not b2 then return nil end
 	local e = a.pairs[pairKey(b1, b2)]
@@ -533,7 +570,7 @@ end
 local shareLater
 local function setPair(b1, b2, kind, src)
 	local a = adb()
-	if not a or not b1 or not b2 or b1 == b2 then return end
+	if not a or not b1 or not b2 or b1 == b2 or isFixed(b1, b2) then return end
 	local key = pairKey(b1, b2)
 	local e = a.pairs[key]
 	-- eigene Beobachtung schlaegt die der Gilde, sonst gewinnt die neuere
@@ -603,7 +640,9 @@ function P.Check(set, id, row)
 		if p.id ~= id then
 			local o = P.Item(p.id)
 			local learned = (it.b and o.b) and P.Learned(it.b, o.b) or nil
-			if learned == "c" then return "block", L.CP_LEARNED:format(P.Name(p.id)) end
+			if learned == "c" then
+				return "block", ((it.b and o.b and isFixed(it.b, o.b)) and L.CP_FIXED or L.CP_LEARNED):format(P.Name(p.id))
+			end
 			if it.g and o.g == it.g and learned ~= "s" then
 				return "block", L.CP_GROUP:format(P.Name(p.id), D.gruppen[it.g] or it.g)
 			end
@@ -1187,7 +1226,7 @@ local function sharePayload()
 	local out = {}
 	for key, e in pairs(a.pairs) do
 		local x, y = key:match("^(%d+):(%d+)$")
-		if x then out[#out + 1] = e.k .. G.to36(tonumber(x)) .. "." .. G.to36(tonumber(y)) end
+		if x and not isFixed(tonumber(x), tonumber(y)) then out[#out + 1] = e.k .. G.to36(tonumber(x)) .. "." .. G.to36(tonumber(y)) end
 		if #out >= 300 then break end
 	end
 	return table.concat(out, ";")
