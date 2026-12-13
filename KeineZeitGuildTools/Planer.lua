@@ -88,6 +88,11 @@ function P.Item(id)
 end
 -- Name und Icon in der Sprache des Spiels, bis das Item geladen ist der englische Name
 function P.Name(id)
+	-- zentral: fordert an, merkt sich Namen und zeichnet neu, sobald sie da sind
+	if G.ItemName then
+		local it = D.items[id]
+		return G.ItemName(id, it and it.n)
+	end
 	local n = G.Call("C_Item.GetItemInfo", id)
 	if type(n) ~= "string" then n = G.Call("GetItemInfo", id) end
 	if type(n) == "string" and not G.Secret(n) then return n end
@@ -1160,7 +1165,7 @@ lev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 		G.Changed()
 		if P.OnAuras then P.OnAuras() end
 	elseif event == "GET_ITEM_INFO_RECEIVED" then
-		-- Namen nachladen: nur neu zeichnen, wenn die Seite gerade offen ist
+		-- Namen nachladen: nur neu zeichnen, wenn die Seite gerade offen ist (der zentrale Weg kommt unten dazu)
 		if P.namesPending or not (T.Page and T.Page:IsVisible()) then return end
 		P.namesPending = true
 		C_Timer.After(0.5, function()
@@ -1169,6 +1174,9 @@ lev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 		end)
 	end
 end)
+
+-- nachgeladene Item Namen (zentral angefordert): offene Tools Seite neu zeichnen
+if G.OnItemNames then G.OnItemNames(function() if T.Page and T.Page:IsVisible() then G.Changed() end end) end
 
 ------------------------------------------------------------
 -- Gelernte Regeln mit der Gilde teilen (nur Buff Nummern, keine Spielerdaten)

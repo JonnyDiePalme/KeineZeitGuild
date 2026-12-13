@@ -256,6 +256,7 @@ local function active()
 	return true
 end
 local function itemName(id)
+	if G.ItemName then return G.ItemName(id, "#" .. id) end
 	local n = G.Call("C_Item.GetItemNameByID", id) or G.Call("GetItemInfo", id)
 	return type(n) == "string" and n or ("#" .. id)
 end

@@ -21,6 +21,29 @@ fMail:SetWidth(260)
 local fSend = H.fakeWin(T("Brief senden  (nur vorgespielt)", "Send mail  (only simulated)"), 4, 3)
 local fAH = H.fakeWin(T("Auktionshaus, Auctionator Liste Keine Zeit Zettel  (nur vorgespielt)", "Auction house, Auctionator list Keine Zeit List  (only simulated)"), 1, 5)
 fAH:SetWidth(330)
+local fTrade = H.fakeWin(T("Handel  (nur vorgespielt)", "Trade  (only simulated)"), 2, 3)
+fTrade:SetWidth(200)
+
+-- ein Rezept aus der Demo Gilde, das keiner der eigenen Chars kann (fuer den Hersteller aus der Gilde)
+local function otherRecipe(line)
+	local ok, idx = pcall(G.WhoIndex, line)
+	for rid, who in pairs(ok and idx or {}) do
+		local mine, other = false, false
+		for _, n in ipairs(who) do
+			if (G.db.myChars and G.db.myChars[n]) or n == G.Me() then mine = true else other = true end
+		end
+		local mats = G.RecipeMats(rid)
+		if other and not mine and mats and #mats > 0 then return rid end
+	end
+end
+-- was der Rundgang beim Hersteller aus der Gilde setzt, wieder weg (es ist die Demo Gilde, trotzdem sauber)
+local function gcClean()
+	local m = _G.KeineZeitGPShopGc
+	if m then m:Hide() end
+	if not G.db then return end
+	G.db.shopGiven = nil
+	for _, e in ipairs(G.db.shopList or {}) do e.gc = nil end
+end
 
 -- Zettel fuer den Rundgang: unter dem Schriftband, breit und hoch genug, dass alles zu sehen ist.
 -- Danach wieder so gross und dort, wo er vorher war
@@ -166,6 +189,98 @@ local function berufe()
 		if fAH.slots[2] and fAH.slots[2].icon:IsShown() then moveTo(fAH.slots[2], 60, 0) end
 		say(T("Ein Klick auf Suchen geht alles der Reihe nach durch, du musst nichts abtippen", "One click on search goes through all of it, no typing needed"), 3.5)
 		fAH:Hide()
+		-- Auctionator und Summe unten nehmen nur, was im Reiter offen ist
+		if S.foot then moveTo(S.foot) end
+		say(T("Auctionator und Noch zu kaufen unten nehmen immer nur, was im Reiter offen ist: Alles, Rezepte oder Consumables", "Auctionator and Still to buy at the bottom always take only what the open tab shows: All, Recipes or Consumables"), 4.5)
+
+		-- Hersteller aus der Gilde (nur in der Demo Gilde, dort ist alles erfunden und wird danach weggeworfen)
+		if G.demoWorld then
+			local function gcRow()
+				return rowsOf(S.list, function(rr) return rr.xb and rr.xb.gcPlus and rr.xb.gcPlus:IsShown() end)[1]
+			end
+			local gr = gcRow()
+			if not gr then
+				local rid = otherRecipe(st.line or 164)
+				if rid then
+					table.insert(G.db.shopList, { rid = rid, n = 1 })
+					G.ShowShop()
+					wait(0.5)
+					gr = gcRow()
+				end
+			end
+			if gr then
+				moveTo(gr.xb.gcPlus)
+				say(T("Kann keiner deiner Chars das Rezept, steht beim Namen ein grünes +. Klick zeigt, wer aus der Gilde es herstellen kann", "If none of your chars can craft it, a green + shows next to the name. Click shows who in the guild can make it"), 4)
+				click(gr.xb.gcPlus)
+				wait(0.8)
+				local menu = _G.KeineZeitGPShopGc
+				local first = menu and menu:IsShown() and menu.rows and menu.rows[1]
+				if first and first:IsShown() then
+					moveTo(first)
+					say(T("Wer online ist, steht grün oben. Klick wählt ihn aus", "Who is online is green at the top. Click to choose"), 3)
+					click(first)
+					wait(0.8)
+				elseif menu then
+					menu:Hide()
+				end
+				-- welcher Eintrag es ist und wer ihn herstellt
+				local ent
+				for _, e in ipairs(G.db.shopList or {}) do
+					if e.gc then ent = e end
+				end
+				gr = gcRow()
+				if ent and gr then
+					local who = (G.ShopName and G.ShopName(ent.gc)) or ent.gc
+					moveTo(gr, -80, -8)
+					say(T("Darunter steht jetzt stellt her und sein Name", "Below it now says made by and the name"), 3)
+					-- Handeln: nur vorgespielt, mit nachgebauten Fenstern
+					local mats = G.RecipeMats(ent.rid) or {}
+					fBags:ClearAllPoints()
+					fBags:SetPoint("RIGHT", S.shop, "LEFT", -12, 0)
+					fBags:Clear()
+					fTrade:ClearAllPoints()
+					fTrade:SetPoint("LEFT", S.shop, "RIGHT", 12, 0)
+					fTrade:Clear()
+					fTrade.title:SetText(T("Handel mit ", "Trade with ") .. who .. T("  (nur vorgespielt)", "  (only simulated)"))
+					local tex = {}
+					for i, m in ipairs(mats) do
+						if i <= 6 then
+							tex[i] = G.Call("C_Item.GetItemIconByID", m.id) or 134400
+							fBags:Put(i, tex[i], m.count)
+						end
+					end
+					fBags:Show()
+					fTrade:Show()
+					if gr.xb.craft and gr.xb.craft:IsShown() then moveTo(gr.xb.craft) end
+					say(T("Im Handel mit ihm legt Handeln seine Mats ein. Der Knopf unter dem Handelsfenster macht das auch", "In a trade with him, Trade puts his mats in. The button below the trade window does the same"), 3)
+					if gr.xb.craft then pulse() end
+					for i, m in ipairs(mats) do
+						if tex[i] then
+							fly(tex[i], fBags.slots[i], fTrade.slots[i])
+							fTrade:Put(i, tex[i], m.count)
+							fBags:Put(i, nil)
+						end
+					end
+					wait(1)
+					hideFakes()
+					-- nach dem Handel: was er hat, merkt sich der Zettel (hier in der Demo Gilde von Hand gesetzt)
+					local ps = G.Short(ent.gc)
+					G.db.shopGiven = { [ps] = {} }
+					for _, m in ipairs(mats) do G.db.shopGiven[ps][m.id] = m.count * (ent.n or 1) end
+					G.ShowShop()
+					wait(0.5)
+					local gm = row(S.list, nil, function(rr) return rr.hasIcon and plain(rr.right and rr.right:GetText() or ""):find(who, 1, true) end)
+					if gm then moveTo(gm, 120, 0) end
+					say(T("Nach dem Handel merkt sich der Zettel, was er schon hat. Statt kaufen steht bei und sein Name, auch nach einem Reload", "After the trade the list remembers what he already has. Instead of buy it says with and his name, even after a reload"), 5)
+					gr = gcRow()
+					if gr then moveTo(gr.xb.gcPlus) end
+					say(T("Gibt er dir das fertige Item, ist es erledigt und geht vom Zettel. Rechtsklick aufs + vergisst, was er schon hat", "When he gives you the finished item it is done and leaves the list. Right click on + forgets what he already has"), 5)
+				end
+				gcClean()
+				G.ShowShop()
+				wait(0.5)
+			end
+		end
 		-- Bank und Haendler nur vorgespielt, mit nachgebauten Fenstern
 		local mats = {}
 		for i = 2, #icons do mats[#mats + 1] = icons[i].icon:GetTexture() end
@@ -731,6 +846,7 @@ Tour.Register("berufe", {
 		-- abgebrochen mitten im Zettel: wieder wie vorher
 		if G.Demo and G.Demo.ShopDemo then G.Demo.ShopDemo(false) end
 		G.shopFake = nil
+		gcClean()
 		if S0.savedShop and G.db then
 			G.db.shopList = S0.savedShop
 			if _G.KeineZeitGPShop then _G.KeineZeitGPShop:Hide() end

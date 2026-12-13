@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.8
+- Shopping list: if none of your chars can craft a recipe, choose who in the guild crafts it with the green + next to the name. Trade puts their mats into the trade, the list remembers what they already have and is done when the finished item comes back
+- Shopping list: Auctionator and Still to buy follow the open tab (All, Recipes or Consumables)
+- Item names the game has not loaded yet are loaded and remembered, instead of Item 12345
+- Fix: the shopping list sometimes wanted to send things to alts that had not ordered anything
+
 ## 1.4.7
 - Fix: after the Professions tour, data could stay under the made up demo name, e.g. an alt Brakka in Consumables. Tours no longer save anything under the demo name, old leftovers are removed at login
 - Raid buffs: debuffs with stacks now show the count at the bottom right of the icon, also in combat

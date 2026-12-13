@@ -1517,7 +1517,7 @@ function NS.RecipeInfo(id)
 		end
 		if not iicon then iicon = Call("C_Item.GetItemIconByID", item) end
 		if str(iname) and str(ilink) then infoCache[id] = { iname, iicon or 134400, ilink, iq } end
-		return str(iname) and iname or ("Item " .. item), iicon or 134400, str(ilink) and ilink or nil, num(iq) and iq or nil
+		return str(iname) and iname or NS.ItemName(item), iicon or 134400, str(ilink) and ilink or nil, num(iq) and iq or nil
 	end
 	local info = Call("C_TradeSkillUI.GetRecipeInfo", id)
 	local name = type(info) == "table" and info.name
@@ -1809,3 +1809,5 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		if NS.MainShown and NS.MainShown() then NS.Changed() end
 	end
 end)
+-- auch fuer Namen, die ueber den neuen Weg nachgeladen werden
+if NS.OnItemNames then NS.OnItemNames(function() if NS.MainShown and NS.MainShown() then NS.Changed() end end) end

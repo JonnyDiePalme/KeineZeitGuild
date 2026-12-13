@@ -22,7 +22,7 @@ local function itemInfo(id)
 		name = G.Call("C_Item.GetItemNameByID", id)
 	end
 	local icon = G.Call("C_Item.GetItemIconByID", id) or G.Call("GetItemIcon", id) or 134400
-	return type(name) == "string" and name or ("Item " .. id), link, q, icon
+	return type(name) == "string" and name or (G.ItemName and G.ItemName(id)) or ("Item " .. id), link, q, icon
 end
 B.ItemInfo = itemInfo
 local function itemLink(id, ench)

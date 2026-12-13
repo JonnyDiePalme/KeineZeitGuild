@@ -1193,11 +1193,7 @@ local function showDetail()
 	whoBox:SetPoint("BOTTOMRIGHT", -8, 36)
 	listMat:Set(#rows, function(r, i)
 		local m = rows[i]
-		local iname = NS.Call("C_Item.GetItemNameByID", m.id)
-		if type(iname) ~= "string" or iname == "" then
-			NS.Call("C_Item.RequestLoadItemDataByID", m.id)
-			iname = "Item " .. m.id
-		end
+		local iname = NS.ItemName(m.id)
 		r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", m.id) or 134400)
 		local mq = NS.Call("C_Item.GetItemQualityByID", m.id)
 		local c = QUALITY[type(mq) == "number" and mq or 1] or QUALITY[1]

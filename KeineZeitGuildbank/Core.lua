@@ -77,6 +77,7 @@ function GB.ItemInfo(id)
 	local _, _, _, _, _, classID, subID = G.Call("C_Item.GetItemInfoInstant", id)
 	if classID == nil then _, _, _, _, _, classID, subID = G.Call("GetItemInfoInstant", id) end
 	if quality == nil then quality = G.Call("C_Item.GetItemQualityByID", id) end
+	if type(name) ~= "string" and G.ItemName then name = G.ItemName(id) end
 	return type(name) == "string" and name or ("Item " .. tostring(id)), link, quality, icon, classID, subID
 end
 function GB.Money(copper)
@@ -500,6 +501,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
 		end
 	end
 end)
+-- zentral nachgeladene Item Namen
+if G.OnItemNames then G.OnItemNames(function() if G.CurrentModule and G.CurrentModule() == "bank" then G.Changed() end end) end
 
 ------------------------------------------------------------
 -- Wert der Gildenbank ueber die Preise von Auctionator, TSM oder Auctioneer (aus den Berufen)

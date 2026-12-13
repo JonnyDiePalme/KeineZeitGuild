@@ -238,6 +238,8 @@ local function scanMail()
 	for id, n in pairs(old) do
 		local dec = n - (items[id] or 0)
 		if dec > 0 and NS.ShopArrived then NS.ShopArrived(id, dec) end
+		-- bei jemandem aus der Gilde bestellt: ist angekommen, Eintrag erledigt
+		if dec > 0 and NS.ShopGcArrived then NS.ShopGcArrived(id, dec) end
 	end
 end
 local function mailCount(id)
@@ -389,6 +391,8 @@ local function unitCost(id, depth, seen)
 	return best
 end
 
+-- nur ein Teil (fuer Auctionator): "rec" nur Rezepte, "cons" nur Consumables, nil alles
+local planOnly
 local function plan()
 	local out = { mats = {}, order = {}, total = 0, noPrice = 0, steps = {} }
 	makeCache, costCache = {}, {}
@@ -397,6 +401,12 @@ local function plan()
 	local used = {}
 	-- von Twinks genommen: pro Item und Twink. out.pull[Twink][Item] = Anzahl (was er schicken soll)
 	out.pull = {}
+	-- ein Zettel fuer alle Chars: was ein anderer Char bestellt hat, holt dieser Char nicht bei den Twinks.
+	-- Gerechnet wird gleich, gemerkt ("An <mich>") wird es aber nur fuer eigene Bestellungen
+	local pullOff = false
+	-- Hersteller aus der Gilde: was ich ihm beim Handeln schon gegeben habe, liegt bei ihm (db.shopGiven).
+	-- Gilt nur fuer die Eintraege, die er fuer mich herstellt (curGc)
+	local curGc, gUsed = nil, {}
 	local twCache, twUsed = {}, {}
 	local function twinkList(id)
 		local l = twCache[id]
@@ -419,9 +429,11 @@ local function plan()
 			local g = math.min(avail, want - taken)
 			if g > 0 then
 				twUsed[key] = (twUsed[key] or 0) + g
-				local k = NS.Short(e.name)
-				out.pull[k] = out.pull[k] or {}
-				out.pull[k][id] = (out.pull[k][id] or 0) + g
+				if not pullOff then
+					local k = NS.Short(e.name)
+					out.pull[k] = out.pull[k] or {}
+					out.pull[k][id] = (out.pull[k][id] or 0) + g
+				end
 				taken = taken + g
 			end
 		end
@@ -451,10 +463,24 @@ local function plan()
 			t.src = t.src or {}
 			t.src[src] = true
 		end
+		local missing = count
+		if curGc then
+			local g = NS.db.shopGiven and NS.db.shopGiven[curGc] and NS.db.shopGiven[curGc][id] or 0
+			local key = curGc .. "\1" .. id
+			local gt = math.min(missing, math.max(0, g - (gUsed[key] or 0)))
+			if gt > 0 then
+				gUsed[key] = (gUsed[key] or 0) + gt
+				t.given = (t.given or 0) + gt
+				t.givenTo = t.givenTo or {}
+				t.givenTo[curGc] = (t.givenTo[curGc] or 0) + gt
+				missing = missing - gt
+				if missing <= 0 then return end
+			end
+		end
 		local free = math.max(0, t.bags + t.bank + t.mail - (used[id] or 0))
-		local take = math.min(free, count)
+		local take = math.min(free, missing)
 		used[id] = (used[id] or 0) + take
-		local missing = count - take
+		missing = missing - take
 		if missing <= 0 then return end
 		-- dann was die Twinks haben (die schicken es). Nicht, wenn ein Twink das Rezept herstellt:
 		-- dann gehen die Sachen zu ihm (dafuer gibt es "An <Twink>")
@@ -522,10 +548,18 @@ local function plan()
 	-- Was schon fuer diesen Eintrag hergestellt wurde (e.made), steckt im Bestand und ist auf dem Zettel
 	-- schon abgezaehlt: das zaehlt nicht nochmals
 	out.prod = {}
-	for _, x in ipairs(entries()) do
+	for _, x in ipairs(planOnly == "cons" and {} or entries()) do
 		local n = x.e.n or 1
 		local mats, outId, qMin = NS.RecipeMats(x.e.rid)
 		local crafts = n
+		pullOff = x.e.by and not isMe(x.e.by) or false
+		-- stellt es jemand aus der Gilde her (und kein eigener Char kann es): seine Mats zaehlen
+		curGc = nil
+		if x.e.gc then
+			local ln = NS.LineOf(x.e.rid)
+			local own = ln and ((canCraftFwd and canCraftFwd(x.e.rid, ln)) or #ownMakers(x.e.rid, ln) > 0)
+			if not own then curGc = NS.Short(x.e.gc) end
+		end
 		if outId then
 			local yield = math.max(1, tonumber(qMin) or 1)
 			local b1, b2 = NS.Stock(outId)
@@ -556,11 +590,12 @@ local function plan()
 			if crafts > 0 then add(m.id, m.count * crafts, 1, {}, noTw, "rec") end
 		end
 	end
+	pullOff, curGc = false, nil
 	-- Consumables (Tools): was an Traenken, Elixieren usw. fehlt, kommt wie ein Rezept Material dazu.
 	-- Gerechnet wird mit dem ganzen Soll, der Zettel zieht Taschen, Bank, Post und Twinks selbst ab
 	out.cons = {}
 	local C = NS.Tools and NS.Tools.Consumables
-	if C and C.ZettelNeeds then
+	if C and C.ZettelNeeds and planOnly ~= "rec" then
 		local ok, list = pcall(C.ZettelNeeds)
 		for _, it in ipairs(ok and list or {}) do
 			local b1, b2 = NS.Stock(it.id)
@@ -583,7 +618,10 @@ local function plan()
 				for _, e in ipairs(twinkList(it.id)) do twSt = twSt + e.n end
 				local missEff = it.miss + (allowTw and 0 or twSt)
 				it.makeN = math.ceil(missEff / math.max(1, rec.per or 1))
+				local gc = NS.db.consGc and NS.db.consGc[it.id]
+				curGc = gc and NS.Short(gc) or nil
 				for _, m in ipairs(rec.mats) do add(m.id, m.count * it.makeN, 2, {}, nil, "cons") end
+				curGc = nil
 			else
 				add(it.id, it.miss + st, 1, {}, not allowTw, "cons")
 			end
@@ -591,7 +629,9 @@ local function plan()
 		end
 	end
 	-- was die Twinks mir schicken sollen, fuer sie gemerkt (dort steht dann "An <mich>")
-	if NS.db and not NS.shopFake then
+	if NS.db and not NS.shopFake and not planOnly then
+		-- einmalig: alte Eintraege weg, die Twinks fuer fremde Bestellungen gemerkt hatten. Jeder Char rechnet sie neu
+		if not NS.db.pullFix1 then NS.db.shopPull, NS.db.pullFix1 = nil, true end
 		NS.db.shopPull = NS.db.shopPull or {}
 		NS.db.shopPull[NS.Short(me())] = out.pull
 	end
@@ -617,8 +657,8 @@ local function plan()
 	table.sort(top, function(a, b)
 		local x, y = out.mats[a], out.mats[b]
 		if missingOf(x) ~= missingOf(y) then return missingOf(x) end
-		local na = NS.Call("C_Item.GetItemNameByID", a) or ""
-		local nb = NS.Call("C_Item.GetItemNameByID", b) or ""
+		local na = NS.ItemName(a, "")
+		local nb = NS.ItemName(b, "")
 		return tostring(na) < tostring(nb)
 	end)
 	local order, done = {}, {}
@@ -637,19 +677,23 @@ end
 ------------------------------------------------------------
 -- An Auctionator: was noch fehlt, ohne Haendler Ware
 ------------------------------------------------------------
-local function toAuctionator()
+local function toAuctionator(sel)
 	local api = Auctionator and Auctionator.API and Auctionator.API.v1
 	if not (api and api.CreateShoppingList and api.ConvertToSearchString) then
 		print(NS.CHAT_PROF .. L.SHOP_NO_AUCT)
 		return
 	end
-	local p = plan()
+	sel = sel or { rec = true, cons = true }
+	planOnly = (sel.rec and not sel.cons) and "rec" or (sel.cons and not sel.rec) and "cons" or nil
+	local okP, p = pcall(plan)
+	planOnly = nil
+	if not okP then return end
 	local terms = {}
 	for _, id in ipairs(p.order) do
 		local t = p.mats[id]
 		if t.buy > 0 and not t.vendor then
-			local name = NS.Call("C_Item.GetItemNameByID", id)
-			if type(name) == "string" and not NS.Secret(name) then
+			local name = NS.ItemName(id, false)
+			if name then
 				local ok, s = pcall(api.ConvertToSearchString, "KeineZeitGuildProfessions", { searchString = name, isExact = true, quantity = t.buy })
 				if ok and type(s) == "string" then terms[#terms + 1] = s end
 			end
@@ -701,7 +745,11 @@ close:SetText("x")
 close:SetScript("OnClick", function() shop:Hide() end)
 local auct = NS.MakeButton(shop, 110, 20)
 auct:SetPoint("RIGHT", close, "LEFT", -4, 0)
-auct:SetScript("OnClick", toAuctionator)
+-- Klick: Liste so wie der Reiter: Alles, nur Rezepte oder nur Consumables
+auct:SetScript("OnClick", function()
+	local tab = NS.db and NS.db.shopTab
+	toAuctionator({ rec = tab ~= "cons", cons = tab ~= "rec" })
+end)
 auct:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_TOP")
 	GameTooltip:AddLine(L.SHOP_AUCT_TIP, 1, 1, 1, true)
@@ -768,12 +816,7 @@ foot2:SetJustifyH("LEFT")
 foot2:SetWordWrap(false)
 
 local function itemName(id)
-	local n = NS.Call("C_Item.GetItemNameByID", id)
-	if type(n) ~= "string" or n == "" or NS.Secret(n) then
-		NS.Call("C_Item.RequestLoadItemDataByID", id)
-		return "Item " .. id
-	end
-	return n
+	return NS.ItemName(id)
 end
 -- kleine Knoepfe in einer Zeile (werden pro Zeile einmal gebaut)
 ------------------------------------------------------------
@@ -1274,6 +1317,428 @@ local function subPull(who, id, n)
 	items[id] = items[id] - n
 	if items[id] <= 0 then items[id] = nil end
 end
+------------------------------------------------------------
+-- Hersteller aus der Gilde: pro Eintrag waehlbar (+ beim Namen). Beim Handeln mit ihm merkt sich der Zettel,
+-- was ich ihm gegeben habe (db.shopGiven[Name][Item]), dann bleibt die Liste, wie sie ist. Gibt er das fertige
+-- Item zurueck (im Handel oder per Post), ist der Eintrag erledigt und das Gegebene dafuer vergessen
+------------------------------------------------------------
+local GC = {}
+-- wer aus der Gilde es kann (ohne eigene Chars), wer online ist zuerst
+function GC.Clean(list)
+	local out, seen = {}, {}
+	for _, n in ipairs(list or {}) do
+		local s = NS.Short(n)
+		if type(s) == "string" and not seen[s] and not isMe(n) and not (NS.db.myChars and NS.db.myChars[n]) then
+			seen[s] = true
+			out[#out + 1] = n
+		end
+	end
+	local on = {}
+	for _, n in ipairs(out) do on[n] = NS.IsOnline and NS.IsOnline(n) or false end
+	table.sort(out, function(a, b)
+		if on[a] ~= on[b] then return on[a] end
+		return a < b
+	end)
+	return out
+end
+function GC.RecWho(rid)
+	local line = NS.LineOf(rid)
+	if not line then return {} end
+	local ok, idx = pcall(NS.WhoIndex, line)
+	return GC.Clean(ok and idx and idx[rid] or {})
+end
+function GC.Get(kind, key)
+	if kind == "rec" then
+		local e = find(key)
+		return e and e.gc
+	end
+	return NS.db.consGc and NS.db.consGc[key]
+end
+function GC.Set(kind, key, name, quiet)
+	if kind == "rec" then
+		local e = find(key)
+		if e then e.gc = name end
+	else
+		NS.db.consGc = NS.db.consGc or {}
+		NS.db.consGc[key] = name
+	end
+	if not quiet then draw() end
+end
+-- was ich ihm gegeben habe, wieder vergessen (alles oder fuer so viele Herstellungen)
+function GC.Forget(ps, mats, times)
+	local g = NS.db.shopGiven and NS.db.shopGiven[ps]
+	if not g then return end
+	if mats then
+		for _, m in ipairs(mats) do
+			if g[m.id] then
+				g[m.id] = g[m.id] - math.ceil(m.count * times)
+				if g[m.id] <= 0 then g[m.id] = nil end
+			end
+		end
+	end
+	if not mats or not next(g) then NS.db.shopGiven[ps] = nil end
+end
+-- alles, was er fuer mich herstellt: Mats minus was er schon hat. Mit recOnly nur die Rezepte (fuer den
+-- Knopf am Handelsfenster der Tools, der die Consumables selbst kennt)
+function GC.NeedsFor(partner, recOnly)
+	local ps = NS.Short(partner)
+	local need, names = {}, {}
+	if not ps or not NS.db then return need, names end
+	local p = plan()
+	for _, x in ipairs(entries()) do
+		local e = x.e
+		if e.gc and NS.Short(e.gc) == ps then
+			local line = NS.LineOf(e.rid)
+			if not (line and recMaker(e.rid, line)) then
+				local pr = p.prod and p.prod[e.rid]
+				local crafts = pr and pr.crafts or (e.n or 1)
+				if crafts > 0 then
+					for _, m in ipairs(NS.RecipeMats(e.rid) or {}) do need[m.id] = (need[m.id] or 0) + m.count * crafts end
+					names[#names + 1] = (NS.RecipeInfo(e.rid))
+				end
+			end
+		end
+	end
+	if not recOnly then
+		for _, it in ipairs(p.cons or {}) do
+			local gc = NS.db.consGc and NS.db.consGc[it.id]
+			if it.isMake and gc and NS.Short(gc) == ps and (it.makeN or 0) > 0 then
+				for _, m in ipairs(it.rec.mats) do need[m.id] = (need[m.id] or 0) + m.count * it.makeN end
+				names[#names + 1] = itemName(it.id)
+			end
+		end
+	end
+	local g = NS.db.shopGiven and NS.db.shopGiven[ps] or {}
+	for id, n in pairs(need) do
+		n = n - (g[id] or 0)
+		need[id] = n > 0 and n or nil
+	end
+	return need, names
+end
+local function tradeOpen() return TradeFrame and TradeFrame:IsShown() or false end
+local function tradeSide(target)
+	local out, free = {}, {}
+	for i = 1, 6 do
+		local link = NS.Call(target and "GetTradeTargetItemLink" or "GetTradePlayerItemLink", i)
+		local id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+		if id then
+			local _, _, n = NS.Call(target and "GetTradeTargetItemInfo" or "GetTradePlayerItemInfo", i)
+			out[id] = (out[id] or 0) + (tonumber(n) or 1)
+		else
+			free[#free + 1] = i
+		end
+	end
+	return out, free
+end
+-- im offenen Handel: die Mats fuer alles einlegen, was dieser Spieler fuer mich herstellt
+function GC.Fill(kind, key)
+	if not tradeOpen() or InCombatLockdown() then
+		print(NS.CHAT_PROF .. L.SHOP_GC_OPEN)
+		return
+	end
+	local partner = NS.Call("UnitName", "NPC")
+	if type(partner) ~= "string" or NS.Secret(partner) then return end
+	-- noch niemand gewaehlt: der Handelspartner stellt es her
+	if key and not GC.Get(kind, key) then GC.Set(kind, key, partner, true) end
+	local need = GC.NeedsFor(partner)
+	local inWin, free = tradeSide(false)
+	local placed, left = 0, false
+	for id, n in pairs(need) do
+		local rest = n - (inWin[id] or 0)
+		for _, b in ipairs(bagIds()) do
+			for s = 1, numSlots(b) do
+				if rest <= 0 or #free == 0 then break end
+				local iid, cnt, locked = bagInfo(b, s)
+				if iid == id and not locked and cnt and cnt > 0 then
+					local t = table.remove(free, 1)
+					if cnt <= rest then
+						cAPI("PickupContainerItem", b, s)
+						rest = rest - cnt
+					else
+						cAPI("SplitContainerItem", b, s, rest)
+						rest = 0
+					end
+					ClickTradeButton(t)
+					placed = placed + 1
+				end
+			end
+		end
+		if rest > 0 and #free == 0 then left = true end
+	end
+	ClearCursor()
+	if left then
+		print(NS.CHAT_PROF .. L.SHOP_GC_FULL)
+	elseif placed == 0 then
+		print(NS.CHAT_PROF .. L.SHOP_GC_NOTHING)
+	end
+	draw()
+end
+-- fertige Items sind da (von ps im Handel, oder ps = nil: aus der Post): Eintraege erledigt
+function GC.Arrived(ps, id, units, p)
+	local hit = false
+	local list = NS.db and NS.db.shopList or {}
+	for i = #list, 1, -1 do
+		if units <= 0 then break end
+		local e = list[i]
+		if e.gc and (not ps or NS.Short(e.gc) == ps) then
+			local mats, outId, qMin = NS.RecipeMats(e.rid)
+			if outId == id then
+				local yield = math.max(1, tonumber(qMin) or 1)
+				local done = math.min(e.n or 1, math.floor(units / yield))
+				if done > 0 then
+					units = units - done * yield
+					GC.Forget(NS.Short(e.gc), mats, done)
+					e.n = (e.n or 1) - done
+					if e.n <= 0 then table.remove(list, i) end
+					hit = true
+				end
+			end
+		end
+	end
+	-- Consumables: was er hergestellt hat, ist jetzt bei mir, das Soll rechnen die Tools selbst
+	if units > 0 and ps and p then
+		local gc = NS.db.consGc and NS.db.consGc[id]
+		if gc and NS.Short(gc) == ps then
+			for _, it in ipairs(p.cons or {}) do
+				if it.id == id and it.rec then
+					GC.Forget(ps, it.rec.mats, units / math.max(1, it.rec.per or 1))
+					hit = true
+				end
+			end
+		end
+	end
+	return hit
+end
+NS.ShopGcArrived = function(id, units)
+	if GC.Arrived(nil, id, units) and shop:IsShown() then draw() end
+end
+-- Handel fertig: was ich gegeben habe, zaehlt fuer seine Herstellungen, was ich bekommen habe, erledigt sie
+function GC.Traded(partner, gave, got)
+	if not NS.db or NS.demoWorld or NS.shopFake then return end
+	local ps = NS.Short(partner)
+	if type(ps) ~= "string" then return end
+	local p = plan()
+	-- noch niemand gewaehlt, er kann es und hat Mats dafuer bekommen: dann stellt er es her
+	for _, x in ipairs(entries()) do
+		local e = x.e
+		local line = NS.LineOf(e.rid)
+		if not e.gc and not (line and recMaker(e.rid, line)) then
+			local can = false
+			for _, n in ipairs(GC.RecWho(e.rid)) do if NS.Short(n) == ps then can = true end end
+			if can then
+				for _, m in ipairs(NS.RecipeMats(e.rid) or {}) do
+					if gave[m.id] then e.gc = partner break end
+				end
+			end
+		end
+	end
+	for _, it in ipairs(p.cons or {}) do
+		if it.isMake and it.rec and not (NS.db.consGc and NS.db.consGc[it.id]) then
+			local can = false
+			for _, n in ipairs(it.rec.who or {}) do if NS.Short(n) == ps then can = true end end
+			if can then
+				for _, m in ipairs(it.rec.mats or {}) do
+					if gave[m.id] then
+						NS.db.consGc = NS.db.consGc or {}
+						NS.db.consGc[it.id] = partner
+						break
+					end
+				end
+			end
+		end
+	end
+	local need = GC.NeedsFor(partner)
+	local changed = false
+	for id, n in pairs(gave) do
+		local take = math.min(n, need[id] or 0)
+		if take > 0 then
+			NS.db.shopGiven = NS.db.shopGiven or {}
+			local g = NS.db.shopGiven[ps] or {}
+			NS.db.shopGiven[ps] = g
+			g[id] = (g[id] or 0) + take
+			changed = true
+		end
+	end
+	for id, n in pairs(got) do
+		if GC.Arrived(ps, id, n, p) then changed = true end
+	end
+	if changed then
+		print(NS.CHAT_PROF .. L.SHOP_GC_NOTED:format(nameOf(partner)))
+		if shop:IsShown() then draw() end
+	end
+end
+-- der Knopf am Handelsfenster der Tools legt auch die Rezepte vom Zettel ein
+NS.ShopTradeNeeds = function(partner) return GC.NeedsFor(partner, true) end
+NS.ShopGivenTo = function(partner) return NS.db and NS.db.shopGiven and NS.db.shopGiven[NS.Short(partner)] or {} end
+do
+	local gave, got, partner = {}, {}, nil
+	local ev2 = CreateFrame("Frame")
+	for _, e in ipairs({ "TRADE_SHOW", "TRADE_CLOSED", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_TARGET_ITEM_CHANGED", "TRADE_ACCEPT_UPDATE" }) do
+		pcall(ev2.RegisterEvent, ev2, e)
+	end
+	ev2:SetScript("OnEvent", function(_, event, a, b)
+		if event == "TRADE_SHOW" then
+			partner = NS.Call("UnitName", "NPC")
+			gave, got = {}, {}
+			-- "Handel abgeschlossen" kommt als Info Meldung: nur waehrend dem Handel zuhoeren
+			pcall(ev2.RegisterEvent, ev2, "UI_INFO_MESSAGE")
+			if shop:IsShown() then draw() end
+		elseif event == "TRADE_CLOSED" then
+			C_Timer.After(3, function()
+				if not tradeOpen() then pcall(ev2.UnregisterEvent, ev2, "UI_INFO_MESSAGE") end
+			end)
+			C_Timer.After(0.3, function() if shop:IsShown() then draw() end end)
+		elseif event == "UI_INFO_MESSAGE" then
+			local msg = type(b) == "string" and b or a
+			if msg == ERR_TRADE_COMPLETE and type(partner) == "string" and not NS.Secret(partner) then
+				local g1, g2 = gave, got
+				gave, got = {}, {}
+				pcall(GC.Traded, partner, g1, g2)
+			end
+		elseif tradeOpen() then
+			-- was gerade im Handel liegt (beim Abschliessen ist das Fenster schon leer)
+			gave = tradeSide(false)
+			got = tradeSide(true)
+		end
+	end)
+end
+-- kleines Menue: wer aus der Gilde herstellt
+local gcMenu
+function GC.Menu(anchor, names, cur, pick)
+	if not gcMenu then
+		gcMenu = CreateFrame("Frame", "KeineZeitGPShopGc", UIParent, "BackdropTemplate")
+		-- ueber dem Zettel: der ist selbst DIALOG und kommt beim Klick nach vorne
+		gcMenu:SetFrameStrata("FULLSCREEN_DIALOG")
+		gcMenu:SetToplevel(true)
+		gcMenu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+		gcMenu:SetBackdropColor(0.06, 0.06, 0.06, 0.96)
+		gcMenu:SetBackdropBorderColor(0.4, 0.4, 0.4, 1)
+		gcMenu:EnableMouse(true)
+		gcMenu:Hide()
+		gcMenu.rows = {}
+		gcMenu.head = gcMenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		gcMenu.head:SetPoint("TOPLEFT", 8, -6)
+		tinsert(UISpecialFrames, "KeineZeitGPShopGc")
+		shop:HookScript("OnHide", function() gcMenu:Hide() end)
+	end
+	if gcMenu:IsShown() and gcMenu.anchor == anchor then
+		gcMenu:Hide()
+		return
+	end
+	gcMenu.anchor = anchor
+	gcMenu.head:SetText(L.SHOP_GC_HEAD)
+	local items = {}
+	for i = 1, math.min(15, #names) do items[#items + 1] = names[i] end
+	items[#items + 1] = false
+	local w = math.max(150, (gcMenu.head:GetStringWidth() or 0) + 16)
+	for i, n in ipairs(items) do
+		local r = gcMenu.rows[i]
+		if not r then
+			r = CreateFrame("Button", nil, gcMenu)
+			r:SetHeight(16)
+			r.t = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			r.t:SetPoint("LEFT", 4, 0)
+			local hl = r:CreateTexture(nil, "HIGHLIGHT")
+			hl:SetAllPoints()
+			hl:SetColorTexture(1, 1, 1, 0.1)
+			gcMenu.rows[i] = r
+		end
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", 4, -20 - (i - 1) * 16)
+		r:SetPoint("RIGHT", -4, 0)
+		if n then
+			local on = NS.IsOnline and NS.IsOnline(n)
+			local mark = (cur and NS.Short(cur) == NS.Short(n)) and "|cffffd100> |r" or ""
+			r.t:SetText(mark .. nameOf(n))
+			if on then r.t:SetTextColor(0.4, 1, 0.6) else r.t:SetTextColor(0.6, 0.6, 0.6) end
+		else
+			r.t:SetText(L.SHOP_GC_NONE)
+			r.t:SetTextColor(0.8, 0.8, 0.8)
+		end
+		w = math.max(w, (r.t:GetStringWidth() or 0) + 16)
+		r:SetScript("OnClick", function()
+			gcMenu:Hide()
+			pick(n or nil)
+		end)
+		r:Show()
+	end
+	for i = #items + 1, #gcMenu.rows do gcMenu.rows[i]:Hide() end
+	gcMenu:SetSize(w, 26 + #items * 16)
+	gcMenu:ClearAllPoints()
+	gcMenu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+	gcMenu:SetFrameLevel((shop:GetFrameLevel() or 1) + 50)
+	gcMenu:Show()
+	gcMenu:Raise()
+end
+-- das + hinter dem Namen: Klick waehlt, Rechtsklick vergisst, was er schon bekommen hat
+function GC.PlusBtn(r, kind, key, names)
+	r.xb = r.xb or {}
+	local b = r.xb.gcPlus
+	if not b then
+		b = CreateFrame("Button", nil, r)
+		b:SetSize(16, 16)
+		b.t = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		b.t:SetPoint("CENTER")
+		b.t:SetText("|cff66ff99+|r")
+		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		b:SetScript("OnLeave", function(self) self.t:SetAlpha(1) GameTooltip:Hide() end)
+		r.xb.gcPlus = b
+	end
+	local w = r.text.GetUnboundedStringWidth and r.text:GetUnboundedStringWidth() or r.text:GetStringWidth() or 0
+	w = math.min(w, (r.text:GetWidth() or w))
+	b:ClearAllPoints()
+	b:SetPoint("LEFT", r.text, "LEFT", w + 2, 0)
+	local cur = GC.Get(kind, key)
+	b:SetScript("OnClick", function(self, btn)
+		if btn == "RightButton" then
+			if cur then GC.Forget(NS.Short(cur)) draw() end
+			return
+		end
+		GC.Menu(self, names, cur, function(n) GC.Set(kind, key, n) end)
+	end)
+	b:SetScript("OnEnter", function(self)
+		self.t:SetAlpha(0.7)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(L.SHOP_GC_TIP, 1, 1, 1, true)
+		local g = cur and NS.db.shopGiven and NS.db.shopGiven[NS.Short(cur)]
+		if g and next(g) then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(L.SHOP_GC_HAS:format(nameOf(cur)), 0.4, 1, 0.6)
+			for id, n in pairs(g) do GameTooltip:AddLine(n .. "x " .. itemName(id), 0.85, 0.85, 0.85) end
+			GameTooltip:AddLine(L.SHOP_GC_RESET, 0.6, 0.8, 1, true)
+		end
+		GameTooltip:Show()
+	end)
+	b:Show()
+end
+-- Handeln Knopf in einer Zeile
+function GC.TradeBtn(b, kind, key)
+	b:Enable()
+	b:SetAlpha(tradeOpen() and 1 or 0.45)
+	b:SetScript("OnClick", function() GC.Fill(kind, key) end)
+	b:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(L.SHOP_GC_TRADE_TIP, 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+-- Gegebenes vergessen, wenn er fuer mich nichts mehr herstellt (Zettel leer, anders gewaehlt)
+function GC.Tidy(p)
+	local g = NS.db and NS.db.shopGiven
+	if not g or not (NS.Tools and NS.Tools.Consumables) then return end
+	local used = {}
+	for _, x in ipairs(entries()) do
+		if x.e.gc then used[NS.Short(x.e.gc)] = true end
+	end
+	for _, it in ipairs(p.cons or {}) do
+		local gc = NS.db.consGc and NS.db.consGc[it.id]
+		if gc and it.isMake and (it.makeN or 0) > 0 then used[NS.Short(gc)] = true end
+	end
+	for ps in pairs(g) do
+		if not used[ps] then g[ps] = nil end
+	end
+end
 local MAXATT = ATTACHMENTS_MAX_SEND or 12
 -- legt die Sachen in den Brief und schickt ihn ab. Alles im selben Klick, das Spiel will es so
 -- ist ein Anhang Platz belegt (das Spiel liefert je nach Version verschieden)
@@ -1597,7 +2062,7 @@ local function twinkButton(cb, who, offText, offTip)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine(L.SHOP_SEND_TIP:format(name), 1, 1, 1, true)
 			for _, w in ipairs(allWants(who)) do
-				GameTooltip:AddLine(w.n .. "x " .. (NS.Call("C_Item.GetItemNameByID", w.id) or ("Item " .. w.id)), 0.8, 0.8, 0.8)
+				GameTooltip:AddLine(w.n .. "x " .. NS.ItemName(w.id), 0.8, 0.8, 0.8)
 			end
 			GameTooltip:Show()
 		end)
@@ -1963,7 +2428,7 @@ draw = function()
 				if t.buy > 0 or t.make == 0 then buyL[#buyL + 1] = t end
 			end
 		end
-		local function nm(t) return tostring(NS.Call("C_Item.GetItemNameByID", t.id) or "") end
+		local function nm(t) return NS.ItemName(t.id, "") end
 		table.sort(buyL, function(a, b)
 			if (a.buy > 0) ~= (b.buy > 0) then return a.buy > 0 end
 			return nm(a) < nm(b)
@@ -1999,6 +2464,8 @@ draw = function()
 			end
 		end
 	end
+	-- Gegebenes vergessen, wenn er fuer mich nichts mehr herstellt
+	GC.Tidy(p)
 	-- Geschicktes vergessen, sobald kein Rezept auf dem Zettel diesen Twink mehr braucht
 	if NS.db and NS.db.shopSent then
 		local used = {}
@@ -2140,15 +2607,16 @@ draw = function()
 				leftOf = mb
 				r.rightPad = 156
 			end
-			if it.isMake and C and C.FillTradeFor then
-				-- jemand anderes stellt es her: im Handelsfenster die Mats einlegen
+			if it.isMake then
+				-- jemand anderes stellt es her: im Handelsfenster die Mats einlegen, + beim Namen waehlt wer
 				local b = rowButton(r, "trade", 84, L.SHOP_CONS_TRADE)
 				b:SetPoint("RIGHT", leftOf, "LEFT", -4, 0)
-				b:Enable()
-				b:SetAlpha(trading and 1 or 0.45)
-				b:SetScript("OnClick", function() C.FillTradeFor(it.id) end)
-				btnTip(b, L.SHOP_CONS_TRADE_TIP)
+				GC.TradeBtn(b, "cons", it.id)
 				r.rightPad = 244
+				local names = GC.Clean(it.rec and it.rec.who)
+				local gc = NS.db.consGc and NS.db.consGc[it.id]
+				if #names > 0 or gc then GC.PlusBtn(r, "cons", it.id, names) end
+				if gc then r.sub:SetText(r.sub:GetText() .. "  |cff66bbff" .. L.SHOP_MAKE_BY:format(nameOf(gc)) .. "|r") end
 			end
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -2207,6 +2675,13 @@ draw = function()
 				craftsText = L.SHOP_CRAFTS_LEFT:format(pr.crafts, e.n or 1)
 			end
 			r.sub:SetText(craftsText .. (line and ("  |cff808080" .. NS.ProfName(line) .. "|r") or ""))
+			-- kann kein eigener Char: wer aus der Gilde herstellt (+ beim Namen), dazu Handeln
+			local gcNames = {}
+			if not recMaker(e.rid, line) then
+				gcNames = GC.RecWho(e.rid)
+				if #gcNames > 0 or e.gc then GC.PlusBtn(r, "rec", e.rid, gcNames) end
+				if e.gc then r.sub:SetText(r.sub:GetText() .. "  |cff66bbff" .. L.SHOP_MAKE_BY:format(nameOf(e.gc)) .. "|r") end
+			end
 			if pr and (pr.tw or 0) > 0 then twLink(r, "r" .. e.rid) end
 			-- rechts: weniger, mehr, weg
 			local del = rowButton(r, "del", 20, "x")
@@ -2306,6 +2781,12 @@ draw = function()
 				cb:SetPoint("RIGHT", minus, "LEFT", -6, 0)
 				twinkButton(cb, maker)
 				r.rightPad = 166
+			elseif #gcNames > 0 or e.gc then
+				-- jemand aus der Gilde stellt es her: im offenen Handel die Mats einlegen
+				local cb = rowButton(r, "craft", 84, L.SHOP_CONS_TRADE)
+				cb:SetPoint("RIGHT", minus, "LEFT", -6, 0)
+				GC.TradeBtn(cb, "rec", e.rid)
+				r.rightPad = 166
 			elseif r.xb and r.xb.craft then
 				r.xb.craft:Hide()
 			end
@@ -2334,6 +2815,15 @@ draw = function()
 			local stock = L.SHOP_STOCK:format(t.bags, t.bank) .. (t.mail > 0 and L.SHOP_MAIL_STOCK:format(t.mail) or "")
 
 				.. (t.guild and t.guild > 0 and L.SHOP_GUILD:format(t.guild) or "")
+			-- schon dem Hersteller aus der Gilde gegeben
+			local gNames
+			if (t.given or 0) > 0 then
+				local gl = {}
+				for ps in pairs(t.givenTo or {}) do gl[#gl + 1] = nameOf(ps) end
+				table.sort(gl)
+				gNames = table.concat(gl, ", ")
+				stock = stock .. "  |cff66ff99" .. L.SHOP_GC_AT:format(gNames, t.given) .. "|r"
+			end
 			-- wer herstellt: bei mehreren eigenen Chars zum Anklicken (wechselt), sonst nur Text
 			local multi = part == "make" and t.opt and #t.opt.who > 1
 			if part == "make" and t.who and not multi then
@@ -2396,6 +2886,10 @@ draw = function()
 				r.right:SetText(L.SHOP_MAKE:format(t.make))
 				r.right:SetTextColor(0.4, 0.75, 1)
 				if t.costMake and t.costMake > 0 then r.price:SetText("|cff808080" .. NS.Money(t.costMake) .. "|r") end
+			elseif gNames and (t.fromTw or 0) == 0 then
+				-- liegt beim Hersteller aus der Gilde
+				r.right:SetText(L.SHOP_GC_AT_R:format(gNames))
+				r.right:SetTextColor(0.4, 1, 0.6)
 			elseif (t.fromTw or 0) > 0 then
 				-- kommt von Twinks: die schicken es (bei ihnen steht dann "An <mich>")
 				local who = {}
@@ -2478,11 +2972,21 @@ draw = function()
 		foot:SetText("")
 		foot2:SetText("")
 	else
-		foot:SetText(p.total > 0 and L.SHOP_TOTAL:format(NS.Money(p.total)) or L.SHOP_ALL)
-		foot2:SetText((p.noPrice > 0 and (L.SHOP_NOPRICE:format(p.noPrice) .. "   ") or "") .. L.SHOP_FOOT)
+		-- Summe passend zum Reiter: Alles, nur Rezepte oder nur Consumables
+		local pt = p
+		if tab == "rec" or tab == "cons" then
+			planOnly = tab
+			local okT, pp = pcall(plan)
+			planOnly = nil
+			if okT and pp then pt = pp end
+		end
+		foot:SetText(pt.total > 0 and L.SHOP_TOTAL:format(NS.Money(pt.total)) or L.SHOP_ALL)
+		foot2:SetText((pt.noPrice > 0 and (L.SHOP_NOPRICE:format(pt.noPrice) .. "   ") or "") .. L.SHOP_FOOT)
 	end
 end
 NS.DrawShop = draw
+-- nachgeladene Item Namen: Zettel neu zeichnen
+if NS.OnItemNames then NS.OnItemNames(function() if shop:IsShown() then draw() end end) end
 
 function NS.ShowShop()
 	if not shop:IsShown() then
@@ -2653,5 +3157,5 @@ end)
 
 -- Teile des Zettels fuer den Rundgang (Test Addon)
 function NS.ShopParts()
-	return { shop = shop, bankBtn = bankBtn, merchBtn = merchBtn, mailBtn = mailBtn, auct = auct, list = list, clearBtn = clearBtn, sendAllBtn = sendAllBtn }
+	return { shop = shop, bankBtn = bankBtn, merchBtn = merchBtn, mailBtn = mailBtn, auct = auct, list = list, clearBtn = clearBtn, sendAllBtn = sendAllBtn, foot = foot }
 end

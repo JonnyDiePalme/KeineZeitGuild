@@ -151,6 +151,20 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.4.8",
+		de = {
+			"Einkaufszettel: kann keiner deiner Chars ein Rezept, wählst du mit dem grünen + beim Namen, wer aus der Gilde es herstellt. Handeln legt im Handel seine Mats ein, der Zettel merkt sich, was er schon hat, und ist erledigt, wenn das fertige Item zurückkommt",
+			"Einkaufszettel: Auctionator und Noch zu kaufen richten sich nach dem offenen Reiter (Alles, Rezepte oder Consumables)",
+			"Item Namen, die das Spiel noch nicht geladen hat, werden nachgeladen und gemerkt, statt Item 12345",
+			"Fix: der Einkaufszettel wollte manchmal Sachen an Twinks schicken, die gar nichts bestellt hatten",
+		},
+		en = {
+			"Shopping list: if none of your chars can craft a recipe, choose who in the guild crafts it with the green + next to the name. Trade puts their mats into the trade, the list remembers what they already have and is done when the finished item comes back",
+			"Shopping list: Auctionator and Still to buy follow the open tab (All, Recipes or Consumables)",
+			"Item names the game has not loaded yet are loaded and remembered, instead of Item 12345",
+			"Fix: the shopping list sometimes wanted to send things to alts that had not ordered anything",
+		},
+	},
 	{ "1.4.7",
 		de = {
 			"Fix: nach der Berufe Tour konnten Daten unter dem erfundenen Demo Namen hängen bleiben, zb ein Twink Brakka in den Consumables. Touren speichern jetzt nichts mehr unter dem Demo Namen, alte Reste werden beim Einloggen entfernt",
@@ -509,6 +523,74 @@ ev:SetScript("OnEvent", function(_, event, arg)
 	end
 end)
 NS.starts = {}
+
+------------------------------------------------------------
+-- Item Namen: das Spiel kennt nicht jeden Namen sofort. Fehlende werden angefordert, sobald sie da sind
+-- zeichnen die angemeldeten Fenster neu. Bekannte Namen bleiben gemerkt (pro Sprache), dann stehen sie
+-- auch beim naechsten Einloggen gleich da, bevor das Spiel sie wieder geladen hat
+------------------------------------------------------------
+do
+	local asked, waiters, queued = {}, {}, false
+	local function ok(n) return type(n) == "string" and n ~= "" and not NS.Secret(n) end
+	local function known()
+		local db = NS.gdb
+		if not db then return nil end
+		local lang = NS.Call("GetLocale") or "x"
+		db.itemNames = db.itemNames or {}
+		db.itemNames[lang] = db.itemNames[lang] or {}
+		return db.itemNames[lang]
+	end
+	local function fire()
+		if queued then return end
+		queued = true
+		C_Timer.After(0.3, function()
+			queued = false
+			for _, fn in ipairs(waiters) do pcall(fn) end
+		end)
+	end
+	-- ein Fenster meldet sich an: fn kommt, wenn angeforderte Namen nachgeladen sind
+	function NS.OnItemNames(fn) waiters[#waiters + 1] = fn end
+	local function ask(id)
+		local now = GetTime()
+		if asked[id] and now - asked[id] < 10 then return end
+		asked[id] = now
+		NS.Call("C_Item.RequestLoadItemDataByID", id)
+		NS.Call("GetItemInfo", id)
+		if Item and Item.CreateFromItemID then
+			pcall(function()
+				local it = Item:CreateFromItemID(id)
+				if it and not it:IsItemEmpty() then
+					it:ContinueOnItemLoad(function() asked[id] = nil fire() end)
+				end
+			end)
+		end
+	end
+	-- Name eines Items. Ist er noch nicht geladen: gemerkter Name, sonst fallback (oder "Item 123")
+	function NS.ItemName(id, fallback)
+		id = tonumber(id)
+		if not id then return fallback end
+		local n = NS.Call("C_Item.GetItemNameByID", id)
+		if not ok(n) then n = NS.Call("C_Item.GetItemInfo", id) end
+		if not ok(n) then n = NS.Call("GetItemInfo", id) end
+		local t = known()
+		if ok(n) then
+			if t and t[id] ~= n then t[id] = n end
+			return n
+		end
+		ask(id)
+		return t and t[id] or fallback or ("Item " .. id)
+	end
+	local f = CreateFrame("Frame")
+	f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+	pcall(f.RegisterEvent, f, "ITEM_DATA_LOAD_RESULT")
+	f:SetScript("OnEvent", function(_, _, id)
+		-- nur fuer selbst angeforderte Items neu zeichnen, das Ereignis kommt sonst sehr oft
+		if id and asked[id] then
+			asked[id] = nil
+			fire()
+		end
+	end)
+end
 
 ------------------------------------------------------------
 -- Gilden: alle Gilden, in denen man selbst Chars hat. Angeschaut wird eine davon (Standard: die aktuelle)

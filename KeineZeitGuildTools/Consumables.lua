@@ -758,9 +758,17 @@ function C.FillTrade()
 	local need = C.MatsFor(partner)
 	local inWin, free = tradeWindow()
 	local g = given[short(partner)] or {}
+	-- was der Einkaufszettel sich vom Handeln gemerkt hat (bleibt auch nach /reload)
+	local okG, kept = pcall(function() return G.ShopGivenTo and G.ShopGivenTo(partner) end)
+	kept = okG and type(kept) == "table" and kept or {}
+	local want = {}
+	for id, n in pairs(need) do want[id] = n - math.max(g[id] or 0, kept[id] or 0) end
+	-- dazu die Rezepte vom Einkaufszettel, die er fuer mich herstellt (der Zettel zieht Gegebenes selbst ab)
+	local ok, extra = pcall(function() return G.ShopTradeNeeds and G.ShopTradeNeeds(partner) end)
+	for id, n in pairs(ok and type(extra) == "table" and extra or {}) do want[id] = (want[id] or 0) + n end
 	local placed = 0
-	for id, n in pairs(need) do
-		local rest = n - (g[id] or 0) - (inWin[id] or 0)
+	for id, n in pairs(want) do
+		local rest = n - (inWin[id] or 0)
 		for _, bag in ipairs(G.BagIds()) do
 			for slot = 1, numSlots(bag) do
 				if rest <= 0 or #free == 0 then break end
@@ -795,6 +803,8 @@ local function tradeButton()
 		local _, items = C.MatsFor(partner or "")
 		GameTooltip:AddLine(L.CS_TRADE_TIP, 1, 1, 1, true)
 		for _, id in ipairs(items) do GameTooltip:AddLine(P.Name(id), 1, 0.82, 0) end
+		local ok, _, names = pcall(function() if G.ShopTradeNeeds then return G.ShopTradeNeeds(partner or "") end end)
+		for _, n in ipairs(ok and type(names) == "table" and names or {}) do GameTooltip:AddLine(n, 1, 0.82, 0) end
 		GameTooltip:Show()
 	end)
 	tradeBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -847,10 +857,11 @@ ev:SetScript("OnEvent", function(_, event, a, b)
 		partner = G.Call("UnitName", "NPC")
 		wipe(snapshot)
 		local need = partner and C.MatsFor(partner) or {}
+		local ok, extra = pcall(function() return partner and G.ShopTradeNeeds and G.ShopTradeNeeds(partner) end)
 		local btn = tradeButton()
 		if btn then
 			btn:SetText(L.CS_TRADE_BTN)
-			btn:SetShown(next(need) ~= nil)
+			btn:SetShown(next(need) ~= nil or (ok and type(extra) == "table" and next(extra) ~= nil))
 		end
 	elseif event == "TRADE_CLOSED" then
 		if tradeBtn then tradeBtn:Hide() end
@@ -892,6 +903,9 @@ ev:SetScript("OnEvent", function(_, event, a, b)
 	if bankOpen and (event == "BAG_UPDATE_DELAYED" or event == "PLAYERBANKSLOTS_CHANGED") then rememberBank() end
 	redraw()
 end)
+
+-- zentral nachgeladene Item Namen: Liste und Fenster neu zeichnen
+if G.OnItemNames then G.OnItemNames(function() if running then redraw() end end) end
 
 ------------------------------------------------------------
 -- Fenster auf dem Bildschirm: Icons mit "dabei/soll", verschiebbar, Rechtsklick fixiert
