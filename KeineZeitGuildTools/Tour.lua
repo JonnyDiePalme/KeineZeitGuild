@@ -115,7 +115,13 @@ local function fillFrom(dst, src)
 	wipe(dst)
 	for k, v in pairs(src) do dst[k] = deep(v) end
 end
-local function charKey() return (GetRealmName() or "") .. "|" .. (UnitName("player") or "") end
+local function charKey()
+	local n = (G.RealMe or G.Me)()
+	if type(n) ~= "string" or n == "" then n = UnitName("player") end
+	return (GetRealmName() or "") .. "|" .. ((G.Short and G.Short(n)) or n or "")
+end
+-- Sicherung von vor 1.5.0 (nur Vorname) auch erkennen
+local function isMyKey(k) return k == charKey() or k == (GetRealmName() or "") .. "|" .. (UnitName("player") or "") end
 local REAL
 local ACC_KEYS = { "loot", "bis", "rcheck", "off" }
 
@@ -253,7 +259,7 @@ local function restoreReal()
 		if acc.off == nil then acc.off = {} end
 		-- Inhalt aus der Kopie: was die Einfuehrung auch immer angefasst hat, ist wieder wie vorher
 		local bk = acc.tourBackup
-		if bk and bk.key == charKey() then
+		if bk and isMyKey(bk.key) then
 			fillFrom(KeineZeitGuildToolsCharDB, bk.char)
 			for _, k in ipairs(ACC_KEYS) do
 				if type(acc[k]) == "table" and type(bk[k]) == "table" then fillFrom(acc[k], bk[k]) end
@@ -1006,7 +1012,7 @@ rescue:SetScript("OnEvent", function()
 			bk[k] = nil
 		end
 	end
-	if bk.key == charKey() and type(bk.char) == "table" then
+	if isMyKey(bk.key) and type(bk.char) == "table" then
 		KeineZeitGuildToolsCharDB = deep(bk.char)
 		acc.tourBackup = nil
 	end

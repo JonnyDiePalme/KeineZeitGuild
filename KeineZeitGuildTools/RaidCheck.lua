@@ -392,7 +392,7 @@ local function nameOf(u)
 	local n = fullName(u)
 	if n then return n end
 	if onlyGuild() then return nil end
-	return short(UnitName(u))
+	return short(G.Call("GetUnitName", u, true) or UnitName(u))
 end
 local function levelOk(u)
 	if not onlyMax() then return true end
@@ -412,7 +412,7 @@ local function infoOk(info, name)
 end
 local function readSelf()
 	local _, cls = UnitClass("player")
-	local name = fullName("player") or short(UnitName("player"))
+	local name = fullName("player") or short((G.RealMe or G.Me)())
 	-- Twinks unter der maximalen Stufe gar nicht erst merken
 	if not levelOk("player") then
 		local d = db()
@@ -450,9 +450,12 @@ local function guildRoster()
 end
 -- voller Name einer Einheit, nil wenn nicht in der Gilde
 fullName = function(u)
+	local r = guildRoster()
+	-- zuerst der Name mit Nachnamen direkt vom Spiel, sonst ueber den Vornamen aus der Gildenliste
+	local f = short(G.Call("GetUnitName", u, true))
+	if f and r[f] then return r[f].full end
 	local n = short(UnitName(u))
 	if not n then return nil end
-	local r = guildRoster()
 	if r[n] then return r[n].full end
 	local hit = r["\1" .. n]
 	if hit then return hit.full end

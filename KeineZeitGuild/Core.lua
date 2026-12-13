@@ -167,6 +167,16 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.1",
+		de = {
+			"Einkaufszettel: Verzauberungen werden erkannt. Macht dir jemand im Handel die Verzauberung drauf oder machst du sie selbst, ist der Eintrag erledigt und im Chat steht ein Hinweis",
+			"Handeln auf dem Einkaufszettel und bei den Consumables erkennt den Hersteller jetzt sicher am vollen Namen mit Nachnamen",
+		},
+		en = {
+			"Shopping list: enchants are recognized. If someone puts the enchant on your item in a trade or you do it yourself, the entry is done and a note shows in chat",
+			"Trade on the shopping list and in Consumables now reliably recognizes the crafter by the full name with surname",
+		},
+	},
 	{ "1.5.0",
 		de = {
 			"Gleichnamige Gilden auf anderen Realms oder Fraktionen werden jetzt sauber getrennt. Gibt es einen Gildennamen mehrfach, steht in der Auswahl der Realm dabei. Deine Daten ziehen beim ersten Login einmal von selbst um",

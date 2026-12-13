@@ -148,7 +148,13 @@ function Share.ItemIcon(id) return G.Call("C_Item.GetItemIconByID", id) or 13440
 ------------------------------------------------------------
 -- Kopie der Einstellungen pro Char im Konto (fuer "Von anderem Char holen")
 ------------------------------------------------------------
-local function charKey() return (UnitName("player") or "?") .. "-" .. (GetRealmName() or "") end
+-- mit Vor und Nachnamen (frueher nur Vorname)
+local function oldCharKey() return (UnitName("player") or "?") .. "-" .. (GetRealmName() or "") end
+local function charKey()
+	local n = (G.RealMe or G.Me)()
+	if type(n) ~= "string" or n == "" then return oldCharKey() end
+	return (G.Short and G.Short(n) or n) .. "-" .. (GetRealmName() or "")
+end
 Share.CharKey = charKey
 local MIRROR = { "cs", "cp", "rb" }
 local function busy()
@@ -163,7 +169,10 @@ function Share.SaveMirror()
 	acc.charCopy = acc.charCopy or {}
 	local m = { t = time() }
 	for _, k in ipairs(MIRROR) do m[k] = deep(c[k]) end
-	acc.charCopy[charKey()] = m
+	local key, ok = charKey(), oldCharKey()
+	acc.charCopy[key] = m
+	-- alte Kopie unter dem Vornamen weg (sonst stand der Char doppelt in der Liste)
+	if ok ~= key then acc.charCopy[ok] = nil end
 end
 -- andere Chars mit abgelegter Kopie: { key, name, data }
 function Share.OtherChars()

@@ -177,7 +177,7 @@ local function scanRoster()
 		-- sonst ueber die Nummer der Gruppe in der Raid Liste
 		local mine
 		if not viaParty then
-			local myName = UnitName("player")
+			local myName = G.Short((G.RealMe or G.Me)())
 			for i = 1, (GetNumGroupMembers() or 0) do
 				local name, _, sub = GetRaidRosterInfo(i)
 				if name and not G.Secret(name) and ((UnitIsUnit and UnitIsUnit("raid" .. i, "player")) or name == myName or (Ambiguate and Ambiguate(name, "short") == myName)) then mine = sub end
@@ -257,6 +257,12 @@ local function shortName(n)
 	if type(n) ~= "string" or G.Secret(n) then return nil end
 	return (Ambiguate and Ambiguate(n, "short")) or n:match("^[^-]+") or n
 end
+-- Name einer Einheit mit Nachnamen (UnitName gibt auf Forever nur den Vornamen, die Nachrichten kommen mit vollem Namen)
+local function unitName(u)
+	local n = G.Call("GetUnitName", u, true)
+	if type(n) ~= "string" or n == "" then n = UnitName(u) end
+	return shortName(n)
+end
 local function knows(id)
 	for _, fn in ipairs({ "IsPlayerSpell", "IsSpellKnown", "C_SpellBook.IsSpellKnown" }) do
 		local v = G.Call(fn, id)
@@ -294,7 +300,7 @@ function R.TalentAvail(n, class, scope)
 			if UnitIsUnit(u, "player") then
 				info = { has = myTalents() }
 			else
-				info = talents[shortName(UnitName(u)) or ""]
+				info = talents[unitName(u) or ""]
 			end
 			if not info or info.has[key] then return true end
 		end
@@ -347,7 +353,7 @@ end
 local function onTalentMsg(kind, payload, sender)
 	if kind ~= "T" then return end
 	local name = shortName(sender)
-	if not name or name == shortName(UnitName("player")) then return end
+	if not name or name == unitName("player") then return end
 	local has = {}
 	for i in tostring(payload):gmatch("%d+") do
 		local k = TALENT_KEYS[tonumber(i)]
@@ -413,7 +419,7 @@ local function inspectNext()
 	local now = time()
 	for _, u in ipairs(unitsFor("raid")) do
 		local _, cls = UnitClass(u)
-		local name = shortName(UnitName(u))
+		local name = unitName(u)
 		if name and TALENT_CLASS[cls] and not UnitIsUnit(u, "player") then
 			local info = talents[name]
 			local stale = not info or (not info.addon and now - info.t > INSPECT_KEEP)

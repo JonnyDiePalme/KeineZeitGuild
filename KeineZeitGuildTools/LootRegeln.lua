@@ -86,14 +86,21 @@ local EPIC = 4
 -- Bis 1.4.3 gab es eine Liste fuer alle: die bleibt als legacy liegen, jeder Char startet einmal mit einer Kopie.
 ------------------------------------------------------------
 -- der Name aendert sich nicht waehrend man spielt: einmal bilden (wird bei jedem Taschen Scan gebraucht)
+-- mit Vor und Nachnamen (frueher nur Vorname, siehe oldCharKey)
 local myKey
+local function fullMe()
+	local n = (G.RealMe or G.Me)()
+	if type(n) ~= "string" or n == "" then n = UnitName("player") end
+	return G.Short and G.Short(n) or n
+end
 local function charKey()
 	if myKey then return myKey end
-	local n, r = UnitName("player"), GetRealmName()
+	local n, r = fullMe(), GetRealmName()
 	if not n or not r or r == "" then return (n or "?") .. "-" .. (r or "") end
 	myKey = n .. "-" .. r
 	return myKey
 end
+local function oldCharKey() return (UnitName("player") or "?") .. "-" .. (GetRealmName() or "") end
 LR.CharKey = charKey
 local function me() return G.Short and G.Short((G.RealMe or G.Me)()) or UnitName("player") end
 local function deep(t)
@@ -130,6 +137,12 @@ local function adb()
 	if not r then return nil end
 	local key = charKey()
 	local t = r.chars[key]
+	-- frueher nur mit Vorname gespeichert: einmal uebernehmen
+	local ok = oldCharKey()
+	if not t and ok ~= key and type(r.chars[ok]) == "table" then
+		t = r.chars[ok]
+		r.chars[key], r.chars[ok] = t, nil
+	end
 	if not t then
 		t = {}
 		local old = r.legacy

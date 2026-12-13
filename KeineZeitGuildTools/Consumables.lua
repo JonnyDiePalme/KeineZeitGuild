@@ -854,7 +854,9 @@ ev:SetScript("OnEvent", function(_, event, a, b)
 	elseif event == "TRADE_SHOW" then
 		-- "Handel abgeschlossen" kommt als Info Meldung: nur waehrend dem Handel zuhoeren, die kommen sonst sehr oft
 		pcall(ev.RegisterEvent, ev, "UI_INFO_MESSAGE")
-		partner = G.Call("UnitName", "NPC")
+		-- mit Nachnamen (UnitName gibt auf Forever nur den Vornamen, die Hersteller stehen mit vollem Namen)
+		partner = G.Call("GetUnitName", "NPC", true)
+		if type(partner) ~= "string" or partner == "" then partner = G.Call("UnitName", "NPC") end
 		wipe(snapshot)
 		local need = partner and C.MatsFor(partner) or {}
 		local ok, extra = pcall(function() return partner and G.ShopTradeNeeds and G.ShopTradeNeeds(partner) end)

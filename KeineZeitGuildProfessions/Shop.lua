@@ -1378,6 +1378,21 @@ function GC.Forget(ps, mats, times)
 	end
 	if not mats or not next(g) then NS.db.shopGiven[ps] = nil end
 end
+-- Handelspartner mit Nachnamen (UnitName gibt auf Forever nur den Vornamen, gespeichert ist der volle Name)
+local function tradePartner()
+	local n = NS.Call("GetUnitName", "NPC", true)
+	if type(n) ~= "string" or n == "" then n = NS.Call("UnitName", "NPC") end
+	return n
+end
+-- gleiche Person: voller Name gleich, oder einer der beiden hat nur den Vornamen
+local function samePerson(a, b)
+	a, b = NS.Short(a), NS.Short(b)
+	if type(a) ~= "string" or type(b) ~= "string" then return false end
+	if a == b then return true end
+	if a:find(" ") and b:find(" ") then return false end
+	return (a:match("^(%S+)") or a) == (b:match("^(%S+)") or b)
+end
+GC.SamePerson = samePerson
 -- alles, was er fuer mich herstellt: Mats minus was er schon hat. Mit recOnly nur die Rezepte (fuer den
 -- Knopf am Handelsfenster der Tools, der die Consumables selbst kennt)
 function GC.NeedsFor(partner, recOnly)
@@ -1387,7 +1402,7 @@ function GC.NeedsFor(partner, recOnly)
 	local p = plan()
 	for _, x in ipairs(entries()) do
 		local e = x.e
-		if e.gc and NS.Short(e.gc) == ps then
+		if e.gc and samePerson(e.gc, ps) then
 			local line = NS.LineOf(e.rid)
 			if not (line and recMaker(e.rid, line)) then
 				local pr = p.prod and p.prod[e.rid]
@@ -1402,7 +1417,7 @@ function GC.NeedsFor(partner, recOnly)
 	if not recOnly then
 		for _, it in ipairs(p.cons or {}) do
 			local gc = NS.db.consGc and NS.db.consGc[it.id]
-			if it.isMake and gc and NS.Short(gc) == ps and (it.makeN or 0) > 0 then
+			if it.isMake and gc and samePerson(gc, ps) and (it.makeN or 0) > 0 then
 				for _, m in ipairs(it.rec.mats) do need[m.id] = (need[m.id] or 0) + m.count * it.makeN end
 				names[#names + 1] = itemName(it.id)
 			end
@@ -1416,6 +1431,37 @@ function GC.NeedsFor(partner, recOnly)
 	return need, names
 end
 local function tradeOpen() return TradeFrame and TradeFrame:IsShown() or false end
+-- Verzauberung auf meinem Item im untersten Feld (wird nicht gehandelt). Die Rueckgaben sind je nach
+-- Spielversion anders sortiert: der Text der Verzauberung ist der Text nach Name und Bild
+local function tradeEnchant()
+	local r = { NS.Call("GetTradePlayerItemInfo", 7) }
+	if type(r[1]) ~= "string" then return nil end
+	for i = 3, 8 do
+		local v = r[i]
+		if type(v) == "string" and v ~= "" and not v:find("\\", 1, true) and v ~= r[1] then return v end
+	end
+	return nil
+end
+-- er hat mein Item im Handel verzaubert: passender Eintrag vom Zettel (Verzauberung ohne Item) ist erledigt
+function GC.EnchantTraded(text, partner)
+	if not NS.db or NS.demoWorld or NS.shopFake or type(text) ~= "string" then return end
+	local function norm(s) return type(s) == "string" and s:lower():gsub("[%s%p]", "") or nil end
+	local want = norm(text)
+	local list = NS.db.shopList or {}
+	for i = #list, 1, -1 do
+		local e = list[i]
+		local _, out = NS.RecipeMats(e.rid)
+		local name = NS.RecipeInfo(e.rid)
+		local n = norm(name)
+		if not out and n and n ~= "" and (n == want or want:find(n, 1, true) or n:find(want, 1, true)) then
+			if e.gc then GC.Forget(NS.Short(e.gc), (NS.RecipeMats(e.rid)), 1) end
+			e.made = (e.made or 0) + 1
+			print(NS.CHAT_PROF .. L.SHOP_ENCH_DONE:format(name))
+			setCount(e.rid, (e.n or 1) - 1)
+			return true
+		end
+	end
+end
 local function tradeSide(target)
 	local out, free = {}, {}
 	for i = 1, 6 do
@@ -1436,7 +1482,7 @@ function GC.Fill(kind, key)
 		print(NS.CHAT_PROF .. L.SHOP_GC_OPEN)
 		return
 	end
-	local partner = NS.Call("UnitName", "NPC")
+	local partner = tradePartner()
 	if type(partner) ~= "string" or NS.Secret(partner) then return end
 	-- noch niemand gewaehlt: der Handelspartner stellt es her
 	if key and not GC.Get(kind, key) then GC.Set(kind, key, partner, true) end
@@ -1480,7 +1526,7 @@ function GC.Arrived(ps, id, units, p)
 	for i = #list, 1, -1 do
 		if units <= 0 then break end
 		local e = list[i]
-		if e.gc and (not ps or NS.Short(e.gc) == ps) then
+		if e.gc and (not ps or samePerson(e.gc, ps)) then
 			local mats, outId, qMin = NS.RecipeMats(e.rid)
 			if outId == id then
 				local yield = math.max(1, tonumber(qMin) or 1)
@@ -1498,7 +1544,7 @@ function GC.Arrived(ps, id, units, p)
 	-- Consumables: was er hergestellt hat, ist jetzt bei mir, das Soll rechnen die Tools selbst
 	if units > 0 and ps and p then
 		local gc = NS.db.consGc and NS.db.consGc[id]
-		if gc and NS.Short(gc) == ps then
+		if gc and samePerson(gc, ps) then
 			for _, it in ipairs(p.cons or {}) do
 				if it.id == id and it.rec then
 					GC.Forget(ps, it.rec.mats, units / math.max(1, it.rec.per or 1))
@@ -1572,14 +1618,15 @@ NS.ShopTradeNeeds = function(partner) return GC.NeedsFor(partner, true) end
 NS.ShopGivenTo = function(partner) return NS.db and NS.db.shopGiven and NS.db.shopGiven[NS.Short(partner)] or {} end
 do
 	local gave, got, partner = {}, {}, nil
+	local ench
 	local ev2 = CreateFrame("Frame")
 	for _, e in ipairs({ "TRADE_SHOW", "TRADE_CLOSED", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_TARGET_ITEM_CHANGED", "TRADE_ACCEPT_UPDATE" }) do
 		pcall(ev2.RegisterEvent, ev2, e)
 	end
 	ev2:SetScript("OnEvent", function(_, event, a, b)
 		if event == "TRADE_SHOW" then
-			partner = NS.Call("UnitName", "NPC")
-			gave, got = {}, {}
+			partner = tradePartner()
+			gave, got, ench = {}, {}, nil
 			-- "Handel abgeschlossen" kommt als Info Meldung: nur waehrend dem Handel zuhoeren
 			pcall(ev2.RegisterEvent, ev2, "UI_INFO_MESSAGE")
 			if shop:IsShown() then draw() end
@@ -1591,14 +1638,17 @@ do
 		elseif event == "UI_INFO_MESSAGE" then
 			local msg = type(b) == "string" and b or a
 			if msg == ERR_TRADE_COMPLETE and type(partner) == "string" and not NS.Secret(partner) then
-				local g1, g2 = gave, got
-				gave, got = {}, {}
+				local g1, g2, en = gave, got, ench
+				gave, got, ench = {}, {}, nil
 				pcall(GC.Traded, partner, g1, g2)
+				-- er hat mein Item im untersten Feld verzaubert
+				if en then pcall(GC.EnchantTraded, en, partner) end
 			end
 		elseif tradeOpen() then
 			-- was gerade im Handel liegt (beim Abschliessen ist das Fenster schon leer)
 			gave = tradeSide(false)
 			got = tradeSide(true)
+			ench = tradeEnchant() or ench
 		end
 	end)
 end
@@ -3039,12 +3089,15 @@ local function crafted(spellID)
 		end
 	end
 	if e then
+		local _, out, qMin = NS.RecipeMats(e.rid)
+		-- Verzauberung im Handel: die ist fuer den anderen, nicht fuer meinen Zettel
+		if not out and tradeOpen() then return end
 		-- fuer einen anderen eigenen Char bestellt: das Ergebnis merken, damit es zurueckgeschickt werden kann
 		if e.by and NS.Short(e.by) ~= NS.Short(me()) then
-			local _, out, qMin = NS.RecipeMats(e.rid)
 			if out then addReturn(e.by, out, tonumber(qMin) or 1) end
 		end
 		e.made = (e.made or 0) + 1
+		if not out then print(NS.CHAT_PROF .. L.SHOP_ENCH_DONE:format((NS.RecipeInfo(e.rid)) or "?")) end
 		setCount(e.rid, (e.n or 1) - 1)
 	end
 end

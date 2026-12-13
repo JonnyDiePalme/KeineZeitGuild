@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+- Shopping list: enchants are recognized. If someone puts the enchant on your item in a trade or you do it yourself, the entry is done and a note shows in chat
+- Trade on the shopping list and in Consumables now reliably recognizes the crafter by the full name with surname
+
 ## 1.5.0
 - Guilds with the same name on other realms or factions are now kept apart. If a guild name exists more than once, the realm is shown in the selection. Your data moves over by itself once at the first login
 - Safer guild sync: data is only accepted from people who are allowed to send it, timestamps from the future no longer count
