@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.3
+- Important fix: since 1.5.0 the guild was not recognized because Forever gives no realm name. Guild bank, profession sync and everything else with the guild did not work. Your data is still there and comes back by itself
+
 ## 1.5.2
 - Profession cooldowns: Engaged Study shows at the top for your own chars, with remind like the other cooldowns. The guild does not see it
 - Remind for cooldowns: the reminder at login can be turned off, and there are 10 sounds to choose from

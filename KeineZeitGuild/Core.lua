@@ -167,6 +167,14 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.3",
+		de = {
+			"Wichtiger Fix: seit 1.5.0 wurde die Gilde nicht erkannt, weil Forever keinen Realm Namen liefert. Gildenbank, Abgleich der Berufe und alles andere mit der Gilde lief darum nicht. Deine Daten sind noch da und kommen von selbst zurück",
+		},
+		en = {
+			"Important fix: since 1.5.0 the guild was not recognized because Forever gives no realm name. Guild bank, profession sync and everything else with the guild did not work. Your data is still there and comes back by itself",
+		},
+	},
 	{ "1.5.2", img = "news_152",
 		de = {
 			"Berufe Abklingzeiten: Engagiertes Studium steht ganz oben bei deinen eigenen Chars, mit Erinnern wie bei den anderen Abklingzeiten. Die Gilde sieht das nicht",
@@ -668,12 +676,23 @@ end
 local realmC, facC
 local function myRealm()
 	if realmC then return realmC end
+	local function ok(v) return type(v) == "string" and not NS.Secret(v) and v ~= "" end
 	local r = NS.Call("GetNormalizedRealmName")
-	if type(r) ~= "string" or NS.Secret(r) or r == "" then
+	if not ok(r) then
 		r = NS.Call("GetRealmName")
-		if type(r) == "string" and not NS.Secret(r) then r = r:gsub("%s", "") end
+		if ok(r) then r = r:gsub("%s", "") end
 	end
-	realmC = type(r) == "string" and r ~= "" and r or nil
+	if not ok(r) then
+		local _, fr = NS.Call("UnitFullName", "player")
+		r = fr
+	end
+	-- Forever gibt keinen Realm Namen heraus (leerer Text). Dann gilt fest "Forever", aber erst nach dem
+	-- Einloggen, damit ein spaeter doch noch gelieferter Name nicht zu zwei Schluesseln fuer dieselbe Gilde fuehrt
+	if not ok(r) then
+		if not (IsLoggedIn and IsLoggedIn()) then return nil end
+		r = "Forever"
+	end
+	realmC = r
 	return realmC
 end
 local function myFaction()
