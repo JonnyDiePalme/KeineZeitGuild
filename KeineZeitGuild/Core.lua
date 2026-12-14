@@ -167,12 +167,22 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.4",
+		de = {
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"Small improvements",
+		},
+	},
 	{ "1.5.3",
 		de = {
 			"Wichtiger Fix: seit 1.5.0 wurde die Gilde nicht erkannt, weil Forever keinen Realm Namen liefert. Gildenbank, Abgleich der Berufe und alles andere mit der Gilde lief darum nicht. Deine Daten sind noch da und kommen von selbst zurück",
+			"Engagiertes Studium: der Hinweis kam manchmal nach dem Kampf oder beim Einloggen, obwohl es noch nicht bereit war",
 		},
 		en = {
 			"Important fix: since 1.5.0 the guild was not recognized because Forever gives no realm name. Guild bank, profession sync and everything else with the guild did not work. Your data is still there and comes back by itself",
+			"Engaged Study: the hint sometimes came after combat or at login although it was not ready yet",
 		},
 	},
 	{ "1.5.2", img = "news_152",

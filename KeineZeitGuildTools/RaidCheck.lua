@@ -43,11 +43,14 @@ G.AddTexts({
 	RC_OXM_SHOW = "Externe Daten anzeigen", RC_OXM_SHOW_TIP = "Zeigt in Gear und VZ auch die Aufstellung aus externer Quelle mit Gear und VZ, wie gescannte Spieler. Wer im Spiel neuer gescannt ist, zählt mit dem eigenen Scan. Neu holen: auf dem PC das Script für die Aufstellung starten, dann /reload.",
 	RC_OXM_GEAR = "Gear aus externer Quelle, vor %s", RC_SPEC_UNKNOWN = "Skillung unbekannt", RC_LEVEL = "Stufe %d", RC_LEVEL_UNKNOWN = "Stufe unbekannt",
 	RC_BUFF_SUM = "%d von %d Spielern haben alle Buffs", RC_BUFF_WAIT = "Prüft alle 30 Sekunden, nie im Kampf.",
-	RC_BUFF_FOOT = "Grün da, gelb halb, rot fehlt, grau nicht zu sehen oder keiner im Raid kann es geben. Segen zählen pro Paladin. Alle 30 Sekunden, nie im Kampf.",
+	RC_BUFF_FOOT = "Grün da, gelb halb, rot fehlt, grau nicht zu sehen oder keiner im Raid kann es geben. Segen zählen pro Paladin. Rechts alles, was drin ist, ganz rechts Waffenbuffs (nur mit Addon, zählen nicht). Alle 30 Sekunden, nie im Kampf.",
 	RC_NOGIVER = "Keiner im Raid kann das geben, zählt nicht.",
 	RC_BUFF_NOCLASS = "Für die gewählten Buffs ist keine passende Klasse im Raid.", RC_C_flask = "Fläschchen oder 2 Elixiere", RC_C_food = "Satt (Buff Essen)",
 	RC_C_HAS_FLASK = "Fläschchen drauf", RC_C_ELIXIRS = "%d Elixiere drauf", RC_GROUP_NEED = "Braucht %d (Geber im Raid: %d)",
 	RC_BUFF_NONE = "Noch keine Buffs gewählt. Oben rechts auf Buffs wählen.", RC_BUFF_AGO = "geprüft vor %s",
+	RC_LEFT = "noch %s", RC_W_TITLE = "Waffenbuff", RC_W_MH = "Waffenhand", RC_W_OH = "Schildhand", RC_W_UNKNOWN = "Waffenbuff",
+	RC_W_NONE_DATA = "Nicht zu sehen: das Spiel zeigt Öle, Steine und Gifte bei anderen nicht. Nur wer das Addon hat, schickt es mit (alle 5 Minuten, solange du hier bist). Zählt nicht mit.",
+	RC_W_EMPTY = "Kein Waffenbuff drauf (Stand vor %s). Zählt nicht mit.",
 	RC_PARTY = "Auch in Gruppen", RC_PARTY_TIP = "Scannt nicht nur im Schlachtzug, sondern auch in einer normalen Gruppe. Allein dann dich selbst und dein Ziel, zum Ausprobieren.",
 	RC_FOOT = "Rot fehlt, gelb ist eine andere VZ als in der Liste. Ohne Liste zählt nur, ob etwas drauf ist.",
 	RC_BACK = "< Übersicht", RC_PRESET = "Liste: %s", RC_NOPRESET = "ohne Liste",
@@ -101,11 +104,14 @@ G.AddTexts({
 	RC_OXM_SHOW = "Show external data", RC_OXM_SHOW_TIP = "Also shows the roster from an external source with gear and enchants in Gear and Ench, like scanned players. Whoever was scanned in game more recently counts with that scan. To refresh: run the roster script on the PC, then /reload.",
 	RC_OXM_GEAR = "Gear from an external source, %s ago", RC_SPEC_UNKNOWN = "spec unknown", RC_LEVEL = "Level %d", RC_LEVEL_UNKNOWN = "level unknown",
 	RC_BUFF_SUM = "%d of %d players have all buffs", RC_BUFF_WAIT = "Checks every 30 seconds, never in combat.",
-	RC_BUFF_FOOT = "Green on, yellow half, red missing, grey not visible or nobody in the raid can give it. Blessings count per paladin. Every 30 seconds, never in combat.",
+	RC_BUFF_FOOT = "Green on, yellow half, red missing, grey not visible or nobody in the raid can give it. Blessings count per paladin. Right: everything active, far right weapon buffs (addon only, do not count). Every 30 seconds, never in combat.",
 	RC_NOGIVER = "Nobody in the raid can give this, does not count.",
 	RC_BUFF_NOCLASS = "No fitting class in the raid for the picked buffs.", RC_C_flask = "Flask or 2 elixirs", RC_C_food = "Well Fed (buff food)",
 	RC_C_HAS_FLASK = "Flask on", RC_C_ELIXIRS = "%d elixirs on", RC_GROUP_NEED = "Needs %d (givers in raid: %d)",
 	RC_BUFF_NONE = "No buffs picked yet. Click Pick buffs at the top right.", RC_BUFF_AGO = "checked %s ago",
+	RC_LEFT = "%s left", RC_W_TITLE = "Weapon buff", RC_W_MH = "Main hand", RC_W_OH = "Off hand", RC_W_UNKNOWN = "Weapon buff",
+	RC_W_NONE_DATA = "Not visible: the game does not show oils, stones and poisons on others. Only players with the addon send it (every 5 minutes while you are here). Does not count.",
+	RC_W_EMPTY = "No weapon buff (as of %s ago). Does not count.",
 	RC_PARTY = "Also in groups", RC_PARTY_TIP = "Scans not only in a raid but also in a normal group. Alone it scans you and your target, to try it out.",
 	RC_FOOT = "Red is missing, yellow is a different enchant than the list. Without a list it only counts whether something is on.",
 	RC_BACK = "< Overview", RC_PRESET = "List: %s", RC_NOPRESET = "no list",
@@ -801,7 +807,65 @@ local function onMsg(kind, payload, sender, chan)
 	elseif kind == "A" then
 		-- ein anderer Offizier antwortet schon
 		answering[payload] = nil
+	elseif kind == "WQ" then
+		-- Offizier im selben Raid fragt nach Waffenbuffs (Oele, Steine, Gifte sieht das Spiel bei anderen nicht)
+		if not senderOfficer(sender) or RC.wqWait or not RC.InMyRaid(sender) then return end
+		RC.wqWait = true
+		C_Timer.After(1 + math.random() * 9, function()
+			whenQuiet(function()
+				RC.wqWait = nil
+				local p = RC.WeaponPayload()
+				if p and rcomm then rcomm.Send("W", p, "GUILD", true) end
+			end)
+		end)
+	elseif kind == "W" then
+		if not isOfficer() or chan ~= "GUILD" then return end
+		local x = RC.WeaponDecode(payload)
+		if x and x.name == sender then
+			RC.wb[x.name] = x
+			redrawSoon()
+		end
 	end
+end
+-- Waffenbuffs: Name -> { mh, mhEnd, oh, ohEnd, at } (Zeiten in GetTime), nur im Speicher
+RC.wb = RC.wb or {}
+function RC.InMyRaid(who)
+	for _, u in ipairs(units()) do
+		if UnitExists(u) and nameOf(u) == who then return true end
+	end
+	return false
+end
+-- eigener Waffenbuff: Verzauberung und Restzeit in Sekunden fuer Haupt und Nebenhand
+function RC.ReadWeapon()
+	local hm, mms, _, mid, ho, oms, _, oid = G.Call("GetWeaponEnchantInfo")
+	local now = GetTime()
+	return {
+		mh = (hm and tonumber(mid)) or 0, mhEnd = hm and now + (tonumber(mms) or 0) / 1000 or 0,
+		oh = (ho and tonumber(oid)) or 0, ohEnd = ho and now + (tonumber(oms) or 0) / 1000 or 0, at = now,
+	}
+end
+function RC.WeaponPayload()
+	local name = fullName("player")
+	if not name then return nil end
+	local w, now = RC.ReadWeapon(), GetTime()
+	local function left(e) return math.max(0, math.floor(e - now)) end
+	return table.concat({ name, G.to36(w.mh), G.to36(left(w.mhEnd)), G.to36(w.oh), G.to36(left(w.ohEnd)) }, "~")
+end
+function RC.WeaponDecode(payload)
+	local name, mh, ml, oh, ol = payload:match("^([^~]+)~(%w+)~(%w+)~(%w+)~(%w+)$")
+	if not name or #name > 40 or name:find("[%c|]") then return nil end
+	local now = GetTime()
+	mh, ml, oh, ol = G.from36(mh), G.from36(ml), G.from36(oh), G.from36(ol)
+	if not (mh and ml and oh and ol) or ml > 86400 or ol > 86400 then return nil end
+	return { name = name, mh = mh, mhEnd = now + ml, oh = oh, ohEnd = now + ol, at = now }
+end
+-- im Buffs Reiter: hoechstens alle 5 Minuten die Leute im Raid fragen
+function RC.AskWeapons(force)
+	if not rcomm or not isOfficer() or not inRaid() then return false end
+	if not force and RC.wqT and GetTime() - RC.wqT < 300 then return false end
+	RC.wqT = GetTime()
+	rcomm.Send("WQ", "", "GUILD", true)
+	return true
 end
 -- Knopf: alle mit Addon fragen (hoechstens einmal pro Minute)
 function RC.AskAll()
@@ -2351,24 +2415,43 @@ local function wellFed()
 	if type(n) ~= "string" then n = GetLocale() == "deDE" and "Satt" or "Well Fed" end
 	return n
 end
+-- Auren eines Spielers: Namen (fuer die Raidbuffs) und dazu die Liste mit Zauber, Symbol und Ablauf
 local function aurasOf(u)
-	local have = {}
+	local have, list = {}, {}
 	local modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
 	for i = 1, 40 do
-		local name
+		local name, icon, exp, sid
 		if modern then
 			local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, u, i, "HELPFUL")
 			if not ok or type(a) ~= "table" then break end
-			name = a.name
+			name, icon, exp, sid = a.name, a.icon, a.expirationTime, a.spellId
 		elseif UnitBuff then
-			name = UnitBuff(u, i)
+			local _
+			name, icon, _, _, _, exp, _, _, _, sid = UnitBuff(u, i)
 			if not name then break end
 		else
 			break
 		end
-		if type(name) == "string" and not G.Secret(name) then have[name] = true end
+		if type(name) == "string" and not G.Secret(name) then
+			have[name] = true
+			if type(sid) == "number" and not G.Secret(sid) then
+				list[#list + 1] = { n = name, icon = icon, exp = (type(exp) == "number" and not G.Secret(exp)) and exp or 0, sid = sid }
+			end
+		end
 	end
-	return have
+	return have, list
+end
+-- Zauber der Buffs von Consumables (Flaeschchen, Elixiere, Rollen, Traenke mit Dauer, Sonstiges) -> Sortierung
+local consById
+local CONS_ORDER = { flask = 1, elixir = 2, scroll = 4, potion = 5, other = 6 }
+local function consBuffs()
+	if consById then return consById end
+	consById = {}
+	local V = KeineZeitVerbrauch_Daten
+	for id, it in pairs(V and V.items or {}) do
+		if it.b and CONS_ORDER[it.t] and not consById[it.b] then consById[it.b] = { item = id, o = CONS_ORDER[it.t] } end
+	end
+	return consById
 end
 function RC.BuffScan(force)
 	if InCombatLockdown() or not inRaid() then return false end
@@ -2383,7 +2466,8 @@ function RC.BuffScan(force)
 		local name = nameOf(u)
 		if name and UnitExists(u) and levelOk(u) then
 			if UnitIsConnected(u) and (UnitIsVisible(u) or UnitIsUnit(u, "player")) then
-				local have, res = aurasOf(u), {}
+				local have, list = aurasOf(u)
+				local res = {}
 				for _, e in ipairs(all) do
 					local ok = false
 					for n in pairs(names[e.n]) do
@@ -2399,6 +2483,20 @@ function RC.BuffScan(force)
 				res._flask = (fl or el >= 2) and true or (el == 1 and "half" or false)
 				res._flaskN = fl and -1 or el
 				res._food = have[fed] and true or false
+				-- alles, was drin ist, einzeln: Consumables und Satt
+				local cb, got = consBuffs(), {}
+				for _, a in ipairs(list) do
+					local c = cb[a.sid]
+					if c then got[#got + 1] = { n = a.n, icon = a.icon, exp = a.exp, o = c.o, item = c.item }
+					elseif a.n == fed then got[#got + 1] = { n = a.n, icon = a.icon, exp = a.exp, o = 3 } end
+				end
+				table.sort(got, function(x, y) if x.o ~= y.o then return x.o < y.o end return x.n < y.n end)
+				res._list = got
+				if UnitIsUnit(u, "player") then
+					local w = RC.ReadWeapon()
+					w.name = name
+					RC.wb[name] = w
+				end
 				bscan.p[name] = res
 			else
 				bscan.p[name] = false
@@ -2469,6 +2567,7 @@ end
 C_Timer.NewTicker(5, function()
 	if page:IsVisible() and state.mode == "buff" and not state.view then
 		if RC.BuffScan(false) then draw() end
+		if not InCombatLockdown() then RC.AskWeapons(false) end
 	end
 end)
 -- Auswahl der Buffs (oben Consumables, darunter die Raidbuffs)
@@ -2549,6 +2648,29 @@ local function colTip(owner, c, res)
 	if c.noGiver then GameTooltip:AddLine(L.RC_NOGIVER, 0.6, 0.6, 0.6) end
 	GameTooltip:Show()
 end
+-- Zeit lesbar: 1h 51min, 12min, 40s
+local function ago(sec)
+	sec = math.max(0, math.floor(sec))
+	if sec >= 3600 then return ("%dh %dmin"):format(math.floor(sec / 3600), math.floor(sec % 3600 / 60)) end
+	if sec >= 60 then return ("%dmin"):format(math.floor(sec / 60)) end
+	return sec .. "s"
+end
+-- Waffenbuff: Symbol und Name ueber das Item zur Verzauberung (Oel, Stein, Gift)
+local function weaponInfo(ench)
+	local V = KeineZeitVerbrauch_Daten
+	local item = V and V.enchants and V.enchants[ench]
+	local icon = item and (G.Call("C_Item.GetItemIconByID", item) or G.Call("GetItemIcon", item))
+	local nm = item and G.Call("GetItemInfo", item)
+	if not nm and item and V.items[item] then nm = V.items[item].n end
+	return icon or 135225, nm or L.RC_W_UNKNOWN
+end
+local function tipLeft(self, title, endT, extra)
+	GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+	GameTooltip:AddLine(title, 1, 1, 1)
+	if endT and endT > GetTime() then GameTooltip:AddLine(L.RC_LEFT:format(ago(endT - GetTime())), 0.8, 0.8, 0.8) end
+	if extra then GameTooltip:AddLine(extra, 0.6, 0.6, 0.6, true) end
+	GameTooltip:Show()
+end
 function RC.DrawBuffs(lst, sumText, footText)
 	local cols = buffCols()
 	local R = rbApi()
@@ -2586,8 +2708,8 @@ function RC.DrawBuffs(lst, sumText, footText)
 		if miss[a] ~= miss[b] then return miss[a] > miss[b] end
 		return a.name < b.name
 	end)
-	local ago = bscan.t > 0 and math.floor(GetTime() - bscan.t) or nil
-	sumText:SetText(#rows == 0 and L.RC_BUFF_WAIT or (L.RC_BUFF_SUM:format(full, #rows) .. (ago and ("   |cff808080" .. L.RC_BUFF_AGO:format(ago .. "s") .. "|r") or "")))
+	local agoT = bscan.t > 0 and ago(GetTime() - bscan.t) or nil
+	sumText:SetText(#rows == 0 and L.RC_BUFF_WAIT or (L.RC_BUFF_SUM:format(full, #rows) .. (agoT and ("   |cff808080" .. L.RC_BUFF_AGO:format(agoT) .. "|r") or "")))
 	lst:Set(#rows, function(r, i)
 		local e = rows[i]
 		r.hasIcon = false
@@ -2596,17 +2718,63 @@ function RC.DrawBuffs(lst, sumText, footText)
 		r.rightPad = 0
 		local m = miss[e]
 		r.right:SetText(m == -1 and ("|cff808080" .. L.RC_NOTYET .. "|r") or (m == 0 and "|cff40ff40OK|r" or ("|cffff4040" .. m .. "|r")))
-		for k, c in ipairs(cols) do
-			local ic = rowIcon(r, k)
-			ic.icon:SetTexture(c.kind == "cons" and consIcon(c.key) or (R and R.Icon and R.Icon(c.e) or 134400))
-			local st = colState(c, e.res)
-			local col = st == true and GREEN or st == "half" and YELLOW or st == false and RED or { 0.3, 0.3, 0.3 }
+		-- links die Raidbuffs, dann mit Abstand alles, was drin ist, und ganz rechts die Waffen
+		local k, x = 0, 0
+		local function put(tex, col, desat, alpha, onEnter)
+			k = k + 1
+			local ic = rowIcon(r, k, x)
+			x = x + ICON + GAP
+			ic.icon:SetTexture(tex)
 			ic.bg:SetColorTexture(col[1], col[2], col[3], 1)
-			ic.icon:SetDesaturated(st ~= true)
-			ic:SetAlpha(st == "none" and 0.5 or 1)
-			ic:SetScript("OnEnter", function(self) colTip(self, c, e.res) end)
+			ic.icon:SetDesaturated(desat)
+			ic:SetAlpha(alpha or 1)
+			ic:SetScript("OnEnter", onEnter)
 			ic:SetScript("OnClick", nil)
 			ic:Show()
+		end
+		local GREY = { 0.3, 0.3, 0.3 }
+		local consCols = {}
+		for _, c in ipairs(cols) do
+			if c.kind == "cons" then
+				consCols[#consCols + 1] = c
+			else
+				local st = colState(c, e.res)
+				local col = st == true and GREEN or st == "half" and YELLOW or st == false and RED or GREY
+				put(R and R.Icon and R.Icon(c.e) or 134400, col, st ~= true, st == "none" and 0.5 or 1, function(self) colTip(self, c, e.res) end)
+			end
+		end
+		x = x + 10
+		local res = e.res
+		if type(res) == "table" then
+			for _, a in ipairs(res._list or {}) do
+				put(a.icon or 134400, GREEN, false, 1, function(self) tipLeft(self, a.n, a.exp) end)
+			end
+			-- gewaehlte Pflicht (Flaeschchen oder 2 Elixiere, Satt) fehlt oder halb: Platzhalter in Rot oder Gelb
+			for _, c in ipairs(consCols) do
+				local st = colState(c, res)
+				if st ~= true then
+					put(consIcon(c.key), st == "half" and YELLOW or RED, true, 1, function(self) colTip(self, c, res) end)
+				end
+			end
+		else
+			for _, c in ipairs(consCols) do put(consIcon(c.key), GREY, true, 1, function(self) colTip(self, c, res) end) end
+		end
+		-- Waffenbuffs: kommen nur ueber das Addon (das Spiel zeigt sie bei anderen nicht), zaehlen nicht mit
+		x = x + 10
+		local w, now = RC.wb[e.name], GetTime()
+		if not w then
+			put(135225, GREY, true, 0.6, function(self) tipLeft(self, L.RC_W_TITLE, nil, L.RC_W_NONE_DATA) end)
+		else
+			local any = false
+			for _, hand in ipairs({ "mh", "oh" }) do
+				local id, en = w[hand], w[hand .. "End"]
+				if id and id > 0 and en > now then
+					any = true
+					local icon, nm = weaponInfo(id)
+					put(icon, GREEN, false, 1, function(self) tipLeft(self, nm, en, hand == "mh" and L.RC_W_MH or L.RC_W_OH) end)
+				end
+			end
+			if not any then put(135225, RED, true, 1, function(self) tipLeft(self, L.RC_W_TITLE, nil, L.RC_W_EMPTY:format(ago(now - (w.at or now)))) end) end
 		end
 		r:SetScript("OnClick", nil)
 		r:SetScript("OnEnter", nil)

@@ -1683,6 +1683,7 @@ end
 -- Gespeichert in db.study: voller Name -> Zeitpunkt, ab dem es bereit ist
 ------------------------------------------------------------
 NS.STUDY_SPELL = 1225469
+local studyLoad = GetTime()
 local function studyKnown()
 	for _, f in ipairs({ "IsPlayerSpell", "IsSpellKnown", "C_SpellBook.IsSpellKnown" }) do
 		if Call(f, NS.STUDY_SPELL) == true then return true end
@@ -1701,15 +1702,22 @@ function NS.ScanStudy()
 	local cd = Call("C_Spell.GetSpellCooldown", NS.STUDY_SPELL)
 	if type(cd) == "table" then start, dur = cd.startTime, cd.duration
 	else start, dur = Call("GetSpellCooldown", NS.STUDY_SPELL) end
-	local now, finish = NS.Now(), NS.Now()
+	local now = NS.Now()
+	local old = db.study[me]
 	-- unter 2 Sekunden ist nur die globale Abklingzeit
 	if num(start) and num(dur) and dur > 2 and start > 0 then
 		local left = start + dur - GetTime()
 		if left > dur then left = left - 4294967.296 end
-		finish = math.floor(now + math.max(0, math.min(dur, left)))
+		local finish = math.floor(now + math.max(0, math.min(dur, left)))
+		if not old or math.abs(old - finish) > 90 then db.study[me] = finish end
+		return
 	end
-	local old = db.study[me]
-	if not old or math.abs(old - finish) > 90 and (finish > now or old > now) then db.study[me] = finish end
+	-- Keine Abklingzeit gemeldet. Das Spiel meldet beim Einloggen, nach Ladebildschirmen und teils nach
+	-- dem Kampf kurz gar nichts, obwohl sie laeuft. Darum zaehlt "nichts" nie gegen eine gespeicherte Zeit,
+	-- die noch in der Zukunft liegt. Ohne gespeicherte Zeit erst 60 Sekunden nach dem Laden als bereit
+	if old then return end
+	if GetTime() - studyLoad < 60 then return end
+	db.study[me] = now
 end
 -- Eintraege wie bei NS.Cooldowns, nur eigene Chars
 function NS.StudyList()
