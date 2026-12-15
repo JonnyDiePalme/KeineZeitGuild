@@ -8,30 +8,40 @@ local T, L = G.Tools, G.L
 
 G.AddTexts({
 	LV_NAME = "Loot Verlauf", LV_DESC = "Wer hat was bekommen: alle Vergaben aus Gargul, mit Raid Abenden (nur Offiziere)",
-	LV_SEARCH = "Spieler oder Item", LV_ALL = "Vergaben", LV_PLAYERS = "Pro Spieler", LV_IMPORT = "Aus Gargul holen", LV_EXPORT = "Export",
-	LV_SUM = "%d Vergaben, %d Spieler, %d Raid Abende", LV_NONE = "Noch nichts gespeichert. Vergaben aus Gargul kommen von selbst, alte holt Aus Gargul holen.",
-	LV_NOGARGUL = "Gargul ist nicht geladen. Der Verlauf füllt sich, sobald jemand mit Gargul verteilt.",
+	LV_SEARCH = "Spieler oder Item", LV_ALL = "Vergaben", LV_PLAYERS = "Pro Spieler", LV_IMPORT = "Holen ...", LV_EXPORT = "Export",
+	LV_SUM = "%d Vergaben, %d Spieler, %d Raid Abende", LV_NONE = "Noch nichts gespeichert. Über Holen kannst du einen Tag aus Gargul holen oder bei den Offizieren anfordern.",
+	LV_NOGARGUL = "Gargul ist nicht geladen. Ohne Gargul gibt es nichts zum Holen und keine Warnung beim Würfeln.",
 	LV_IMPORTED = "%d Vergaben aus Gargul übernommen.", LV_DE = "entzaubert", LV_MS = "MS", LV_OS = "OS",
 	LV_P_ROW = "%d MS, %d OS, %d Raid Abende",
 	LV_WARN = "%s hat %s schon am %s bekommen", LV_WARN_N = " (%d mal)",
 	LV_M_DE = "Als entzaubert markieren", LV_M_UNDE = "Nicht mehr entzaubert", LV_M_WINNER = "Anderer Gewinner ...", LV_M_DEL = "Löschen",
 	LV_ASK_WINNER = "Neuer Gewinner (Name):", LV_ASK_DEL = "Diese Vergabe löschen?", LV_EDITED = "geändert von %s",
-	LV_EXPORT_T = "Export für Sheets", LV_EXPORT_HINT = "Strg+A, dann Strg+C. In Google Sheets einfach einfügen.",
+	LV_EXPORT_T = "Export für Sheets", LV_EXPORT_HINT = "Strg+A, dann Strg+C. Spalten mit Semikolon getrennt (Text in Spalten aufteilen).",
 	LV_TIP_ROW = "Rechtsklick: entzaubert, anderer Gewinner oder löschen",
-	LV_HEAD = "Datum\tSpieler\tItem\tItemID\tArt",
+	LV_HEAD = "Datum;Raid;Spieler;Item;ItemID;Art",
+	LV_R_ALL = "Alle Raids", LV_R_INST = "%s, alle Abende", LV_R_PICK = "Raid wählen",
+	LV_I_ASK = "Von Offizieren anfordern ...", LV_I_RAID = "Welcher Raid?", LV_I_DAY = "Welcher Tag?",
+	LV_I_DAYS = "Alle (letzte 14 Tage)", LV_I_SENT = "Anfrage an die Offiziere geschickt: %s, %s. Was sie haben, kommt in ein paar Sekunden.",
+	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "%d Vergaben von %s übernommen.",
+	LV_I_GARGUL = "Aus Gargul holen ...", LV_I_GDAY = "%s (%d Vergaben)", LV_I_EMPTY = "Gargul hat keine Vergaben", LV_I_NORAID = "Ohne Raid",
 }, {
 	LV_NAME = "Loot History", LV_DESC = "Who got what: every award from Gargul, with raid nights (officers only)",
-	LV_SEARCH = "Player or item", LV_ALL = "Awards", LV_PLAYERS = "Per player", LV_IMPORT = "Take from Gargul", LV_EXPORT = "Export",
-	LV_SUM = "%d awards, %d players, %d raid nights", LV_NONE = "Nothing saved yet. Awards from Gargul come in by themselves, old ones with Take from Gargul.",
-	LV_NOGARGUL = "Gargul is not loaded. The history fills as soon as someone hands out loot with Gargul.",
+	LV_SEARCH = "Player or item", LV_ALL = "Awards", LV_PLAYERS = "Per player", LV_IMPORT = "Get ...", LV_EXPORT = "Export",
+	LV_SUM = "%d awards, %d players, %d raid nights", LV_NONE = "Nothing saved yet. Use Get to take a day from Gargul or request it from the officers.",
+	LV_NOGARGUL = "Gargul is not loaded. Without Gargul there is nothing to take and no warning on rolls.",
 	LV_IMPORTED = "%d awards taken from Gargul.", LV_DE = "disenchanted", LV_MS = "MS", LV_OS = "OS",
 	LV_P_ROW = "%d MS, %d OS, %d raid nights",
 	LV_WARN = "%s already got %s on %s", LV_WARN_N = " (%d times)",
 	LV_M_DE = "Mark as disenchanted", LV_M_UNDE = "Not disenchanted", LV_M_WINNER = "Other winner ...", LV_M_DEL = "Delete",
 	LV_ASK_WINNER = "New winner (name):", LV_ASK_DEL = "Delete this award?", LV_EDITED = "changed by %s",
-	LV_EXPORT_T = "Export for sheets", LV_EXPORT_HINT = "Ctrl+A, then Ctrl+C. Just paste it into Google Sheets.",
+	LV_EXPORT_T = "Export for sheets", LV_EXPORT_HINT = "Ctrl+A, then Ctrl+C. Columns separated by semicolons (split text to columns).",
 	LV_TIP_ROW = "Right click: disenchanted, other winner or delete",
-	LV_HEAD = "Date\tPlayer\tItem\tItemID\tType",
+	LV_HEAD = "Date;Raid;Player;Item;ItemID;Type",
+	LV_R_ALL = "All raids", LV_R_INST = "%s, all nights", LV_R_PICK = "Pick raid",
+	LV_I_ASK = "Request from officers ...", LV_I_RAID = "Which raid?", LV_I_DAY = "Which day?",
+	LV_I_DAYS = "All (last 14 days)", LV_I_SENT = "Request sent to the officers: %s, %s. What they have arrives in a few seconds.",
+	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "%d awards taken from %s.",
+	LV_I_GARGUL = "Take from Gargul ...", LV_I_GDAY = "%s (%d awards)", LV_I_EMPTY = "Gargul has no awards", LV_I_NORAID = "No raid",
 })
 
 local LV = {}
@@ -49,6 +59,13 @@ local function db()
 	local o = d.lootlog
 	o.e = o.e or {}
 	o.n = o.n or {}
+	-- alte Eintraege mit dem Entzaubert Zeichen von Gargul als Name aufraeumen
+	if not o.de2 then
+		o.de2 = true
+		for _, v in pairs(o.e) do
+			if type(v.to) == "string" and v.to:lower() == "|de|" then v.to, v.de = nil, true end
+		end
+	end
 	return o
 end
 local function night(t)
@@ -70,6 +87,7 @@ local function noteRoster(key)
 	end
 end
 local function isDE(to)
+	if type(to) == "string" and to:lower() == "|de|" then return true end
 	local GL = _G.Gargul
 	local de = GL and GL.Exporter and GL.Exporter.disenchantedItemIdentifier
 	return de and to == de
@@ -85,13 +103,33 @@ local function store(e, live)
 	local de = isDE(e.awardedTo)
 	d.e[key] = {
 		i = e.itemID, l = e.itemLink, t = tonumber(e.timestamp) or time(),
-		to = de and (old and old.to) or short(e.awardedTo), by = short(e.awardedBy),
+		to = (not de) and short(e.awardedTo) or (old and old.to or nil), by = short(e.awardedBy),
 		os = e.OS and true or nil, de = de or nil, c = e.winnerClass,
 		n = old and old.n or (live and night()) or nil,
 	}
 	if live then noteRoster(d.e[key].n) end
 	return not old
 end
+-- Raid Abend einer Vergabe: gespeichert, sonst der einzige Abend am selben Tag
+local function nightOf(v)
+	if v.n then return v.n end
+	local d = db()
+	local day, found = date("%Y-%m-%d", v.t or 0), nil
+	for k in pairs(d and d.n or {}) do
+		if k:sub(1, 10) == day then
+			if found then return nil end
+			found = k
+		end
+	end
+	return found
+end
+LV.NightOf = nightOf
+local function nightText(k)
+	local y, m, dd, inst = k:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)|(.*)$")
+	if not y then return k end
+	return inst .. " " .. dd .. "." .. m .. "." .. y:sub(3)
+end
+LV.NightText = nightText
 local isOfficer
 function LV.FromGargul(e)
 	-- nur Offiziere speichern (der Gildenrang ist bei einer Vergabe sicher geladen)
@@ -99,15 +137,45 @@ function LV.FromGargul(e)
 	store(e, true)
 	G.Changed()
 end
-function LV.Import()
+-- von Hand aus Gargul: optional nur ein Tag (JJJJ-MM-TT) und einem Raid zugeordnet
+function LV.Import(day, inst)
 	local hist = type(GargulDB) == "table" and GargulDB.AwardHistory
 	if type(hist) ~= "table" then return 0 end
+	local d = db()
 	local n = 0
 	for _, e in pairs(hist) do
-		if store(e, false) then n = n + 1 end
+		local t = type(e) == "table" and tonumber(e.timestamp)
+		if t and (not day or date("%Y-%m-%d", t) == day) and store(e, false) then
+			n = n + 1
+			if inst and d then
+				local key = tostring(e.checksum or (e.itemID .. ":" .. tostring(e.awardedTo) .. ":" .. tostring(e.timestamp)))
+				local v = d.e[key]
+				if v and not v.n then
+					v.n = date("%Y-%m-%d", t) .. "|" .. inst
+					local ni = d.n[v.n] or { t = t, m = {} }
+					d.n[v.n] = ni
+					if v.to and not v.de then ni.m[v.to] = true end
+				end
+			end
+		end
 	end
 	G.Changed()
 	return n
+end
+-- Tage in Gargul mit Anzahl Vergaben, neueste zuerst
+function LV.GargulDays()
+	local hist = type(GargulDB) == "table" and GargulDB.AwardHistory
+	local cnt, out = {}, {}
+	for _, e in pairs(type(hist) == "table" and hist or {}) do
+		local t = type(e) == "table" and tonumber(e.timestamp)
+		if t then
+			local day = date("%Y-%m-%d", t)
+			cnt[day] = (cnt[day] or 0) + 1
+		end
+	end
+	for day, c in pairs(cnt) do out[#out + 1] = { day = day, n = c } end
+	table.sort(out, function(a, b) return a.day > b.day end)
+	return out
 end
 -- alle Vergaben eines Spielers fuer ein Item (ohne entzaubert)
 function LV.Got(player, itemID)
@@ -154,15 +222,8 @@ local function hook()
 	if hooked or not GL or not GL.Events or not GL.Events.register then return end
 	hooked = true
 	local E = GL.Events
-	pcall(E.register, E, "KeineZeitLV_Award", "GL.ITEM_AWARDED", function(_, e) pcall(LV.FromGargul, e) end)
-	pcall(E.register, E, "KeineZeitLV_Edit", "GL.ITEM_AWARD_EDITED", function(_, e) pcall(LV.FromGargul, e) end)
-	pcall(E.register, E, "KeineZeitLV_Unaward", "GL.ITEM_UNAWARDED", function(_, e)
-		local d = db()
-		if d and type(e) == "table" and e.checksum and d.e[tostring(e.checksum)] and not d.e[tostring(e.checksum)].ed then
-			d.e[tostring(e.checksum)] = nil
-			G.Changed()
-		end
-	end)
+	-- Vergaben kommen nur noch von Hand rein (Aus Gargul holen, von Offizieren anfordern), sonst sammeln sich
+	-- alle zufaelligen Raids an (Entscheid 15.12.2026). Geblieben ist nur die Warnung beim Wuerfeln.
 	pcall(E.register, E, "KeineZeitLV_Roll", "GL.ROLLOFF_ROLL_ACCEPTED", function() pcall(checkRoll) end)
 end
 local hev = CreateFrame("Frame")
@@ -211,8 +272,8 @@ mPl:SetPoint("LEFT", mAll, "RIGHT", 4, 0)
 mPl:SetScript("OnClick", function() state.mode = "players" LV.draw() end)
 local impBtn = G.MakeButton(main, 130, 24)
 impBtn:SetPoint("LEFT", mPl, "RIGHT", 10, 0)
-impBtn:SetScript("OnClick", function()
-	print("|cffffd100Keine Zeit:|r " .. L.LV_IMPORTED:format(LV.Import()))
+impBtn:SetScript("OnClick", function(self)
+	if LV.ImportMenu then LV.ImportMenu(self) end
 end)
 local expBtn = G.MakeButton(main, 80, 24)
 expBtn:SetPoint("LEFT", impBtn, "RIGHT", 4, 0)
@@ -223,9 +284,14 @@ search:HookScript("OnTextChanged", function(self)
 	state.filter = t ~= "" and t:lower() or nil
 	if LV.draw then LV.draw() end
 end)
+-- Filter nach Raid: unter dem Suchfeld
+local rBtn = G.MakeButton(main, 200, 20)
+rBtn:SetPoint("TOPRIGHT", -10, -40)
+if G.FitText then G.FitText(rBtn) end
+rBtn:SetScript("OnClick", function(self) if LV.RaidMenu then LV.RaidMenu(self) end end)
 local sum = main:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 sum:SetPoint("TOPLEFT", 12, -44)
-sum:SetPoint("RIGHT", -12, 0)
+sum:SetPoint("RIGHT", rBtn, "LEFT", -10, 0)
 sum:SetJustifyH("LEFT")
 local listArea = CreateFrame("Frame", nil, main)
 listArea:SetPoint("TOPLEFT", 6, -64)
@@ -252,7 +318,13 @@ local function sorted()
 	local out = {}
 	for key, v in pairs(d and d.e or {}) do
 		local name = itemName(v)
-		if not state.filter or (v.to or ""):lower():find(state.filter, 1, true) or name:lower():find(state.filter, 1, true) then
+		local okRaid = true
+		if state.raid then
+			local nk = nightOf(v) or ""
+			if state.raid:sub(1, 5) == "inst:" then okRaid = nk:match("|(.*)$") == state.raid:sub(6)
+			else okRaid = nk == state.raid end
+		end
+		if okRaid and (not state.filter or (v.to or ""):lower():find(state.filter, 1, true) or name:lower():find(state.filter, 1, true)) then
 			out[#out + 1] = { key = key, v = v, name = name }
 		end
 	end
@@ -334,8 +406,11 @@ expBtn:SetScript("OnClick", function()
 	local rows = sorted()
 	for i = #rows, 1, -1 do
 		local v = rows[i].v
-		lines[#lines + 1] = table.concat({ date("%d.%m.%Y", v.t), v.to or "", rows[i].name, tostring(v.i),
-			v.de and L.LV_DE or (v.os and L.LV_OS or L.LV_MS) }, "\t")
+		local nk = nightOf(v)
+		local row = { date("%d.%m.%Y", v.t), nk and (nk:match("|(.*)$") or "") or "", v.to or "", rows[i].name, tostring(v.i),
+			v.de and L.LV_DE or (v.os and L.LV_OS or L.LV_MS) }
+		for j, x in ipairs(row) do row[j] = tostring(x):gsub(";", ",") end
+		lines[#lines + 1] = table.concat(row, ";")
 	end
 	ex.title:SetText(L.LV_EXPORT_T)
 	ex.hint:SetText(L.LV_EXPORT_HINT)
@@ -347,23 +422,21 @@ end)
 
 local function draw()
 	if not page:IsVisible() then return end
-	-- beim ersten Oeffnen einmal den alten Verlauf aus Gargul holen
-	local d0 = db()
-	if d0 and not d0.imported and type(GargulDB) == "table" then
-		d0.imported = true
-		pcall(LV.Import)
-	end
 	mAll:SetText(L.LV_ALL)
 	mPl:SetText(L.LV_PLAYERS)
 	mAll:SetActive(state.mode == "all")
 	mPl:SetActive(state.mode == "players")
 	impBtn:SetText(L.LV_IMPORT)
+	rBtn:SetText(state.raid and (state.raid:sub(1, 5) == "inst:" and L.LV_R_INST:format(state.raid:sub(6)) or nightText(state.raid)) or L.LV_R_ALL)
+	rBtn:SetActive(state.raid and true or false)
 	expBtn:SetText(L.LV_EXPORT)
 	if search.SetPlaceholder then pcall(search.SetPlaceholder, search, L.LV_SEARCH) end
 	local d = db()
 	local rows = sorted()
 	local players, nights = {}, 0
-	for _ in pairs(d and d.n or {}) do nights = nights + 1 end
+	for k in pairs(d and d.n or {}) do
+		if not state.raid or k == state.raid or (state.raid:sub(1, 5) == "inst:" and k:match("|(.*)$") == state.raid:sub(6)) then nights = nights + 1 end
+	end
 	for _, r in ipairs(rows) do if r.v.to then players[r.v.to] = players[r.v.to] or { ms = 0, os = 0, c = r.v.c } end end
 	local np = 0
 	for _ in pairs(players) do np = np + 1 end
@@ -386,7 +459,10 @@ local function draw()
 		list:Set(#names, function(r, i)
 			local n, p = names[i], players[names[i]]
 			local cnt = 0
-			for _, ni in pairs(d.n) do if ni.m and ni.m[n] then cnt = cnt + 1 end end
+			for k, ni in pairs(d.n) do
+				local inR = not state.raid or k == state.raid or (state.raid:sub(1, 5) == "inst:" and k:match("|(.*)$") == state.raid:sub(6))
+				if inR and ni.m and ni.m[n] then cnt = cnt + 1 end
+			end
 			r.hasIcon = false
 			r.text:SetText(n)
 			r.text:SetTextColor(classColor(p.c))
@@ -408,7 +484,8 @@ local function draw()
 		if qc then r.text:SetTextColor(qc.r, qc.g, qc.b) else r.text:SetTextColor(1, 1, 1) end
 		local kind = v.de and ("|cff808080" .. L.LV_DE .. "|r") or (v.os and ("|cffffd100" .. L.LV_OS .. "|r") or ("|cff40ff40" .. L.LV_MS .. "|r"))
 		local cr, cg, cb = classColor(v.c)
-		r.right:SetText(("|cff%02x%02x%02x%s|r   %s   |cff808080%s|r"):format(cr * 255, cg * 255, cb * 255, v.to or "?", kind, date("%d.%m.%Y", v.t)))
+		local who = (v.de and not v.to) and "" or (v.to or "?")
+		r.right:SetText(("|cff%02x%02x%02x%s|r   %s   |cff808080%s|r"):format(cr * 255, cg * 255, cb * 255, who, kind, date("%d.%m.%Y", v.t)))
 		r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		r:SetScript("OnClick", function(self, btn)
 			if btn == "RightButton" then rowMenu(self, e.key, v) end
@@ -423,6 +500,219 @@ local function draw()
 		end)
 		r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	end, L.LV_NONE)
+end
+
+------------------------------------------------------------
+-- Raid Filter, Holen Menue und Abgleich unter Offizieren (Praefix KeineZeitLV)
+-- Q: Anfrage im Offizierskanal (Tag und Raid, leer = alle der letzten 14 Tage)
+-- E: Vergaben per Fluestern (mehrere pro Nachricht), N: Teilnehmer eines Raid Abends
+------------------------------------------------------------
+do
+local X = { got = {}, lastQ = 0 }
+local lcomm
+-- Raid Abende und Instanzen, neueste zuerst
+function X.nights()
+	local d = db()
+	local keys = {}
+	for k in pairs(d and d.n or {}) do keys[#keys + 1] = k end
+	table.sort(keys, function(a, b) return a > b end)
+	return keys
+end
+function X.insts()
+	local seen, out = {}, {}
+	for _, k in ipairs(X.nights()) do
+		local inst = k:match("|(.*)$")
+		if inst and inst ~= "?" and not seen[inst] then seen[inst] = true out[#out + 1] = inst end
+	end
+	return out
+end
+function LV.RaidMenu(anchor)
+	local m = { { head = true, text = L.LV_R_PICK }, { text = L.LV_R_ALL, active = not state.raid, fn = function() state.raid = nil LV.draw() end } }
+	for _, inst in ipairs(X.insts()) do
+		local key = "inst:" .. inst
+		m[#m + 1] = { text = L.LV_R_INST:format(inst), active = state.raid == key, fn = function() state.raid = key LV.draw() end }
+	end
+	for i, k in ipairs(X.nights()) do
+		if i > 14 then break end
+		m[#m + 1] = { text = nightText(k), active = state.raid == k, fn = function() state.raid = k LV.draw() end }
+	end
+	T.Share.Menu(m, anchor)
+end
+local function senderOff(sender)
+	local b = B()
+	local r = b and b.RankOf and b.RankOf(sender)
+	return r ~= nil and r <= rankSetting()
+end
+-- Anfrage: erst Raid, dann Tag
+function LV.ImportMenu(anchor)
+	T.Share.Menu({
+		{ text = L.LV_I_GARGUL, fn = function()
+			if not _G.Gargul and type(GargulDB) ~= "table" then print("|cffffd100Keine Zeit:|r " .. L.LV_NOGARGUL) return end
+			local m = { { head = true, text = L.LV_I_DAY } }
+			for i, x in ipairs(LV.GargulDays()) do
+				if i > 14 then break end
+				local y, mo, dd = x.day:match("^(%d+)%-(%d+)%-(%d+)$")
+				m[#m + 1] = { text = L.LV_I_GDAY:format(dd .. "." .. mo .. "." .. y:sub(3), x.n), fn = function() X.pickRaid(anchor, x.day) end }
+			end
+			if #m == 1 then m[#m + 1] = { text = L.LV_I_EMPTY } end
+			T.Share.Menu(m, anchor)
+		end },
+		{ text = L.LV_I_ASK, fn = function()
+			local m = { { head = true, text = L.LV_I_RAID }, { text = L.LV_R_ALL, fn = function() X.pickDay(anchor, "") end } }
+			for _, inst in ipairs(X.insts()) do m[#m + 1] = { text = inst, fn = function() X.pickDay(anchor, inst) end } end
+			T.Share.Menu(m, anchor)
+		end },
+	}, anchor)
+end
+-- nach dem Tag aus Gargul: zu welchem Raid gehoert er (oder ohne Raid)
+function X.pickRaid(anchor, day)
+	local function go(inst)
+		print("|cffffd100Keine Zeit:|r " .. L.LV_IMPORTED:format(LV.Import(day, inst)))
+	end
+	local m = { { head = true, text = L.LV_I_RAID } }
+	local cur = X.zoneNow()
+	if cur then m[#m + 1] = { text = cur, fn = function() go(cur) end } end
+	for _, inst in ipairs(X.insts()) do
+		if inst ~= cur then m[#m + 1] = { text = inst, fn = function() go(inst) end } end
+	end
+	m[#m + 1] = { text = L.LV_I_NORAID, fn = function() go(nil) end }
+	T.Share.Menu(m, anchor)
+end
+function X.zoneNow()
+	local name, typ = G.Call("GetInstanceInfo")
+	if typ == "raid" and type(name) == "string" and name ~= "" then return name end
+	return nil
+end
+function X.pickDay(anchor, inst)
+	local m = { { head = true, text = L.LV_I_DAY }, { text = L.LV_I_DAYS, fn = function() X.ask("", inst) end } }
+	local now = time()
+	for i = 0, 13 do
+		local day = date("%Y-%m-%d", now - i * 86400)
+		m[#m + 1] = { text = date("%d.%m.%y", now - i * 86400), fn = function() X.ask(day, inst) end }
+	end
+	T.Share.Menu(m, anchor)
+end
+function X.ask(day, inst)
+	if not lcomm or not (G.CanOfficer and G.CanOfficer()) then
+		print("|cffffd100Keine Zeit:|r " .. L.LV_I_NOOFF)
+		return
+	end
+	if GetTime() - X.lastQ < 30 then return end
+	X.lastQ = GetTime()
+	lcomm.Send("Q", day .. "~" .. inst, "OFFICER", false)
+	print("|cffffd100Keine Zeit:|r " .. L.LV_I_SENT:format(inst ~= "" and inst or L.LV_R_ALL, day ~= "" and day or L.LV_I_DAYS))
+end
+local function clean(s) return (tostring(s or ""):gsub("[~;|]", "")) end
+function X.enc(key, v)
+	local n = nightOf(v)
+	return table.concat({ clean(key), v.i, G.to36(v.t or 0), clean(v.to), clean(v.by), (v.os and "o" or "") .. (v.de and "d" or ""),
+		clean(v.c), n and n:gsub("|", "@") or "", v.ed and clean(v.ed.by) or "", v.ed and G.to36(v.ed.t or 0) or "" }, "~")
+end
+function X.dec(p)
+	local key, i, t, to, by, fl, c, n, eb, et = p:match("^([^~]+)~(%d+)~(%w+)~([^~]*)~([^~]*)~(%a*)~(%u*)~([^~]*)~([^~]*)~(%w*)$")
+	if not key or #key > 60 or #to > 40 or #by > 40 then return nil end
+	t = G.from36(t)
+	if not t or t > time() + 86400 then return nil end
+	local v = { i = tonumber(i), t = t, to = to ~= "" and to or nil, by = by ~= "" and by or nil, os = fl:find("o") and true or nil,
+		de = fl:find("d") and true or nil, c = c ~= "" and c or nil }
+	if n ~= "" then
+		n = n:gsub("@", "|")
+		if n:match("^%d%d%d%d%-%d%d%-%d%d|") then v.n = n end
+	end
+	if eb ~= "" then v.ed = { by = eb, t = G.from36(et) or 0 } end
+	return key, v
+end
+-- eine fremde Vergabe einbauen: fehlt sie, kommt sie dazu, von Hand geaendert gilt die neuere Aenderung
+function X.merge(key, v)
+	local d = db()
+	if not d or not v.i then return false end
+	local old = d.e[key]
+	if not old then
+		d.e[key] = v
+		return true
+	end
+	if v.ed and (not old.ed or (v.ed.t or 0) > (old.ed.t or 0)) then
+		v.l = old.l
+		d.e[key] = v
+		return true
+	end
+	if not old.n and v.n then old.n = v.n end
+	return false
+end
+function X.answer(day, inst, to)
+	local d = db()
+	if not d or not lcomm then return end
+	local cut = time() - 14 * 86400
+	local batch, nights = {}, {}
+	local function flush()
+		if #batch > 0 then lcomm.Send("E", table.concat(batch, ";"), "WHISPER", false, to) end
+		batch = {}
+	end
+	for key, v in pairs(d.e) do
+		local nk = nightOf(v)
+		local okDay = (day == "" and (v.t or 0) >= cut) or (day ~= "" and date("%Y-%m-%d", v.t or 0) == day)
+		local okInst = inst == "" or (nk and nk:match("|(.*)$") == inst)
+		if okDay and okInst then
+			batch[#batch + 1] = X.enc(key, v)
+			if nk then nights[nk] = true end
+			if #batch >= 6 then flush() end
+		end
+	end
+	flush()
+	for nk in pairs(nights) do
+		local ni = d.n[nk]
+		if ni and ni.m then
+			local names = {}
+			for n in pairs(ni.m) do names[#names + 1] = clean(n) end
+			lcomm.Send("N", nk:gsub("|", "@") .. "~" .. G.to36(ni.t or 0) .. "~" .. table.concat(names, ","), "WHISPER", false, to)
+		end
+	end
+end
+local function onMsg(kind, payload, sender, chan)
+	if not isOfficer() or not senderOff(sender) then return end
+	local me = G.RealMe and G.RealMe() or (G.Me and G.Me())
+	if sender == me then return end
+	if kind == "Q" and chan == "OFFICER" then
+		local day, inst = payload:match("^([%d%-]*)~(.*)$")
+		if not day or (day ~= "" and not day:match("^%d%d%d%d%-%d%d%-%d%d$")) or #inst > 60 then return end
+		C_Timer.After(2 + math.random() * 10, function() X.answer(day, inst, sender) end)
+	elseif kind == "E" and chan == "WHISPER" then
+		local n = 0
+		for piece in payload:gmatch("[^;]+") do
+			local key, v = X.dec(piece)
+			if key and X.merge(key, v) then n = n + 1 end
+		end
+		if n > 0 then
+			X.got[sender] = (X.got[sender] or 0) + n
+			G.Changed()
+			C_Timer.After(5, function()
+				local c = X.got[sender]
+				if c then
+					X.got[sender] = nil
+					print("|cffffd100Keine Zeit:|r " .. L.LV_I_GOT:format(c, sender))
+				end
+			end)
+		end
+	elseif kind == "N" and chan == "WHISPER" then
+		local nk, t, list = payload:match("^(%d%d%d%d%-%d%d%-%d%d@[^~]*)~(%w+)~(.*)$")
+		local d = db()
+		if not nk or not d then return end
+		nk = nk:gsub("@", "|")
+		local ni = d.n[nk]
+		if not ni then
+			ni = { t = G.from36(t) or time(), m = {} }
+			d.n[nk] = ni
+		end
+		for n in list:gmatch("[^,]+") do if #n <= 40 then ni.m[n] = true end end
+		G.Changed()
+	end
+end
+local cev = CreateFrame("Frame")
+cev:RegisterEvent("PLAYER_LOGIN")
+cev:SetScript("OnEvent", function()
+	if G.NewComm then lcomm = G.NewComm("KeineZeitLV", onMsg, { whisper = true, officer = true }) end
+end)
+LV.X = X
 end
 LV.draw = draw
 page:SetScript("OnShow", draw)

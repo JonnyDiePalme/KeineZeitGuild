@@ -167,6 +167,18 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.5",
+		de = {
+			"Einkaufszettel: neuer Knopf Brief vorbereiten am Briefkasten. Legt die Mats für deinen Hersteller aus der Gilde in einen Brief, abschicken machst du selbst, danach zählt es wie beim Handeln",
+			"Einkaufszettel: Mats, die deine Twinks haben, zählen beim Vergleich Herstellen oder Kaufen als gratis",
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"Shopping list: new Prepare mail button at the mailbox. Puts the mats for your guild crafter into a mail, you send it yourself, then it counts like a trade",
+			"Shopping list: mats your alts have count as free when comparing crafting and buying",
+			"Small improvements",
+		},
+	},
 	{ "1.5.4",
 		de = {
 			"Kleine Verbesserungen",

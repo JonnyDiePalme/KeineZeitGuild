@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.5
+- Shopping list: new Prepare mail button at the mailbox. Puts the mats for your guild crafter into a mail, you send it yourself, then it counts like a trade
+- Shopping list: mats your alts have count as free when comparing crafting and buying
+- Small improvements
+
 ## 1.5.4
 - Small improvements
 

@@ -510,6 +510,12 @@ local function plan()
 						local b1, b2 = NS.Stock(m.id)
 						have = (b1 or 0) + (b2 or 0) + mailCount(m.id)
 					end
+					-- was die Twinks davon haben, kostet auch nichts (sie schicken es)
+					if not (noTw ~= "self" and noTw) then
+						for _, e in ipairs(twinkList(m.id)) do
+							have = have + math.max(0, e.n - (twUsed[m.id .. "\1" .. e.name] or 0))
+						end
+					end
 					local rest = math.max(0, m.count * crafts - math.max(0, have - (used[m.id] or 0)))
 					if rest > 0 then
 						local c = unitCost(m.id, depth + 1, seen)
@@ -1400,8 +1406,8 @@ GC.SamePerson = samePerson
 -- Knopf am Handelsfenster der Tools, der die Consumables selbst kennt)
 function GC.NeedsFor(partner, recOnly)
 	local ps = NS.Short(partner)
-	local need, names = {}, {}
-	if not ps or not NS.db then return need, names end
+	local need, names, wants = {}, {}, {}
+	if not ps or not NS.db then return need, names, wants end
 	local p = plan()
 	for _, x in ipairs(entries()) do
 		local e = x.e
@@ -1411,8 +1417,10 @@ function GC.NeedsFor(partner, recOnly)
 				local pr = p.prod and p.prod[e.rid]
 				local crafts = pr and pr.crafts or (e.n or 1)
 				if crafts > 0 then
-					for _, m in ipairs(NS.RecipeMats(e.rid) or {}) do need[m.id] = (need[m.id] or 0) + m.count * crafts end
+					local mats, _, qMin = NS.RecipeMats(e.rid)
+					for _, m in ipairs(mats or {}) do need[m.id] = (need[m.id] or 0) + m.count * crafts end
 					names[#names + 1] = (NS.RecipeInfo(e.rid))
+					wants[#wants + 1] = { name = names[#names], n = crafts * math.max(1, tonumber(qMin) or 1) }
 				end
 			end
 		end
@@ -1423,6 +1431,7 @@ function GC.NeedsFor(partner, recOnly)
 			if it.isMake and gc and samePerson(gc, ps) and (it.makeN or 0) > 0 then
 				for _, m in ipairs(it.rec.mats) do need[m.id] = (need[m.id] or 0) + m.count * it.makeN end
 				names[#names + 1] = itemName(it.id)
+				wants[#wants + 1] = { name = names[#names], n = it.makeN }
 			end
 		end
 	end
@@ -1431,7 +1440,7 @@ function GC.NeedsFor(partner, recOnly)
 		n = n - (g[id] or 0)
 		need[id] = n > 0 and n or nil
 	end
-	return need, names
+	return need, names, wants
 end
 local function tradeOpen() return TradeFrame and TradeFrame:IsShown() or false end
 -- Verzauberung auf meinem Item im untersten Feld (wird nicht gehandelt). Die Rueckgaben sind je nach
@@ -1825,7 +1834,8 @@ end
 -- Spiel fertig ist, dann ganze Stapel in den Brief legen, pruefen, erst dann abschicken
 local sending = false
 local sentInfo  -- { an, Anzahl }: gemeldet wird erst, wenn das Spiel den Versand bestaetigt
-local function sendNow(who, list, ret, after)
+local gcPrep  -- vorbereiteter Brief an einen Hersteller aus der Gilde: zaehlt erst, wenn er wirklich weg ist
+local function sendNow(who, list, ret, after, prep)
 	local function stop() if after then after(false) end end
 	if sending or not mailIsOpen() or InCombatLockdown() then return stop() end
 	-- ein Brief ist noch unterwegs (Spiel hat noch nicht bestaetigt): nicht doppelt schicken
@@ -1898,6 +1908,18 @@ local function sendNow(who, list, ret, after)
 				iid = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
 			end
 			if iid then items[iid] = (items[iid] or 0) + (tonumber(cnt) or 1) end
+		end
+		-- nur vorbereiten: Empfaenger und Betreff eintragen, abschicken macht der Spieler selbst
+		if prep then
+			if SendMailNameEditBox then SendMailNameEditBox:SetText(to) end
+			if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText(prep.subj or L.SHOP_SEND_SUBJ) end
+			local body = SendMailBodyEditBox or (MailEditBox and MailEditBox.GetEditBox and MailEditBox:GetEditBox())
+			if body and prep.body then body:SetText(prep.body) end
+			gcPrep = { to = to, who = who }
+			finish()
+			print(NS.CHAT_PROF .. L.SHOP_PREP_DONE:format(nameOf(who), prep.part or 1, prep.parts or 1))
+			if rest or noRoom then print(NS.CHAT_PROF .. L.SHOP_PREP_MORE) end
+			return
 		end
 		local info = { to, n, who = who, items = items, ret = ret, after = after }
 		sentInfo = info
@@ -1973,6 +1995,132 @@ StaticPopupDialogs["KEINEZEIT_SHOP_SEND"] = {
 	hideOnEscape = true,
 	preferredIndex = 3,
 }
+------------------------------------------------------------
+-- Brief vorbereiten fuer einen Hersteller aus der Gilde: legt seine Mats in den Brief (12 Plaetze, sonst
+-- Teil 1/2 ...), traegt Name und Betreff ein. Abschicken macht der Spieler. Erst wenn der Brief weg ist,
+-- zaehlt es wie beim Handeln als gegeben ("liegt bei ...")
+------------------------------------------------------------
+local gcMailBtn = NS.MakeButton(shop, 130, 20)
+gcMailBtn:Hide()
+local gcParts = {}  -- Name -> { done, total }
+-- Hersteller aus der Gilde, denen ich noch Mats geben muss
+function GC.MailWho()
+	local seen, out = {}, {}
+	local function add(n)
+		if type(n) == "string" and not seen[NS.Short(n)] then
+			seen[NS.Short(n)] = true
+			if next((GC.NeedsFor(n))) then out[#out + 1] = n end
+		end
+	end
+	for _, x in ipairs(entries()) do add(x.e.gc) end
+	for _, n in pairs(NS.db and NS.db.consGc or {}) do add(n) end
+	table.sort(out)
+	return out
+end
+-- wie viele Stapel braucht es in den Taschen (fuer Teil x von y)
+local function stacksFor(list)
+	local n = 0
+	for _, w in ipairs(list) do
+		local left = w.n
+		for _, b in ipairs(bagIds()) do
+			for sl = 1, numSlots(b) do
+				if left <= 0 then break end
+				local id, cnt = bagInfo(b, sl)
+				if id == w.id and cnt and cnt > 0 then
+					n = n + 1
+					left = left - cnt
+				end
+			end
+		end
+	end
+	return n
+end
+function GC.PrepMail(who)
+	if not mailIsOpen() or InCombatLockdown() then return end
+	-- liegt schon etwas im Brief: erst abschicken oder leeren, sonst kommt es doppelt hinein
+	if usedAtt() > 0 then
+		print(NS.CHAT_PROF .. L.SHOP_PREP_BUSY)
+		return
+	end
+	local need, names, wants = GC.NeedsFor(who)
+	local list = {}
+	for id, n in pairs(need) do
+		local have = math.min(n, tonumber((NS.Stock(id))) or 0)
+		if have > 0 then list[#list + 1] = { id = id, n = have } end
+	end
+	table.sort(list, function(a, b) return a.id < b.id end)
+	if #list == 0 then
+		print(NS.CHAT_PROF .. L.SHOP_SEND_NONE)
+		return
+	end
+	local key = NS.Short(who)
+	local total = math.max(1, math.ceil(stacksFor(list) / MAXATT))
+	local pc = gcParts[key]
+	if not pc then
+		pc = { done = 0, total = total }
+		gcParts[key] = pc
+	end
+	pc.total = math.max(total + pc.done, pc.total)
+	local part = math.min(pc.done + 1, pc.total)
+	local what = table.concat(names, ", ")
+	if #what > 40 then what = what:sub(1, 37) .. "..." end
+	local subj = L.SHOP_PREP_SUBJ:format(what) .. (pc.total > 1 and (" " .. part .. "/" .. pc.total) or "")
+	-- im Brief steht, was ich von ihm will (zb Elixier des Mungos 17x)
+	local lines = { L.SHOP_PREP_HI:format(nameOf(who)) }
+	for _, w in ipairs(wants) do lines[#lines + 1] = w.name .. " " .. w.n .. "x" end
+	if pc.total > 1 then lines[#lines + 1] = L.SHOP_PREP_PART:format(part, pc.total) end
+	lines[#lines + 1] = L.SHOP_PREP_BYE
+	sendNow(who, list, nil, nil, { subj = subj, part = part, parts = pc.total, body = table.concat(lines, "\n") })
+end
+gcMailBtn:SetScript("OnClick", function(self)
+	local who = GC.MailWho()
+	if #who == 1 then return GC.PrepMail(who[1]) end
+	GC.Menu(self, who, nil, function(n) if n then GC.PrepMail(n) end end)
+end)
+gcMailBtn:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(L.SHOP_PREP_TIP, 1, 1, 1, true)
+	for _, n in ipairs(GC.MailWho()) do
+		local need = GC.NeedsFor(n)
+		GameTooltip:AddLine(nameOf(n), 0.4, 0.75, 1)
+		for id, c in pairs(need) do GameTooltip:AddDoubleLine("  " .. itemName(id), c, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9) end
+	end
+	GameTooltip:Show()
+end)
+gcMailBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+-- der Spieler schickt den Brief selbst ab: jetzt merken, was drin liegt
+if hooksecurefunc then
+	hooksecurefunc("SendMail", function(to)
+		if not gcPrep or sentInfo then return end
+		if type(to) ~= "string" or not samePerson(to, gcPrep.to) then
+			gcPrep = nil
+			return
+		end
+		local items = {}
+		for i = 1, MAXATT do
+			local _, iid, _, cnt = GetSendMailItem(i)
+			if type(iid) ~= "number" then
+				local link = GetSendMailItemLink and GetSendMailItemLink(i)
+				iid = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+			end
+			if iid then items[iid] = (items[iid] or 0) + (tonumber(cnt) or 1) end
+		end
+		gcPrep.items, gcPrep.armed = items, true
+	end)
+end
+NS.ShopGcMailBtn = gcMailBtn
+function GC.MailSent(ok)
+	local x = gcPrep
+	if not x or not x.armed then return end
+	gcPrep = nil
+	if not ok then return end
+	local pc = gcParts[NS.Short(x.who)]
+	if pc then pc.done = pc.done + 1 end
+	GC.Traded(x.who, x.items or {}, {})
+	if not next((GC.NeedsFor(x.who))) then gcParts[NS.Short(x.who)] = nil end
+	if draw then draw() end
+end
+
 -- alles fuer einen Char zusammen (damit es ein Brief wird): was er herstellt, was er bei mir bestellt hat,
 -- was ich fuer ihn hergestellt habe. id -> Anzahl
 -- fertige Items, die ich fuer eine Bestellung von "who" schon habe (die geht dann mit): id -> Anzahl
@@ -2367,6 +2515,11 @@ draw = function()
 	clearBtn:SetText(L.SHOP_CLEAR)
 	clearBtn:SetShown(NS.ShopCount() > 0)
 	local anchor = auct:IsShown() and auct or close
+	gcMailBtn:SetText(L.SHOP_PREP)
+	gcMailBtn:ClearAllPoints()
+	gcMailBtn:SetPoint("RIGHT", anchor, "LEFT", -4, 0)
+	gcMailBtn:SetShown(mailIsOpen() and not NS.demoWorld and #GC.MailWho() > 0)
+	if gcMailBtn:IsShown() then anchor = gcMailBtn end
 	for _, btn in ipairs({ merchBtn, bankBtn, mailBtn }) do
 		btn:ClearAllPoints()
 		btn:SetPoint("RIGHT", anchor, "LEFT", -4, 0)
@@ -3135,6 +3288,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 	if event == "MERCHANT_SHOW" then merchOpen = true end
 	if event == "MERCHANT_CLOSED" then merchOpen = false end
 	-- Versand bestaetigt oder abgelehnt (zb falscher Name)
+	if event == "MAIL_SEND_SUCCESS" and not sentInfo then GC.MailSent(true) end
+	if event == "MAIL_FAILED" and not sentInfo then GC.MailSent(false) end
 	if event == "MAIL_SEND_SUCCESS" and sentInfo then
 		print(NS.CHAT_PROF .. L.SHOP_SEND_DONE:format(sentInfo[1], sentInfo[2]))
 		-- zuerst Zurueckgeschicktes, dann Bestellungen (die sind damit erledigt und gehen vom Zettel),
