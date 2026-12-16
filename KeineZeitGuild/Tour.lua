@@ -467,17 +467,7 @@ function Tour.Stop()
 end
 G.tourEnd = G.tourEnd or {}
 function G.OnTourEnd(fn) table.insert(G.tourEnd, fn) end
--- Frage vor dem Start: Ja startet, Nein laesst es
-StaticPopupDialogs["KEINEZEIT_TOUR_START"] = {
-	text = "%s",
-	button1 = YES or "Ja",
-	button2 = NO or "Nein",
-	OnAccept = function(_, data) Tour.Run(data) end,
-	timeout = 0,
-	whileDead = true,
-	hideOnEscape = true,
-	preferredIndex = 3,
-}
+-- Frage vor dem Start: Ja startet, Nein laesst es (eigenes Fenster, kein StaticPopup)
 function Tour.Start(name)
 	if co then
 		Tour.Stop()
@@ -488,8 +478,7 @@ function Tour.Start(name)
 	local title = type(d.title) == "function" and d.title() or d.title or name
 	local q = T("Nimm dir etwa %d Minuten Zeit für die Einführung in %s?", "Take about %d minutes for the introduction to %s?")
 		:format(d.minutes or 3, title)
-	local dlg = StaticPopup_Show("KEINEZEIT_TOUR_START", q)
-	if dlg then dlg.data = name else Tour.Run(name) end
+	if G.Ask then G.Ask(q, function() Tour.Run(name) end) else Tour.Run(name) end
 end
 function Tour.Run(name)
 	if co then Tour.Stop() end

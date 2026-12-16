@@ -169,8 +169,7 @@ local wipeBtn = NS.MakeButton(right, 150, 22)
 wipeBtn:SetPoint("LEFT", resend, "RIGHT", 6, 0)
 wipeBtn:SetScript("OnClick", function()
 	-- Text in der gerade gewaehlten Sprache
-	StaticPopupDialogs["KeineZeitGP_WIPE"].text = L.OPT_WIPE_ASK
-	StaticPopup_Show("KeineZeitGP_WIPE")
+	NS.Ask(L.OPT_WIPE_ASK, function() NS.WipeData() end)
 end)
 texts[#texts + 1] = { wipeBtn, "OPT_WIPE" }
 -- Notfall fuer Offiziere: neuer versteckter Kanal, falls jemand Fremdes den alten uebernommen hat
@@ -186,11 +185,7 @@ end)
 chanBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 texts[#texts + 1] = { chanBtn, "OPT_CHAN" }
 
-StaticPopupDialogs["KeineZeitGP_WIPE"] = {
-	text = "Keine Zeit Guild",
-	button1 = YES or "Ja",
-	button2 = NO or "Nein",
-	OnAccept = function()
+function NS.WipeData()
 		local db = NS.db
 		-- Einstellungen und die Liste der eigenen Chars bleiben, alles Gesammelte geht weg
 		-- eigene Chars und ihre Freigaben bleiben
@@ -203,12 +198,7 @@ StaticPopupDialogs["KeineZeitGP_WIPE"] = {
 		NS.ScanBlizzard()
 		NS.Changed()
 		print(NS.CHAT_PROF .. L.OPT_WIPE_DONE)
-	end,
-	timeout = 0,
-	whileDead = true,
-	hideOnEscape = true,
-	preferredIndex = 3,
-}
+end
 
 local function smallCheck(parent, tipKey)
 	local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")

@@ -603,10 +603,10 @@ local function lootregeln()
 		wait(1)
 	end
 	-- neue Gruppe anlegen
-	local function popupOf(which)
-		local dlg = StaticPopup_FindVisible and StaticPopup_FindVisible(which)
-		if not dlg then return nil end
-		return dlg, (dlg.editBox or (dlg.GetEditBox and dlg:GetEditBox())), (dlg.button1 or (dlg.GetButton1 and dlg:GetButton1()))
+	local function popupOf()
+		local dlg = _G.KeineZeitGuildAsk
+		if not (dlg and dlg:IsShown()) then return nil end
+		return dlg, dlg.edit, dlg.yes
 	end
 	if P.groupBtn then
 		moveTo(P.groupBtn)

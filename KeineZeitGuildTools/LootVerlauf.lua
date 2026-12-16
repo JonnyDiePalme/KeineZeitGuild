@@ -22,7 +22,8 @@ G.AddTexts({
 	LV_R_ALL = "Alle Raids", LV_R_INST = "%s, alle Abende", LV_R_PICK = "Raid wählen",
 	LV_I_ASK = "Von Offizieren anfordern ...", LV_I_RAID = "Welcher Raid?", LV_I_DAY = "Welcher Tag?",
 	LV_I_DAYS = "Alle (letzte 14 Tage)", LV_I_SENT = "Anfrage an die Offiziere geschickt: %s, %s. Was sie haben, kommt in ein paar Sekunden.",
-	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "%d Vergaben von %s übernommen.",
+	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "%d Vergaben von %s übernommen.", LV_I_NONE = "Keine Antwort mit neuen Vergaben. Die anderen Offiziere brauchen mindestens Version 1.5.6.",
+	LV_I_ANS = "%s hat den Loot Verlauf angefragt, %d Vergaben geschickt.",
 	LV_I_GARGUL = "Aus Gargul holen ...", LV_I_GDAY = "%s (%d Vergaben)", LV_I_EMPTY = "Gargul hat keine Vergaben", LV_I_NORAID = "Ohne Raid",
 }, {
 	LV_NAME = "Loot History", LV_DESC = "Who got what: every award from Gargul, with raid nights (officers only)",
@@ -40,7 +41,8 @@ G.AddTexts({
 	LV_R_ALL = "All raids", LV_R_INST = "%s, all nights", LV_R_PICK = "Pick raid",
 	LV_I_ASK = "Request from officers ...", LV_I_RAID = "Which raid?", LV_I_DAY = "Which day?",
 	LV_I_DAYS = "All (last 14 days)", LV_I_SENT = "Request sent to the officers: %s, %s. What they have arrives in a few seconds.",
-	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "%d awards taken from %s.",
+	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "%d awards taken from %s.", LV_I_NONE = "No answer with new awards. The other officers need at least version 1.5.6.",
+	LV_I_ANS = "%s requested the loot history, %d awards sent.",
 	LV_I_GARGUL = "Take from Gargul ...", LV_I_GDAY = "%s (%d awards)", LV_I_EMPTY = "Gargul has no awards", LV_I_NORAID = "No raid",
 })
 
@@ -60,10 +62,10 @@ local function db()
 	o.e = o.e or {}
 	o.n = o.n or {}
 	-- alte Eintraege mit dem Entzaubert Zeichen von Gargul als Name aufraeumen
-	if not o.de2 then
-		o.de2 = true
+	if not o.de3 then
+		o.de3 = true
 		for _, v in pairs(o.e) do
-			if type(v.to) == "string" and v.to:lower() == "|de|" then v.to, v.de = nil, true end
+			if type(v.to) == "string" and v.to:gsub("|", ""):lower() == "de" then v.to, v.de = nil, true end
 		end
 	end
 	return o
@@ -87,7 +89,7 @@ local function noteRoster(key)
 	end
 end
 local function isDE(to)
-	if type(to) == "string" and to:lower() == "|de|" then return true end
+	if type(to) == "string" and to:gsub("|", ""):lower() == "de" then return true end
 	local GL = _G.Gargul
 	local de = GL and GL.Exporter and GL.Exporter.disenchantedItemIdentifier
 	return de and to == de
@@ -137,15 +139,15 @@ function LV.FromGargul(e)
 	store(e, true)
 	G.Changed()
 end
--- von Hand aus Gargul: optional nur ein Tag (JJJJ-MM-TT) und einem Raid zugeordnet
-function LV.Import(day, inst)
+-- von Hand aus Gargul: optional nur ein Tag (JJJJ-MM-TT) und einem Raid zugeordnet, since = ab Zeitpunkt
+function LV.Import(day, inst, since)
 	local hist = type(GargulDB) == "table" and GargulDB.AwardHistory
 	if type(hist) ~= "table" then return 0 end
 	local d = db()
 	local n = 0
 	for _, e in pairs(hist) do
 		local t = type(e) == "table" and tonumber(e.timestamp)
-		if t and (not day or date("%Y-%m-%d", t) == day) and store(e, false) then
+		if t and (not day or date("%Y-%m-%d", t) == day) and (not since or t >= since) and store(e, false) then
 			n = n + 1
 			if inst and d then
 				local key = tostring(e.checksum or (e.itemID .. ":" .. tostring(e.awardedTo) .. ":" .. tostring(e.timestamp)))
@@ -333,35 +335,15 @@ local function sorted()
 end
 
 -- Gewinner aendern und loeschen: mit Name und Zeit festhalten
-local editKey
-StaticPopupDialogs["KEINEZEIT_LV_WINNER"] = {
-	text = "%s", button1 = OKAY, button2 = CANCEL, hasEditBox = 1, maxLetters = 40,
-	timeout = 0, whileDead = true, hideOnEscape = true,
-	OnAccept = function(self)
-		local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
-		local t = eb and eb:GetText() or ""
-		t = t:gsub("^%s+", ""):gsub("%s+$", "")
-		local d = db()
-		local v = d and editKey and d.e[editKey]
-		if v and t ~= "" then
-			v.to, v.de = t, nil
-			v.ed = { by = short((G.RealMe or G.Me)()), t = time() }
-			G.Changed()
-		end
-	end,
-	EditBoxOnEnterPressed = function(self)
-		local p = self:GetParent()
-		local b = p.button1 or (p.GetButton1 and p:GetButton1())
-		if b then b:Click() end
-	end,
-}
-StaticPopupDialogs["KEINEZEIT_LV_DEL"] = {
-	text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = true, hideOnEscape = true,
-	OnAccept = function()
-		local d = db()
-		if d and editKey then d.e[editKey] = nil G.Changed() end
-	end,
-}
+local function setWinner(key, t)
+	local d = db()
+	local v = d and key and d.e[key]
+	if v and t and t ~= "" then
+		v.to, v.de = t, nil
+		v.ed = { by = short((G.RealMe or G.Me)()), t = time() }
+		G.Changed()
+	end
+end
 local function rowMenu(row, key, v)
 	if not (T.Share and T.Share.Menu) then return end
 	T.Share.Menu({
@@ -371,8 +353,15 @@ local function rowMenu(row, key, v)
 			v.ed = { by = short((G.RealMe or G.Me)()), t = time() }
 			G.Changed()
 		end },
-		{ text = L.LV_M_WINNER, fn = function() editKey = key StaticPopup_Show("KEINEZEIT_LV_WINNER", L.LV_ASK_WINNER) end },
-		{ text = L.LV_M_DEL, fn = function() editKey = key StaticPopup_Show("KEINEZEIT_LV_DEL", L.LV_ASK_DEL) end },
+		{ text = L.LV_M_WINNER, fn = function()
+			G.Ask(L.LV_ASK_WINNER, function(t) setWinner(key, t) end, { edit = true, max = 40, default = v.to, yes = OKAY, no = CANCEL })
+		end },
+		{ text = L.LV_M_DEL, fn = function()
+			G.Ask(L.LV_ASK_DEL, function()
+				local d = db()
+				if d then d.e[key] = nil G.Changed() end
+			end)
+		end },
 	}, row)
 end
 
@@ -599,7 +588,9 @@ function X.ask(day, inst)
 	end
 	if GetTime() - X.lastQ < 30 then return end
 	X.lastQ = GetTime()
+	X.any = false
 	lcomm.Send("Q", day .. "~" .. inst, "OFFICER", false)
+	C_Timer.After(30, function() if not X.any then print("|cffffd100Keine Zeit:|r " .. L.LV_I_NONE) end end)
 	print("|cffffd100Keine Zeit:|r " .. L.LV_I_SENT:format(inst ~= "" and inst or L.LV_R_ALL, day ~= "" and day or L.LV_I_DAYS))
 end
 local function clean(s) return (tostring(s or ""):gsub("[~;|]", "")) end
@@ -613,6 +604,7 @@ function X.dec(p)
 	if not key or #key > 60 or #to > 40 or #by > 40 then return nil end
 	t = G.from36(t)
 	if not t or t > time() + 86400 then return nil end
+	if to:lower() == "de" then to, fl = "", fl .. "d" end
 	local v = { i = tonumber(i), t = t, to = to ~= "" and to or nil, by = by ~= "" and by or nil, os = fl:find("o") and true or nil,
 		de = fl:find("d") and true or nil, c = c ~= "" and c or nil }
 	if n ~= "" then
@@ -643,7 +635,12 @@ function X.answer(day, inst, to)
 	local d = db()
 	if not d or not lcomm then return end
 	local cut = time() - 14 * 86400
-	local batch, nights = {}, {}
+	-- zuerst selbst aus Gargul nachladen, damit auch nicht importierte Vergaben mitgehen
+	if type(GargulDB) == "table" then
+		if day ~= "" then pcall(LV.Import, day, inst ~= "" and inst or nil)
+		else pcall(LV.Import, nil, nil, cut) end
+	end
+	local batch, nights, sent = {}, {}, 0
 	local function flush()
 		if #batch > 0 then lcomm.Send("E", table.concat(batch, ";"), "WHISPER", false, to) end
 		batch = {}
@@ -654,6 +651,7 @@ function X.answer(day, inst, to)
 		local okInst = inst == "" or (nk and nk:match("|(.*)$") == inst)
 		if okDay and okInst then
 			batch[#batch + 1] = X.enc(key, v)
+			sent = sent + 1
 			if nk then nights[nk] = true end
 			if #batch >= 6 then flush() end
 		end
@@ -667,6 +665,7 @@ function X.answer(day, inst, to)
 			lcomm.Send("N", nk:gsub("|", "@") .. "~" .. G.to36(ni.t or 0) .. "~" .. table.concat(names, ","), "WHISPER", false, to)
 		end
 	end
+	print("|cffffd100Keine Zeit:|r " .. L.LV_I_ANS:format(to, sent))
 end
 local function onMsg(kind, payload, sender, chan)
 	if not isOfficer() or not senderOff(sender) then return end
@@ -683,6 +682,7 @@ local function onMsg(kind, payload, sender, chan)
 			if key and X.merge(key, v) then n = n + 1 end
 		end
 		if n > 0 then
+			X.any = true
 			X.got[sender] = (X.got[sender] or 0) + n
 			G.Changed()
 			C_Timer.After(5, function()

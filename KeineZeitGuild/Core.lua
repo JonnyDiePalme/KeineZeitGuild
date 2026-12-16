@@ -167,6 +167,16 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.6",
+		de = {
+			"Fix: beim Looten vom Boss meldete das Spiel manchmal, dass Addons blockiert wurden. Alle Fragen vom Addon kommen jetzt in einem eigenen Fenster",
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"Fix: when looting a boss the game sometimes said addons were blocked. All questions from the addon now use their own window",
+			"Small improvements",
+		},
+	},
 	{ "1.5.5",
 		de = {
 			"Einkaufszettel: neuer Knopf Brief vorbereiten am Briefkasten. Legt die Mats für deinen Hersteller aus der Gilde in einen Brief, abschicken machst du selbst, danach zählt es wie beim Handeln",

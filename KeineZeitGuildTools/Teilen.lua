@@ -499,11 +499,6 @@ local function take(over)
 	win:Hide()
 	G.Changed()
 end
-StaticPopupDialogs["KEINEZEIT_SHARE_OVER"] = {
-	text = "%s", button1 = "", button2 = CANCEL, button3 = "", timeout = 0, whileDead = true, hideOnEscape = true,
-	OnAccept = function() take(true) end,
-	OnAlt = function() take(false) end,
-}
 takeBtn:SetScript("OnClick", function()
 	local diff = 0
 	for _, r in ipairs(st.rows) do
@@ -516,9 +511,8 @@ takeBtn:SetScript("OnClick", function()
 		take(false)
 		return
 	end
-	local dlg = StaticPopupDialogs["KEINEZEIT_SHARE_OVER"]
-	dlg.button1, dlg.button3 = L.SH_OVER_YES, L.SH_OVER_NO
-	StaticPopup_Show("KEINEZEIT_SHARE_OVER", L.SH_ASK_OVER:format(diff))
+	G.Ask(L.SH_ASK_OVER:format(diff), function() take(true) end,
+		{ yes = L.SH_OVER_YES, alt = L.SH_OVER_NO, onAlt = function() take(false) end, no = CANCEL })
 end)
 G.OnChange(function() if win:IsShown() then draw() end end)
 

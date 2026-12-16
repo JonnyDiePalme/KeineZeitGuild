@@ -1551,18 +1551,16 @@ listArea:SetPoint("BOTTOMRIGHT", -6, 44)
 local list = G.MakeList(listArea, 30)
 local doll
 -- Liste leeren: unten rechts, oben ist bei kleinem Fenster kein Platz
-StaticPopupDialogs["KEINEZEIT_RC_CLEAR"] = {
-	text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = true, hideOnEscape = true,
-	OnAccept = function()
+local clearBtn = G.MakeButton(main, 110, 22)
+clearBtn:SetPoint("BOTTOMRIGHT", -10, 10)
+clearBtn:SetScript("OnClick", function()
+	G.Ask(L.RC_CLEAR_ASK, function()
 		local d = db()
 		if d then wipe(d.p) end
 		G.Changed()
 		if RC.draw then RC.draw() end
-	end,
-}
-local clearBtn = G.MakeButton(main, 110, 22)
-clearBtn:SetPoint("BOTTOMRIGHT", -10, 10)
-clearBtn:SetScript("OnClick", function() StaticPopup_Show("KEINEZEIT_RC_CLEAR", L.RC_CLEAR_ASK) end)
+	end)
+end)
 G.Tip(clearBtn, function() return L.RC_CLEAR_TIP end)
 local foot = main:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 foot:SetPoint("BOTTOMLEFT", 10, 10)
@@ -1604,38 +1602,10 @@ epCost:SetPoint("RIGHT", -10, 0)
 epCost:SetJustifyH("LEFT")
 local esel = { key = nil }
 -- Name einer Liste: Fenster mit Eingabe, fuer neu und umbenennen
-local nameDo, nameDefault
-StaticPopupDialogs["KEINEZEIT_RC_LISTNAME"] = {
-	text = "%s", button1 = OKAY, button2 = CANCEL, hasEditBox = 1, maxLetters = 40,
-	timeout = 0, whileDead = true, hideOnEscape = true,
-	OnShow = function(self)
-		local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
-		if eb then
-			eb:SetText(nameDefault or "")
-			eb:HighlightText()
-			eb:SetFocus()
-		end
-	end,
-	OnAccept = function(self)
-		local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
-		local t = eb and eb:GetText() or ""
-		t = t:gsub("^%s+", ""):gsub("%s+$", "")
-		if t ~= "" and nameDo then nameDo(t) end
-	end,
-	EditBoxOnEnterPressed = function(self)
-		local p = self:GetParent()
-		local b = p.button1 or (p.GetButton1 and p:GetButton1())
-		if b then b:Click() end
-	end,
-	EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
-}
 local function askName(title, default, fn)
-	nameDo, nameDefault = fn, default
-	StaticPopup_Show("KEINEZEIT_RC_LISTNAME", title)
+	G.Ask(title, function(t) if t and t ~= "" then fn(t) end end, { edit = true, default = default, max = 40, yes = OKAY, no = CANCEL })
 end
-StaticPopupDialogs["KEINEZEIT_RC_LISTDEL"] = {
-	text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = true, hideOnEscape = true,
-	OnAccept = function()
+local function listDel()
 		local d = db()
 		local k = esel.key
 		if not d or not k then return end
@@ -1645,8 +1615,7 @@ StaticPopupDialogs["KEINEZEIT_RC_LISTDEL"] = {
 		esel.key = nil
 		G.Changed()
 		if RC.draw then RC.draw() end
-	end,
-}
+end
 local function newList(cls)
 	askName(L.RC_ED_NEWNAME:format(className(cls)), className(cls), function(name)
 		local d = db()
@@ -1861,7 +1830,7 @@ local function epDraw()
 	end)
 	epDel:SetText(L.RC_ED_DELETE)
 	epImp:SetText(L.RC_IMP_BTN)
-	epDel:SetScript("OnClick", function() StaticPopup_Show("KEINEZEIT_RC_LISTDEL", L.RC_ED_DEL_ASK:format(p.label)) end)
+	epDel:SetScript("OnClick", function() G.Ask(L.RC_ED_DEL_ASK:format(p.label), listDel) end)
 	epNote:SetText(L.RC_ED_AUTO)
 	for t, c in ipairs(epTree) do
 		c.text:SetText(treeName(p.cls, t))

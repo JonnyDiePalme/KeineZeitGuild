@@ -1824,11 +1824,7 @@ function NS.CheckWatch()
 			if not NS.db.myChars[n] then
 				o.favWatch[id] = nil
 				local name = NS.RecipeInfo(id)
-				StaticPopupDialogs["KeineZeitGP_WATCH"] = StaticPopupDialogs["KeineZeitGP_WATCH"] or {
-					button1 = OKAY or "OK", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-				}
-				StaticPopupDialogs["KeineZeitGP_WATCH"].text = L.WATCH_NOW:format(n, name)
-				StaticPopup_Show("KeineZeitGP_WATCH")
+				NS.Ask(L.WATCH_NOW:format(n, name), nil, { single = true, yes = OKAY or "OK" })
 				return
 			end
 		end

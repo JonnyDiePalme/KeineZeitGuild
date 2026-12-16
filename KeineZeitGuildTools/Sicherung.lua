@@ -215,9 +215,7 @@ draw = function()
 	end
 	restoreBtn:SetEnabled(st.pick ~= nil)
 end
-StaticPopupDialogs["KEINEZEIT_BACKUP_RESTORE"] = {
-	text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = true, hideOnEscape = true,
-	OnAccept = function()
+local function restoreNow()
 		local e = st.pick
 		local c = KeineZeitGuildToolsCharDB
 		if not e or not c then return end
@@ -227,15 +225,14 @@ StaticPopupDialogs["KEINEZEIT_BACKUP_RESTORE"] = {
 			if p and e.data[k] ~= nil then pcall(p.set, c, deep(e.data[k])) end
 		end
 		ReloadUI()
-	end,
-}
+end
 restoreBtn:SetScript("OnClick", function()
 	if not st.pick then return end
 	if not next(st.on) then
 		print(G.CHAT_BASE .. L.BK_NOTHING)
 		return
 	end
-	StaticPopup_Show("KEINEZEIT_BACKUP_RESTORE", L.BK_ASK:format(date("%d.%m.%Y %H:%M", st.pick.t)))
+	G.Ask(L.BK_ASK:format(date("%d.%m.%Y %H:%M", st.pick.t)), restoreNow)
 end)
 function T.OpenBackups()
 	st.pick, st.on = nil, {}

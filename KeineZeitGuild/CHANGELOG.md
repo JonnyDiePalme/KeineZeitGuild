@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.6
+- Fix: when looting a boss the game sometimes said addons were blocked. All questions from the addon now use their own window
+- Small improvements
+
 ## 1.5.5
 - Shopping list: new Prepare mail button at the mailbox. Puts the mats for your guild crafter into a mail, you send it yourself, then it counts like a trade
 - Shopping list: mats your alts have count as free when comparing crafting and buying

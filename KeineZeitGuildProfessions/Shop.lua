@@ -796,17 +796,7 @@ end
 -- alles vom Zettel nehmen (mit Rueckfrage)
 local clearBtn = NS.MakeButton(shop, 110, 20)
 clearBtn:SetPoint("BOTTOMRIGHT", -20, 18)
-StaticPopupDialogs["KEINEZEIT_SHOP_CLEAR"] = {
-	text = "%s",
-	button1 = YES or "Ja",
-	button2 = NO or "Nein",
-	OnAccept = function() clearAll() end,
-	timeout = 0,
-	whileDead = true,
-	hideOnEscape = true,
-	preferredIndex = 3,
-}
-clearBtn:SetScript("OnClick", function() StaticPopup_Show("KEINEZEIT_SHOP_CLEAR", L.SHOP_CLEAR_ASK) end)
+clearBtn:SetScript("OnClick", function() NS.Ask(L.SHOP_CLEAR_ASK, function() clearAll() end) end)
 clearBtn:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_TOP")
 	GameTooltip:AddLine(L.SHOP_CLEAR_TIP, 1, 1, 1, true)
@@ -1984,17 +1974,6 @@ local function sendNow(who, list, ret, after, prep)
 	end
 	nextSplit()
 end
-StaticPopupDialogs["KEINEZEIT_SHOP_SEND"] = {
-	text = "%s",
-	button1 = YES or "Ja",
-	button2 = NO or "Nein",
-	-- beim Ja frisch rechnen: inzwischen kann schon ein Brief raus sein
-	OnAccept = function(self, data) if data and NS.ShopSendNow then NS.ShopSendNow(data.who) end end,
-	timeout = 0,
-	whileDead = true,
-	hideOnEscape = true,
-	preferredIndex = 3,
-}
 ------------------------------------------------------------
 -- Brief vorbereiten fuer einen Hersteller aus der Gilde: legt seine Mats in den Brief (12 Plaetze, sonst
 -- Teil 1/2 ...), traegt Name und Betreff ein. Abschicken macht der Spieler. Erst wenn der Brief weg ist,
@@ -2204,8 +2183,8 @@ local function sendClick(who, ret, mailDone)
 	end
 	local n = math.min(#list, MAXATT)
 	local name = nameOf(who)
-	local dlg = StaticPopup_Show("KEINEZEIT_SHOP_SEND", L.SHOP_SEND_ASK:format(n, name))
-	if dlg then dlg.data = { who = who, list = list, ret = ret } end
+	-- beim Ja frisch rechnen: inzwischen kann schon ein Brief raus sein
+	NS.Ask(L.SHOP_SEND_ASK:format(n, name), function() if NS.ShopSendNow then NS.ShopSendNow(who) end end)
 end
 -- Knopf "An X" oder grau "auf X" fuer einen Twink
 -- Knopf Schrift faerben (und die normale Farbe zurueck)
@@ -2362,16 +2341,6 @@ local function sendAll()
 		nextWho()
 	end
 end
-StaticPopupDialogs["KEINEZEIT_SHOP_SENDALL"] = {
-	text = "%s",
-	button1 = YES or "Ja",
-	button2 = NO or "Nein",
-	OnAccept = function() sendAll() end,
-	timeout = 0,
-	whileDead = true,
-	hideOnEscape = true,
-	preferredIndex = 3,
-}
 sendAllBtn:SetScript("OnClick", function()
 	if NS.shopFake then return end
 	local lines = {}
@@ -2379,7 +2348,7 @@ sendAllBtn:SetScript("OnClick", function()
 		if not r.first then lines[#lines + 1] = L.SHOP_SENDALL_LINE:format(nameOf(r.who), r.n) end
 	end
 	if #lines == 0 then return end
-	StaticPopup_Show("KEINEZEIT_SHOP_SENDALL", L.SHOP_SENDALL_ASK .. "\n" .. table.concat(lines, "\n"))
+	NS.Ask(L.SHOP_SENDALL_ASK .. "\n" .. table.concat(lines, "\n"), function() sendAll() end)
 end)
 sendAllBtn:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_TOP")

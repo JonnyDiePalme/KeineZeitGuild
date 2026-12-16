@@ -340,8 +340,9 @@ end
 local function onConfirm(rollID, rollType)
 	local id = linkId(G.Call("GetLootRollItemLink", rollID))
 	if not LR.Rule(id) then return end
+	-- das Fenster vom Spiel nicht selbst schliessen (StaticPopup_Hide von einem Addon steckt die Fenster an,
+	-- danach blockiert das Spiel die Bestaetigung beim Looten von gebundenen Items)
 	if ConfirmLootRoll then pcall(ConfirmLootRoll, rollID, rollType) end
-	if StaticPopup_Hide then pcall(StaticPopup_Hide, "CONFIRM_LOOT_ROLL", rollID) end
 end
 
 ------------------------------------------------------------
@@ -494,15 +495,12 @@ local function deleteAll(list)
 	return true
 end
 
-StaticPopupDialogs["KEINEZEIT_LOOT_DELETE"] = {
-	text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = true, hideOnEscape = true,
-	OnAccept = function()
-		local o = LR.Opt()
-		o.confirmed = true
-		deleteAll(LR.Pending())
-		G.Changed()
-	end,
-}
+local function delYes()
+	local o = LR.Opt()
+	o.confirmed = true
+	deleteAll(LR.Pending())
+	G.Changed()
+end
 function LR.DeleteNow()
 	local list = LR.Pending()
 	if #list == 0 then return end
@@ -515,11 +513,11 @@ function LR.DeleteNow()
 		end
 	end
 	if #lines > 0 then
-		StaticPopup_Show("KEINEZEIT_LOOT_DELETE", L.LR_CONFIRM_EXP:format(table.concat(lines, "\n"), #list))
+		G.Ask(L.LR_CONFIRM_EXP:format(table.concat(lines, "\n"), #list), delYes)
 		return
 	end
 	if not LR.Opt().confirmed then
-		StaticPopup_Show("KEINEZEIT_LOOT_DELETE", L.LR_CONFIRM_DEL:format(#list))
+		G.Ask(L.LR_CONFIRM_DEL:format(#list), delYes)
 		return
 	end
 	deleteAll(list)
@@ -673,71 +671,14 @@ local function openMenu(entries, anchor)
 	menu:Show()
 end
 
--- Name abfragen (neue Gruppe, umbenennen)
-StaticPopupDialogs["KEINEZEIT_LOOT_NAME"] = {
-	text = "%s", button1 = OKAY, button2 = CANCEL, hasEditBox = 1, maxLetters = 30,
-	timeout = 0, whileDead = true, hideOnEscape = true,
-	OnShow = function(self)
-		local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
-		if eb then eb:SetFocus() end
-	end,
-	OnAccept = function(self)
-		local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
-		local text = eb and eb:GetText() or ""
-		if self.data and self.data.fn then self.data.fn(text) end
-	end,
-	EditBoxOnEnterPressed = function(eb)
-		local p = eb:GetParent()
-		local text = eb:GetText() or ""
-		if p.data and p.data.fn then p.data.fn(text) end
-		p:Hide()
-	end,
-	EditBoxOnEscapePressed = function(eb) eb:GetParent():Hide() end,
-}
--- Zahl abfragen (wie viele behalten)
-StaticPopupDialogs["KEINEZEIT_LOOT_NUM"] = {
-	text = "%s", button1 = OKAY, button2 = CANCEL, hasEditBox = 1, maxLetters = 4,
-	timeout = 0, whileDead = true, hideOnEscape = true,
-	OnShow = function(self)
-		local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
-		if eb then
-			if eb.SetNumeric then eb:SetNumeric(true) end
-			eb:SetFocus()
-		end
-	end,
-	OnAccept = function(self)
-		local eb = self.editBox or (self.GetEditBox and self:GetEditBox())
-		if self.data and self.data.fn then self.data.fn(tonumber(eb and eb:GetText() or "") or 0) end
-	end,
-	EditBoxOnEnterPressed = function(eb)
-		local p = eb:GetParent()
-		if p.data and p.data.fn then p.data.fn(tonumber(eb:GetText() or "") or 0) end
-		p:Hide()
-	end,
-	EditBoxOnEscapePressed = function(eb) eb:GetParent():Hide() end,
-}
+-- Name und Zahl abfragen: eigenes Fenster (kein StaticPopup, siehe G.Ask)
 local function askNumber(question, old, fn)
-	local d = StaticPopup_Show("KEINEZEIT_LOOT_NUM", question, nil, { fn = fn })
-	if d then
-		d.data = { fn = fn }
-		local eb = d.editBox or (d.GetEditBox and d:GetEditBox())
-		if eb then
-			eb:SetText(old and old > 0 and tostring(old) or "")
-			eb:HighlightText()
-		end
-	end
+	G.Ask(question, fn, { edit = true, numeric = true, max = 4, default = (old and old > 0) and old or nil, yes = OKAY, no = CANCEL })
 end
 local function askName(question, old, fn)
-	local d = StaticPopup_Show("KEINEZEIT_LOOT_NAME", question, nil, { old = old, fn = fn })
-	if d then
-		d.data = { old = old, fn = fn }
-		local eb = d.editBox or (d.GetEditBox and d:GetEditBox())
-		if eb then
-			eb:SetText(old or "")
-			eb:HighlightText()
-		end
-	end
+	G.Ask(question, fn, { edit = true, max = 30, default = old, yes = OKAY, no = CANCEL })
 end
+LR.AskFrame = function() return _G.KeineZeitGuildAsk end
 local function sortedGroups()
 	local a = adb() or { groups = {} }
 	local out = {}
@@ -1471,11 +1412,6 @@ local function takeOver(over)
 	share:Hide()
 	G.Changed()
 end
-StaticPopupDialogs["KEINEZEIT_LOOT_OVER"] = {
-	text = "%s", button1 = "", button2 = CANCEL, button3 = "", timeout = 0, whileDead = true, hideOnEscape = true,
-	OnAccept = function() takeOver(true) end,
-	OnAlt = function() takeOver(false) end,
-}
 takeBtn:SetScript("OnClick", function()
 	-- abweichende, die du schon hast: nachfragen
 	local diff = 0
@@ -1489,9 +1425,8 @@ takeBtn:SetScript("OnClick", function()
 		takeOver(false)
 		return
 	end
-	local dlg = StaticPopupDialogs["KEINEZEIT_LOOT_OVER"]
-	dlg.button1, dlg.button3 = L.LR_OVER_YES, L.LR_OVER_NO
-	StaticPopup_Show("KEINEZEIT_LOOT_OVER", L.LR_ASK_OVER:format(diff))
+	G.Ask(L.LR_ASK_OVER:format(diff), function() takeOver(true) end,
+		{ yes = L.LR_OVER_YES, alt = L.LR_OVER_NO, onAlt = function() takeOver(false) end, no = CANCEL })
 end)
 -- text: beim Import gleich einfuegen (fuer die Bilder vom Test Addon)
 local function openShare(mode, text)

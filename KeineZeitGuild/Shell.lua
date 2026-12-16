@@ -1119,11 +1119,7 @@ local ofaText = genBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"
 ofaText:SetPoint("LEFT", ofaCheck, "RIGHT", 2, 0)
 ofaCheck:SetScript("OnClick", function(self)
 	NS.gdb.host = self:GetChecked() and true or false
-	StaticPopupDialogs["KEINEZEIT_RELOAD"] = StaticPopupDialogs["KEINEZEIT_RELOAD"] or {
-		text = "%s", button1 = ACCEPT or "OK", button2 = CANCEL or "Cancel", OnAccept = function() ReloadUI() end,
-		timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-	}
-	StaticPopup_Show("KEINEZEIT_RELOAD", L.OPT_OFA_RELOAD)
+	NS.Ask(L.OPT_OFA_RELOAD, function() ReloadUI() end, { yes = ACCEPT or "OK", no = CANCEL or "Cancel" })
 end)
 tip(ofaCheck, function() return L.OPT_OFA_TIP end)
 -- Versionsverlauf: zugeklappt, auf Klick ein Kasten mit Scrollbalken
@@ -1406,3 +1402,111 @@ NS.OnStart(function()
 	end
 	C_Timer.After(6, show)
 end)
+
+------------------------------------------------------------
+-- Eigenes Frage Fenster statt StaticPopup. StaticPopup von Addons aus kann die Fenster vom Spiel
+-- "anstecken" (Taint): dann blockiert das Spiel spaeter zb die Bestaetigung beim Looten von gebundenen Items.
+-- NS.Ask(text, onYes, opt): opt.edit = Eingabefeld, opt.numeric, opt.default, opt.max (Zeichen),
+-- opt.yes / opt.no (Knopftext), opt.onNo. onYes bekommt bei Eingabe den Text (oder die Zahl)
+------------------------------------------------------------
+do
+local ask
+local function build()
+	ask = CreateFrame("Frame", "KeineZeitGuildAsk", UIParent, "BackdropTemplate")
+	ask:SetSize(340, 120)
+	ask:SetPoint("TOP", 0, -160)
+	ask:SetFrameStrata("FULLSCREEN_DIALOG")
+	ask:SetToplevel(true)
+	ask:EnableMouse(true)
+	ask:SetMovable(true)
+	ask:RegisterForDrag("LeftButton")
+	ask:SetScript("OnDragStart", ask.StartMoving)
+	ask:SetScript("OnDragStop", ask.StopMovingOrSizing)
+	ask:SetClampedToScreen(true)
+	ask:Hide()
+	NS.Skin(ask, "menu")
+	tinsert(UISpecialFrames, "KeineZeitGuildAsk")
+	ask.text = ask:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	ask.text:SetPoint("TOPLEFT", 14, -14)
+	ask.text:SetPoint("TOPRIGHT", -14, -14)
+	ask.text:SetJustifyH("CENTER")
+	ask.text:SetSpacing(2)
+	ask.edit = CreateFrame("EditBox", nil, ask, "InputBoxTemplate")
+	ask.edit:SetSize(220, 22)
+	ask.edit:SetAutoFocus(false)
+	ask.yes = NS.MakeButton(ask, 110, 22)
+	ask.no = NS.MakeButton(ask, 110, 22)
+	ask.alt = NS.MakeButton(ask, 110, 22)
+	ask.alt:SetScript("OnClick", function()
+		local fn = ask.opt.onAlt
+		ask:Hide()
+		if fn then fn() end
+	end)
+	local function value()
+		local t = (ask.edit:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if ask.opt.numeric then return tonumber(t) or 0 end
+		return t
+	end
+	local function accept()
+		local fn, hasEdit = ask.onYes, ask.opt.edit
+		local v = hasEdit and value() or nil
+		ask:Hide()
+		if fn then fn(v) end
+	end
+	ask.yes:SetScript("OnClick", accept)
+	ask.no:SetScript("OnClick", function()
+		local fn = ask.opt.onNo
+		ask:Hide()
+		if fn then fn() end
+	end)
+	ask.edit:SetScript("OnEnterPressed", accept)
+	ask.edit:SetScript("OnEscapePressed", function() ask:Hide() end)
+end
+function NS.Ask(text, onYes, opt)
+	if not ask then build() end
+	opt = opt or {}
+	ask.opt, ask.onYes = opt, onYes
+	ask.text:SetText(text or "")
+	ask.yes:SetText(opt.yes or YES or "Ja")
+	ask.no:SetText(opt.no or NO or "Nein")
+	-- dritter Knopf in der Mitte (zb "Nein, nur neue"), sonst zwei Knoepfe
+	ask.yes:ClearAllPoints() ask.no:ClearAllPoints() ask.alt:ClearAllPoints()
+	if opt.alt then
+		ask:SetWidth(380)
+		ask.alt:SetText(opt.alt)
+		ask.alt:SetPoint("BOTTOM", ask, "BOTTOM", 0, 12)
+		ask.yes:SetPoint("RIGHT", ask.alt, "LEFT", -6, 0)
+		ask.no:SetPoint("LEFT", ask.alt, "RIGHT", 6, 0)
+		ask.alt:Show()
+	elseif opt.single then
+		-- nur ein Knopf (Hinweis)
+		ask:SetWidth(340)
+		ask.yes:SetPoint("BOTTOM", ask, "BOTTOM", 0, 12)
+		ask.alt:Hide()
+	else
+		ask:SetWidth(340)
+		ask.yes:SetPoint("BOTTOMRIGHT", ask, "BOTTOM", -4, 12)
+		ask.no:SetPoint("BOTTOMLEFT", ask, "BOTTOM", 4, 12)
+		ask.alt:Hide()
+	end
+	ask.no:SetShown(not opt.single)
+	ask.edit:SetShown(opt.edit and true or false)
+	local h = (ask.text:GetStringHeight() or 14) + 62
+	if opt.edit then
+		ask.edit:ClearAllPoints()
+		ask.edit:SetPoint("TOP", ask.text, "BOTTOM", 0, -10)
+		ask.edit:SetMaxLetters(opt.max or 40)
+		if ask.edit.SetNumeric then ask.edit:SetNumeric(opt.numeric and true or false) end
+		ask.edit:SetText(opt.default and tostring(opt.default) or "")
+		h = h + 30
+	end
+	ask:SetHeight(h)
+	ask:Show()
+	ask:Raise()
+	if opt.edit then
+		ask.edit:SetFocus()
+		ask.edit:HighlightText()
+	end
+	return ask
+end
+end

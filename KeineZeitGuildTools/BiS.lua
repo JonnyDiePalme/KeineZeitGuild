@@ -1270,7 +1270,7 @@ local function hookGargul()
 		local id = cur and (tonumber(cur.itemID) or itemFromLink(cur.itemLink))
 		local ok, mine = false, false
 		if ro and type(ro.startedByMe) == "function" then ok, mine = pcall(ro.startedByMe, ro) end
-		if id then B.OnDrops({ id }, ok and mine and true or false) end
+		if id then pcall(B.OnDrops, { id }, ok and mine and true or false) end
 	end)
 end
 
@@ -1341,7 +1341,7 @@ ev:SetScript("OnEvent", function(_, event, a1)
 		pcall(onLootOpened)
 	elseif event == "START_LOOT_ROLL" then
 		local id = itemFromLink(G.Call("GetLootRollItemLink", a1))
-		if id then B.OnDrops({ id }) end
+		if id then pcall(B.OnDrops, { id }) end
 	elseif event == "BANKFRAME_OPENED" or event == "PLAYERBANKSLOTS_CHANGED" then
 		B.bankOpen = true
 		pcall(B.ScanBank)
