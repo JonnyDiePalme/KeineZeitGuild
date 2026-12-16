@@ -167,6 +167,14 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.7",
+		de = {
+			"Kleine Fehler behoben",
+		},
+		en = {
+			"Small fixes",
+		},
+	},
 	{ "1.5.6",
 		de = {
 			"Fix: beim Looten vom Boss meldete das Spiel manchmal, dass Addons blockiert wurden. Alle Fragen vom Addon kommen jetzt in einem eigenen Fenster",

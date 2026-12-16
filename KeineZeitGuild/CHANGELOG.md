@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.7
+- Small fixes
+
 ## 1.5.6
 - Fix: when looting a boss the game sometimes said addons were blocked. All questions from the addon now use their own window
 - Small improvements

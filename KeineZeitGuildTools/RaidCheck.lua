@@ -2919,11 +2919,37 @@ end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "READY_CHECK_FINISHED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do ev:RegisterEvent(e) end
 -- Kampflog nur, wenn Aufnahmen an sind und man im Raid ist (das Ereignis kommt im Raid sehr oft)
+-- manche Clients sperren das Kampflog, dann zaehlen die Tode ueber einen Blick auf den Raid (jede Sekunde)
 function X.reg()
 	local _, d = logs()
-	if d and d.rlogOn and X.zone() and isOfficer() then ev:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-	else ev:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED") end
+	local want = d and d.rlogOn and X.zone() and isOfficer() and true or false
+	if want and not X.cleu and not X.noCleu then
+		local ok = pcall(ev.RegisterEvent, ev, "COMBAT_LOG_EVENT_UNFILTERED")
+		if ok and (not ev.IsEventRegistered or ev:IsEventRegistered("COMBAT_LOG_EVENT_UNFILTERED")) then X.cleu = true
+		else X.noCleu = true end
+	elseif not want and X.cleu then
+		pcall(ev.UnregisterEvent, ev, "COMBAT_LOG_EVENT_UNFILTERED")
+		X.cleu = false
+	end
+	X.poll = want and X.noCleu or false
 end
+X.deadNow = {}
+function X.scanDead()
+	for _, u in ipairs(units()) do
+		local name = nameOf(u)
+		if name then
+			if UnitIsDeadOrGhost(u) and not (UnitIsFeignDeath and UnitIsFeignDeath(u)) then
+				if not X.deadNow[name] then
+					X.deadNow[name] = true
+					X.died(UnitGUID(u))
+				end
+			else
+				X.deadNow[name] = nil
+			end
+		end
+	end
+end
+C_Timer.NewTicker(1, function() if X.poll then pcall(X.scanDead) end end)
 ev:SetScript("OnEvent", function(self, event)
 	if event == "COMBAT_LOG_EVENT_UNFILTERED" then
 		local _, sub, _, _, _, _, _, dguid = CombatLogGetCurrentEventInfo()
