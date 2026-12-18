@@ -2222,13 +2222,28 @@ local function drawCooldowns()
 		for _, g in ipairs(study) do rows[#rows + 1] = g end
 		for _, g in ipairs(mine) do addGroup(g) end
 	end
-	-- danach die Gilde mit einer Ueberschrift pro Beruf
+	-- danach die Gilde mit einer Ueberschrift pro Beruf: Anzahl, wie viele bereit, auf und zu klappbar (gemerkt)
+	-- in der Einfuehrung (Demo Gilde) nur voruebergehend, damit nichts zurueckbleibt
+	local profOpen
+	if NS.demoWorld then
+		state.cdProfDemo = state.cdProfDemo or {}
+		profOpen = state.cdProfDemo
+	else
+		NS.db.opts.cdProfOpen = NS.db.opts.cdProfOpen or {}
+		profOpen = NS.db.opts.cdProfOpen
+	end
+	state.cdProfT = profOpen
+	local cnt, rdy = {}, {}
+	for _, g in ipairs(others) do
+		cnt[g.line] = (cnt[g.line] or 0) + 1
+		if g.ready then rdy[g.line] = (rdy[g.line] or 0) + 1 end
+	end
 	for _, g in ipairs(others) do
 		if g.line ~= last then
-			rows[#rows + 1] = { header = NS.ProfName(g.line), line = g.line }
+			rows[#rows + 1] = { header = NS.ProfName(g.line), line = g.line, prof = true, n = cnt[g.line], r = rdy[g.line] or 0 }
 			last = g.line
 		end
-		addGroup(g)
+		if profOpen[g.line] then addGroup(g) end
 	end
 	listWide:Set(#rows, function(r, i)
 		local d = rows[i]
@@ -2236,6 +2251,20 @@ local function drawCooldowns()
 			r.icon:SetTexture(d.icon or NS.ProfIcon(d.line))
 			r.text:SetText(d.header)
 			r.text:SetTextColor(1, 0.82, 0)
+			if d.prof then
+				local open = state.cdProfT[d.line]
+				r.text:SetText((open and "|cff59a6ff[-]|r " or "|cff59a6ff[+]|r ") .. d.header .. "  |cffffffff" .. d.n .. "|r" ..
+					(d.r > 0 and ("   |cff4dff4d" .. L.CD_READY_N:format(d.r) .. "|r") or ""))
+				r:SetScript("OnClick", function()
+					state.cdProfT[d.line] = not open or nil
+					refresh()
+				end)
+				r:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+					GameTooltip:AddLine(open and L.CLICK_CLOSE or L.CD_PROF_OPEN, 0.5, 0.8, 1)
+					GameTooltip:Show()
+				end)
+			end
 			if d.remindHead then
 				-- mittig ueber den Haken
 				local h = colText(r, "cdHead", 0)
@@ -2256,7 +2285,7 @@ local function drawCooldowns()
 		if d.sub then
 			local g = d.g
 			local name, icon, link = NS.RecipeInfo(d.id)
-			local _, on = NS.Presence(g.name)
+			local gk, on = NS.Presence(g.name)
 			local target = on or g.name
 			r.indent, r.h = 40, 20
 			r.icon:SetTexture(icon)
@@ -2274,6 +2303,8 @@ local function drawCooldowns()
 					state.tab, state.line, state.recipe, state.count = "search", g.line, d.id, 1
 					wipe(history)
 					refresh()
+				elseif not gk then
+					print("|cffffd100Keine Zeit:|r " .. L.CD_OFF_NOTE:format(g.name))
 				else
 					NS.Whisper(target, link, name, 1)
 				end
@@ -2322,7 +2353,7 @@ local function drawCooldowns()
 		r.icon:SetTexture(icon)
 		local kind, on = NS.Presence(d.name)
 		local dot = kind == "on" and "|cff40ff40•|r " or (kind == "twink" and "|cff59a6ff•|r " or "|cff666666•|r ")
-		local where = kind == "twink" and ("  |cff59a6ff(" .. L.ONLINE_TWINK .. ")|r") or ""
+		local where = kind == "twink" and ("  |cff59a6ff(" .. L.ONLINE_TWINK .. ")|r") or (kind ~= "on" and not study and ("  |cff808080(" .. L.OFFLINE .. ")|r") or "")
 		local mark = isGroup and (open and "|cff59a6ff[-]|r " or "|cff59a6ff[+]|r ") or ""
 		r.text:SetText(mark .. d.label .. "   " .. dot .. classHex(NS.ClassOf(d.name)) .. d.name .. "|r" .. where)
 		r.text:SetTextColor(1, 1, 1)
@@ -2370,6 +2401,9 @@ local function drawCooldowns()
 				state.tab, state.line, state.recipe, state.count = "search", d.line, d.recipes[1], 1
 				wipe(history)
 				refresh()
+			elseif not kind then
+				-- offline und kein Twink online: Fluestern ginge ins Leere
+				print("|cffffd100Keine Zeit:|r " .. L.CD_OFF_NOTE:format(d.name))
 			else
 				-- bei mehreren Rezepten nur den Namen der Gruppe nennen
 				local name = #d.recipes == 1 and d.label or d.label:gsub(" %(%d+%)$", "")

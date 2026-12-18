@@ -1549,10 +1549,16 @@ function NS.Cooldowns(onlyMine)
 			g.label = (prefix or first) .. " (" .. #g.recipes .. ")"
 		end
 	end
+	-- bereit: wer erreichbar ist zuerst (online, dann ueber einen Twink, dann offline)
+	for _, g in ipairs(out) do
+		local k = g.ready and NS.Presence(g.name)
+		g.pr = k == "on" and 0 or (k == "twink" and 1 or 2)
+	end
 	table.sort(out, function(a, b)
 		local an, bn = NS.ProfName(a.line), NS.ProfName(b.line)
 		if an ~= bn then return an < bn end
 		if a.ready ~= b.ready then return a.ready end
+		if a.ready and a.pr ~= b.pr then return a.pr < b.pr end
 		if a.finish ~= b.finish then return a.finish < b.finish end
 		return a.name < b.name
 	end)

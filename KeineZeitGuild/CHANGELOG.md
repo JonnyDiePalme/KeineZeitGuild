@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.8
+- Cooldowns: professions can be collapsed and show how many there are and how many are ready
+- Cooldowns: offline is now shown next to the name, reachable players are listed first. No more whispers to offline players
+- Raid Consumables: the active spec is now detected correctly and the page follows a talent switch
+- Small improvements
+
 ## 1.5.7
 - Small fixes
 

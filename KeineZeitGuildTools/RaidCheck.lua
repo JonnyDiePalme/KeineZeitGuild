@@ -51,10 +51,11 @@ G.AddTexts({
 	RC_LOG = "Verlauf", RC_LOG_ON = "Aufnahmen: an", RC_LOG_OFF = "Aufnahmen: aus", RC_LOG_RC = "Bereitschaftscheck", RC_LOG_INT = "Alle 10 Min", RC_LOG_EXP = "Export",
 	RC_LOG_TOP = "Aufnahmen von Buffs und Consumables pro Raid", RC_LOG_NONE = "Noch keine Aufnahmen. Oben rechts Aufnahmen an, dann kommen sie im Raid von selbst.",
 	RC_LOG_COUNT = "%d Aufnahmen, %d Spieler", RC_LOG_W_r = "Bereitschaftscheck", RC_LOG_W_i = "10 Min", RC_LOG_W_c = "nach Kampf",
-	RC_LOG_WS_r = "Bereit", RC_LOG_WS_i = "10 Min", RC_LOG_WS_c = "Kampf",
+	RC_LOG_WS_r = "Bereit", RC_LOG_WS_i = "10 Min", RC_LOG_WS_c = "Kampf", RC_LOG_WS_b = "Pull", RC_LOG_W_b = "Pull Boss",
+	RC_LOG_WIPE = "Wipe", RC_LOG_V_C = "Consumables", RC_LOG_V_B = "Raidbuffs", RC_LOG_NO = "Fehlt: %s",
 	RC_LOG_S_a = "da", RC_LOG_S_d = "gestorben", RC_LOG_S_x = "nicht zu sehen", RC_LOG_FOOD = "Satt", RC_LOG_MISS = "fehlt: %s",
 	RC_LOG_LINE = "Fläschchen %s   Satt %s   Waffe %s   Raidbuffs %s", RC_LOG_DEAD = "%dx gestorben",
-	RC_LOG_FOOT = "Erst mit Aufnahmen an. Dann beim Bereitschaftscheck und alle 10 Minuten (im Kampf gleich danach), nur im Raid. Gestorbene und nicht Sichtbare zählen nicht mit. 60 Tage, Offiziere gleichen nach dem Raid die letzten 14 Tage ab.",
+	RC_LOG_FOOT = "Erst mit Aufnahmen an. Dann beim Bereitschaftscheck, beim Pull jedes Bosses und alle 10 Minuten (im Kampf gleich danach), nur im Raid. Gestorbene und nicht Sichtbare zählen nicht mit. 60 Tage, Offiziere gleichen nach dem Raid die letzten 14 Tage ab.",
 	RC_LOG_X_TITLE = "Export %s %s", RC_LOG_X_HINT = "Strg+C und in Google Sheets oder Excel einfügen, die Spalten sind mit Semikolon getrennt (Text in Spalten aufteilen).",
 	RC_LOG_H_DATE = "Datum", RC_LOG_H_RAID = "Raid", RC_LOG_H_TIME = "Uhrzeit", RC_LOG_H_WHY = "Anlass", RC_LOG_H_NAME = "Spieler",
 	RC_LOG_H_CLASS = "Klasse", RC_LOG_H_STATUS = "Status", RC_LOG_H_FLASK = "Fläschchen", RC_LOG_H_ELIX = "Elixiere", RC_LOG_H_FOOD = "Essen",
@@ -123,10 +124,11 @@ G.AddTexts({
 	RC_LOG = "History", RC_LOG_ON = "Recording: on", RC_LOG_OFF = "Recording: off", RC_LOG_RC = "Ready check", RC_LOG_INT = "Every 10 min", RC_LOG_EXP = "Export",
 	RC_LOG_TOP = "Snapshots of buffs and consumables per raid", RC_LOG_NONE = "No snapshots yet. Turn recording on at the top right, then they come by themselves in raids.",
 	RC_LOG_COUNT = "%d snapshots, %d players", RC_LOG_W_r = "Ready check", RC_LOG_W_i = "10 min", RC_LOG_W_c = "after combat",
-	RC_LOG_WS_r = "Ready", RC_LOG_WS_i = "10 min", RC_LOG_WS_c = "Combat",
+	RC_LOG_WS_r = "Ready", RC_LOG_WS_i = "10 min", RC_LOG_WS_c = "Combat", RC_LOG_WS_b = "Pull", RC_LOG_W_b = "Boss pull",
+	RC_LOG_WIPE = "Wipe", RC_LOG_V_C = "Consumables", RC_LOG_V_B = "Raid buffs", RC_LOG_NO = "Missing: %s",
 	RC_LOG_S_a = "present", RC_LOG_S_d = "died", RC_LOG_S_x = "not visible", RC_LOG_FOOD = "Well Fed", RC_LOG_MISS = "missing: %s",
 	RC_LOG_LINE = "Flask %s   Fed %s   Weapon %s   Raid buffs %s", RC_LOG_DEAD = "died %dx",
-	RC_LOG_FOOT = "Only with recording on. Then at ready checks and every 10 minutes (in combat right after), raids only. Dead and not visible players do not count. 60 days, officers sync the last 14 days after the raid.",
+	RC_LOG_FOOT = "Only with recording on. Then at ready checks, at every boss pull and every 10 minutes (in combat right after), raids only. Dead and not visible players do not count. 60 days, officers sync the last 14 days after the raid.",
 	RC_LOG_X_TITLE = "Export %s %s", RC_LOG_X_HINT = "Ctrl+C and paste into Google Sheets or Excel, columns are separated by semicolons (split text to columns).",
 	RC_LOG_H_DATE = "Date", RC_LOG_H_RAID = "Raid", RC_LOG_H_TIME = "Time", RC_LOG_H_WHY = "Reason", RC_LOG_H_NAME = "Player",
 	RC_LOG_H_CLASS = "Class", RC_LOG_H_STATUS = "Status", RC_LOG_H_FLASK = "Flask", RC_LOG_H_ELIX = "Elixirs", RC_LOG_H_FOOD = "Food",
@@ -2674,13 +2676,16 @@ function RC.SnapData()
 				e.s = "a"
 				e.fl = res._flask == true and 2 or (res._flask == "half" and 1 or 0)
 				e.fd = res._food and 1 or 0
-				e.b, e.m = {}, {}
+				e.b, e.m, e.r = {}, {}, {}
 				for _, a in ipairs(res._list or {}) do e.b[#e.b + 1] = a.sid end
 				for _, c in ipairs(cols) do
 					if c.kind ~= "cons" and not c.noGiver then
 						local st = colState(c, res)
 						if (st == false or st == "half") and c.e.spell then e.m[#e.m + 1] = c.e.spell end
 					end
+				end
+				for _, b in ipairs(RBD.buffs or {}) do
+					if res[b.n] and b.spell then e.r[#e.r + 1] = b.spell end
 				end
 				local w = RC.wb[name]
 				if w then e.w = { (w.mhEnd or 0) > now and w.mh or 0, (w.ohEnd or 0) > now and w.oh or 0 } end
@@ -2696,6 +2701,12 @@ function RC.ConsKind(sid)
 	return c and c.o or 3
 end
 RC.SpellName = spellName
+-- fuer alte Aufnahmen in der Verlauf Anzeige, kurz zwischengespeichert
+local bcT, bcV = 0, nil
+RC.BuffColsNow = function()
+	if not bcV or GetTime() - bcT > 2 then bcT, bcV = GetTime(), buffCols() end
+	return bcV
+end
 -- Zeit lesbar: 1h 51min, 12min, 40s
 local function ago(sec)
 	sec = math.max(0, math.floor(sec))
@@ -2856,6 +2867,7 @@ function X.key(zone, t) return date("%Y-%m-%d", t) .. "@" .. zone end
 function X.addSnap(lg, sn)
 	for _, o in ipairs(lg.s) do
 		if o.w == sn.w and math.abs(o.t - sn.t) <= 60 then
+			if sn.boss and not o.boss then o.boss, o.wipe = sn.boss, sn.wipe end
 			for name, e in pairs(sn.p) do
 				local old = o.p[name]
 				if not old or (old.s ~= "a" and e.s == "a") then o.p[name] = e end
@@ -2867,16 +2879,17 @@ function X.addSnap(lg, sn)
 	table.sort(lg.s, function(a, b) return a.t < b.t end)
 	return true
 end
-function X.snap(why)
-	if not isOfficer() or InCombatLockdown() then return end
+-- pre: Daten vom Pull (schon gelesen), boss: Name dazu
+function X.snap(why, pre, boss)
+	if not isOfficer() or (InCombatLockdown() and not pre) then return end
 	local zone = X.zone()
 	if not zone then return end
 	local all, d = logs()
 	if not all or not d.rlogOn then return end
-	local data = RC.SnapData()
+	local data = pre or RC.SnapData()
 	if not data or not next(data) then return end
 	-- kurz nach dem Kampf: wer darin gestorben ist, hat seine Buffs verloren
-	if GetTime() - X.fightEnd < 120 then
+	if why ~= "b" and GetTime() - X.fightEnd < 120 then
 		for name in pairs(X.fight) do
 			if data[name] then data[name] = { c = data[name].c, s = "d" } end
 		end
@@ -2885,9 +2898,22 @@ function X.snap(why)
 	local key = X.key(zone, t)
 	local lg = all[key] or { z = zone, t0 = t, s = {}, dead = {} }
 	all[key] = lg
-	X.addSnap(lg, { t = t, w = why, by = fullName("player"), p = data })
+	local sn = { t = t, w = why, by = fullName("player"), p = data }
+	-- nach dem Kampf: war es ein Boss (hoechstens 2 Minuten her), dann mit Namen und Wipe
+	if why == "c" and X.boss and GetTime() - X.boss.t < 120 then sn.boss, sn.wipe = X.boss.n, (not X.boss.ok) or nil end
+	if boss then sn.boss = boss X.lastPull = sn end
+	X.addSnap(lg, sn)
+	-- im Kampf nichts neu zeichnen und nichts abgleichen, das kommt danach
+	if InCombatLockdown() then X.dirty = true return end
 	G.Changed()
 	if RC.draw then RC.draw() end
+end
+-- Pull: der Stand wird beim Kampfbeginn gelesen (da geht es noch), gespeichert nur bei einem Boss
+function X.pullBoss()
+	local p, b = X.pull, X.encStart
+	if not p or not b or b.done or math.abs(p.t - b.t) > 15 then return end
+	b.done = true
+	X.snap("b", p.data, b.n)
 end
 function X.prune()
 	local all = logs()
@@ -2918,6 +2944,9 @@ function X.died(guid)
 end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "READY_CHECK_FINISHED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do ev:RegisterEvent(e) end
+-- Bosskampf: Name und ob gelegt, fuer die Aufnahme nach dem Kampf
+pcall(ev.RegisterEvent, ev, "ENCOUNTER_END")
+pcall(ev.RegisterEvent, ev, "ENCOUNTER_START")
 -- Kampflog nur, wenn Aufnahmen an sind und man im Raid ist (das Ereignis kommt im Raid sehr oft)
 -- manche Clients sperren das Kampflog, dann zaehlen die Tode ueber einen Blick auf den Raid (jede Sekunde)
 function X.reg()
@@ -2950,8 +2979,20 @@ function X.scanDead()
 	end
 end
 C_Timer.NewTicker(1, function() if X.poll then pcall(X.scanDead) end end)
-ev:SetScript("OnEvent", function(self, event)
-	if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+ev:SetScript("OnEvent", function(self, event, a1, a2, a3, a4, a5)
+	if event == "ENCOUNTER_START" then
+		if type(a2) == "string" and a2 ~= "" then
+			X.encStart = { n = (a2:gsub("[~;:,@|%^]", "")):sub(1, 40), t = GetTime() }
+			X.pullBoss()
+		end
+	elseif event == "ENCOUNTER_END" then
+		if type(a2) == "string" and a2 ~= "" then
+			X.boss = { n = (a2:gsub("[~;:,@|%^]", "")):sub(1, 40), ok = a5 == 1 or a5 == true, t = GetTime() }
+			-- Wipe beim Pull vermerken
+			local lp = X.lastPull
+			if lp and lp.boss == X.boss.n and not X.boss.ok then lp.wipe = true end
+		end
+	elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
 		local _, sub, _, _, _, _, _, dguid = CombatLogGetCurrentEventInfo()
 		if sub == "UNIT_DIED" and dguid and isOfficer() then X.died(dguid) end
 	elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_LOGIN" then
@@ -2965,8 +3006,21 @@ ev:SetScript("OnEvent", function(self, event)
 		if d and d.rlogOn and d.rlogRC then C_Timer.After(1, function() X.snap("r") end) end
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		if next(X.fight) then wipe(X.fight) end
+		-- noch nicht gesperrt: Stand fuer einen moeglichen Boss lesen (hoechstens alle 20 Sekunden)
+		local _, d = logs()
+		if d and d.rlogOn and isOfficer() and X.zone() and not (X.pull and GetTime() - X.pull.t < 20) then
+			local ok, data = pcall(RC.SnapData)
+			if ok and data and next(data) then
+				X.pull = { t = GetTime(), data = data }
+				X.pullBoss()
+			end
+		end
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		X.fightEnd = GetTime()
+		if X.dirty then
+			X.dirty = false
+			C_Timer.After(1, function() G.Changed() if RC.draw then RC.draw() end end)
+		end
 		if X.pend then
 			X.pend = false
 			C_Timer.After(3, function() X.snap("c") end)
@@ -3019,14 +3073,17 @@ function X.encSnap(key, sn)
 		local w = e.w and (G.to36(e.w[1] or 0) .. "." .. G.to36(e.w[2] or 0)) or ""
 		ps[#ps + 1] = table.concat({ name, clsIdx(e.c), e.s, e.fl or 0, e.fd or 0, w, table.concat(b, "."), table.concat(m, ".") }, ":")
 	end
-	return table.concat({ key, G.to36(sn.t), sn.w, sn.by or "", table.concat(ps, ";") }, "~")
+	local by = (sn.by or "") .. (sn.boss and ("^" .. sn.boss .. (sn.wipe and "^w" or "")) or "")
+	return table.concat({ key, G.to36(sn.t), sn.w, by, table.concat(ps, ";") }, "~")
 end
 function X.decSnap(p)
-	local key, t, w, by, list = p:match("^([^~]+)~(%w+)~([ric])~([^~]*)~(.*)$")
+	local key, t, w, by, list = p:match("^([^~]+)~(%w+)~([ricb])~([^~]*)~(.*)$")
 	if not key or not key:match("^%d%d%d%d%-%d%d%-%d%d@") then return nil end
 	t = G.from36(t)
 	if not t or t > stamp() + 600 or t < stamp() - 61 * DAY then return nil end
-	local sn = { t = t, w = w, by = by, p = {} }
+	local b1, boss, wp = by:match("^([^%^]*)%^([^%^]+)%^?(w?)$")
+	if b1 then by = b1 end
+	local sn = { t = t, w = w, by = by, p = {}, boss = boss and #boss <= 40 and boss or nil, wipe = (boss and wp == "w") or nil }
 	for piece in list:gmatch("[^;]+") do
 		local name, c, s, fl, fd, wp, b, m = piece:match("^([^:]+):(%d+):([adx]):(%d):(%d):([%w%.]*):([%w%.]*):([%w%.]*)$")
 		if name and #name <= 40 and not name:find("[%c|]") then
@@ -3155,6 +3212,13 @@ lBack:SetScript("OnClick", function()
 end)
 local lExp = G.MakeButton(main, 90, 20)
 lExp:SetPoint("RIGHT", lBack, "LEFT", -6, 0)
+-- Einzelansicht: Consumables oder Raidbuffs
+local lVB = G.MakeToggle(main, 90, 20)
+lVB:SetPoint("RIGHT", lBack, "LEFT", -6, 0)
+local lVC = G.MakeToggle(main, 100, 20)
+lVC:SetPoint("RIGHT", lVB, "LEFT", -4, 0)
+lVC:SetScript("OnClick", function() state.logView = nil RC.draw() end)
+lVB:SetScript("OnClick", function() state.logView = "b" RC.draw() end)
 function RC.LogWidgets(show)
 	local _, d = logs()
 	local top = show and not state.logKey
@@ -3168,6 +3232,12 @@ function RC.LogWidgets(show)
 	end
 	lBack:SetShown(show and state.logKey and true or false)
 	lExp:SetShown(show and state.logKey and not state.logWho and true or false)
+	local one = show and state.logKey and state.logWho and true or false
+	lVC:SetShown(one) lVB:SetShown(one)
+	if one then
+		lVC:SetText(L.RC_LOG_V_C) lVC:SetActive(state.logView ~= "b")
+		lVB:SetText(L.RC_LOG_V_B) lVB:SetActive(state.logView == "b")
+	end
 	if top and d then
 		cRC.text:SetText(L.RC_LOG_RC) cRC:SetChecked(d.rlogRC)
 		cInt.text:SetText(L.RC_LOG_INT) cInt:SetChecked(d.rlogInt)
@@ -3177,6 +3247,13 @@ function RC.LogWidgets(show)
 end
 function X.dayText(lg) return date("%d.%m.%y", lg.t0 or 0) end
 function X.whyText(w) return L["RC_LOG_W_" .. w] or w end
+-- Anlass mit Boss: "Kampf: Azgalor (Wipe)"
+function X.whyLong(sn, plain)
+	local w = plain and X.whyText(sn.w) or (L["RC_LOG_WS_" .. sn.w] or "")
+	if not sn.boss then return w end
+	local wipe = sn.wipe and (plain and (" (" .. L.RC_LOG_WIPE .. ")") or (" |cffff4040" .. L.RC_LOG_WIPE .. "|r")) or ""
+	return w .. ": " .. (plain and sn.boss or ("|cffffd100" .. sn.boss .. "|r")) .. wipe
+end
 function X.sname(sid)
 	local n = RC.SpellName and RC.SpellName(sid)
 	return n or ("#" .. tostring(sid))
@@ -3185,6 +3262,25 @@ function X.sicon(sid)
 	local i = G.Call("C_Spell.GetSpellTexture", sid)
 	if not i then i = G.Call("GetSpellTexture", sid) end
 	return i or 134400
+end
+-- alle Raidbuffs einer Aufnahme: was jemand hatte oder wem es fehlte
+function X.buffSet(e)
+	local miss, out, seen = {}, {}, {}
+	for _, sid in ipairs(e.m or {}) do miss[sid] = true end
+	local have = e.r
+	if not have then
+		have = {}
+		for _, c in ipairs(RC.BuffColsNow()) do
+			if c.kind ~= "cons" and c.e and c.e.spell and not miss[c.e.spell] then have[#have + 1] = c.e.spell end
+		end
+	end
+	for _, sid in ipairs(have) do
+		if not seen[sid] and not miss[sid] then seen[sid] = true out[#out + 1] = { sid, true } end
+	end
+	for _, sid in ipairs(e.m or {}) do
+		if not seen[sid] then seen[sid] = true out[#out + 1] = { sid, false } end
+	end
+	return out
 end
 -- Zusammenfassung eines Spielers in einem Raid
 function X.stats(lg, name)
@@ -3230,7 +3326,7 @@ function X.export(key, lg)
 			end
 			local ml = {}
 			for _, sid in ipairs(e.m or {}) do ml[#ml + 1] = X.sname(sid) end
-			local row = { date("%d.%m.%Y", sn.t), lg.z, date("%H:%M", sn.t), X.whyText(sn.w), n, e.c or "",
+			local row = { date("%d.%m.%Y", sn.t), lg.z, date("%H:%M", sn.t), X.whyLong(sn, true), n, e.c or "",
 				L["RC_LOG_S_" .. e.s], table.concat(kinds[1], ", "), table.concat(kinds[2], ", "), table.concat(kinds[3], ", "),
 				table.concat(kinds[4], ", "), e.s == "a" and (e.w and table.concat(wl, ", ") or "?") or "", table.concat(ml, ", ") }
 			for i, v in ipairs(row) do row[i] = tostring(v):gsub(";", ",") end
@@ -3282,6 +3378,8 @@ function RC.DrawLog(lst, sumText, footText)
 			r.hasIcon = false
 			r.rightPad = 0
 			r.text:SetText(date("%H:%M", sn.t) .. "  " .. (L["RC_LOG_WS_" .. sn.w] or ""))
+			-- Boss rechts, damit die Symbole Platz haben
+			local bossTx = sn.boss and ("|cffffd100" .. sn.boss .. "|r" .. (sn.wipe and ("  |cffff4040" .. L.RC_LOG_WIPE .. "|r") or "")) or ""
 			r.text:SetTextColor(1, 1, 1)
 			local k, x = 0, 0
 			local function put(tex, col, tip)
@@ -3298,24 +3396,48 @@ function RC.DrawLog(lst, sumText, footText)
 				end)
 				ic:SetScript("OnClick", nil)
 				ic:Show()
+				return ic
 			end
-			if e.s == "a" then
-				for _, sid in ipairs(e.b or {}) do put(X.sicon(sid), GREEN, X.sname(sid)) end
-				for _, id in ipairs(e.w or {}) do
-					if id > 0 then
-						local ic, nm = RC.WeaponInfo(id)
-						put(ic, GREEN, nm)
-					end
+			if e.s == "a" and state.logView == "b" then
+				-- nur Raidbuffs: was er hatte gruen, was fehlte rot (Reihenfolge fest ueber alle Aufnahmen)
+				for _, b in ipairs(X.buffSet(e)) do
+					local sid = b[1]
+					if b[2] then put(X.sicon(sid), GREEN, X.sname(sid))
+					else put(X.sicon(sid), RED, L.RC_LOG_NO:format(X.sname(sid))).icon:SetDesaturated(true) end
 				end
-				local ml = {}
-				for _, sid in ipairs(e.m or {}) do ml[#ml + 1] = X.sname(sid) end
-				local tx = {}
-				if e.fl ~= 2 then tx[#tx + 1] = "|cffff4040" .. L.RC_C_flask .. "|r" end
-				if e.fd ~= 1 then tx[#tx + 1] = "|cffff4040" .. L.RC_LOG_FOOD .. "|r" end
-				if #ml > 0 then tx[#tx + 1] = "|cffffd100" .. L.RC_LOG_MISS:format(table.concat(ml, ", ")) .. "|r" end
-				r.right:SetText(#tx > 0 and table.concat(tx, "  ") or "|cff40ff40OK|r")
+				r.right:SetText(bossTx)
+			elseif e.s == "a" then
+				-- Consumables: immer alle Plaetze (Flaeschchen oder 2 Elixiere, Essen, Waffe), fehlende als rotes Fragezeichen
+				local Q = "Interface\\Icons\\INV_Misc_QuestionMark"
+				local function hole(text)
+					put(Q, RED, L.RC_LOG_NO:format(text)).icon:SetDesaturated(true)
+				end
+				local by = { {}, {}, {}, {} }
+				for _, sid in ipairs(e.b or {}) do
+					local kd = RC.ConsKind(sid)
+					local t = kd == 1 and by[1] or kd == 2 and by[2] or kd == 3 and by[3] or by[4]
+					t[#t + 1] = sid
+				end
+				for _, sid in ipairs(by[1]) do put(X.sicon(sid), GREEN, X.sname(sid)) end
+				for _, sid in ipairs(by[2]) do put(X.sicon(sid), GREEN, X.sname(sid)) end
+				if #by[1] == 0 and #by[2] == 0 then hole(L.RC_C_flask) end
+				if #by[3] > 0 then for _, sid in ipairs(by[3]) do put(X.sicon(sid), GREEN, X.sname(sid)) end
+				else hole(L.RC_C_food) end
+				if e.w then
+					local any = false
+					for _, id in ipairs(e.w) do
+						if id > 0 then
+							local ic, nm = RC.WeaponInfo(id)
+							put(ic, GREEN, nm)
+							any = true
+						end
+					end
+					if not any then hole(L.RC_LOG_H_WEAP) end
+				end
+				for _, sid in ipairs(by[4]) do put(X.sicon(sid), GREEN, X.sname(sid)) end
+				r.right:SetText(bossTx)
 			else
-				r.right:SetText("|cff808080" .. L["RC_LOG_S_" .. e.s] .. "|r")
+				r.right:SetText((bossTx ~= "" and (bossTx .. "   ") or "") .. "|cff808080" .. L["RC_LOG_S_" .. e.s] .. "|r")
 			end
 			r:SetScript("OnEnter", nil)
 			r:SetScript("OnClick", nil)
@@ -3447,6 +3569,7 @@ T.Register({
 	name = function() return L.RC_NAME end,
 	desc = function() return L.RC_DESC end,
 	enable = function(on) RC.Enable(on) end,
+	officer = true,
 	visible = function() return isOfficer() end,
 	rank = {
 		get = function() return rankSetting() end,

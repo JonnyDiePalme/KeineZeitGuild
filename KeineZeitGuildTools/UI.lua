@@ -44,6 +44,22 @@ setBtn:SetScript("OnClick", function()
 end)
 -- ab 1.4.4 nur noch ueber den Knopf Einstellungen oben im Fenster (war doppelt)
 setBtn:Hide()
+-- Knopf Offiziere: nur fuer Offiziere, zeigt dann deren Tools statt der normalen
+local offBtn = G.MakeToggle(colList, COL1 - 12, 24)
+offBtn:SetPoint("TOPLEFT", 6, -6)
+offBtn:SetScript("OnClick", function()
+	state.offi = not state.offi or nil
+	-- das zuletzt offene Tool dieser Seite
+	if state.offi then state.sel = state.lastOffi else state.sel = state.lastNorm end
+	G.Refresh()
+end)
+offBtn:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	GameTooltip:AddLine(L.KT_OFFI_TIP, 1, 1, 1, true)
+	GameTooltip:Show()
+end)
+offBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+offBtn:Hide()
 local listArea = CreateFrame("Frame", nil, colList)
 listArea:SetPoint("TOPLEFT", 0, -4)
 listArea:SetPoint("BOTTOMRIGHT")
@@ -619,6 +635,11 @@ local function rowFrame(i)
 	return f
 end
 
+-- beim Talentwechsel mit automatisch umschalten: die Seite springt auf das neue Set
+P.OnSwitch = function()
+	local cp = P.CharDB()
+	if cp and cp.auto then state.edit = nil end
+end
 currentSet = function()
 	local cp = P.CharDB()
 	if not cp then return nil end
@@ -1161,7 +1182,24 @@ local function dragStop()
 	end
 end
 local function draw()
-	local active = T.Active()
+	local all = T.Active()
+	-- normale Tools oder (Knopf Offiziere) nur die Offiziers Tools
+	local hasOff = false
+	for _, t in ipairs(all) do if t.officer then hasOff = true break end end
+	-- von aussen geoeffnet (zb Einfuehrung): die Seite passt sich dem Tool an
+	local cur = state.sel ~= "__set" and T.Get(state.sel)
+	if cur then state.offi = cur.officer and true or nil end
+	if not hasOff then state.offi = nil end
+	local active = {}
+	for _, t in ipairs(all) do
+		if (t.officer and true or false) == (state.offi and true or false) then active[#active + 1] = t end
+	end
+	offBtn:SetShown(hasOff)
+	offBtn:SetText(L.KT_OFFI)
+	offBtn:SetActive(state.offi and true or false)
+	listArea:ClearAllPoints()
+	listArea:SetPoint("TOPLEFT", 0, hasOff and -34 or -4)
+	listArea:SetPoint("BOTTOMRIGHT")
 	if state.sel ~= "__set" then
 		local ok = false
 		for _, t in ipairs(active) do
@@ -1169,7 +1207,10 @@ local function draw()
 		end
 		if not ok then state.sel = active[1] and active[1].key or "__set" end
 	end
-	if state.sel ~= "__set" then state.last = state.sel end
+	if state.sel ~= "__set" then
+		state.last = state.sel
+		if state.offi then state.lastOffi = state.sel else state.lastNorm = state.sel end
+	end
 	headList:SetText(L.KT_TOOLS)
 	setBtn:SetText(L.KT_SETTINGS)
 	setBtn:SetActive(state.sel == "__set")

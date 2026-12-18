@@ -11,7 +11,7 @@ G.AddTexts({
 	LV_SEARCH = "Spieler oder Item", LV_ALL = "Vergaben", LV_PLAYERS = "Pro Spieler", LV_IMPORT = "Holen ...", LV_EXPORT = "Export",
 	LV_SUM = "%d Vergaben, %d Spieler, %d Raid Abende", LV_NONE = "Noch nichts gespeichert. Über Holen kannst du einen Tag aus Gargul holen oder bei den Offizieren anfordern.",
 	LV_NOGARGUL = "Gargul ist nicht geladen. Ohne Gargul gibt es nichts zum Holen und keine Warnung beim Würfeln.",
-	LV_IMPORTED = "%d Vergaben aus Gargul übernommen.", LV_DE = "entzaubert", LV_MS = "MS", LV_OS = "OS",
+	LV_IMPORTED = "Aus Gargul: %d neu, %d waren schon da.", LV_DE = "entzaubert", LV_MS = "MS", LV_OS = "OS",
 	LV_P_ROW = "%d MS, %d OS, %d Raid Abende",
 	LV_WARN = "%s hat %s schon am %s bekommen", LV_WARN_N = " (%d mal)",
 	LV_M_DE = "Als entzaubert markieren", LV_M_UNDE = "Nicht mehr entzaubert", LV_M_WINNER = "Anderer Gewinner ...", LV_M_DEL = "Löschen",
@@ -22,7 +22,8 @@ G.AddTexts({
 	LV_R_ALL = "Alle Raids", LV_R_INST = "%s, alle Abende", LV_R_PICK = "Raid wählen",
 	LV_I_ASK = "Von Offizieren anfordern ...", LV_I_RAID = "Welcher Raid?", LV_I_DAY = "Welcher Tag?",
 	LV_I_DAYS = "Alle (letzte 14 Tage)", LV_I_SENT = "Anfrage an die Offiziere geschickt: %s, %s. Was sie haben, kommt in ein paar Sekunden.",
-	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "%d Vergaben von %s übernommen.", LV_I_NONE = "Keine Antwort mit neuen Vergaben. Die anderen Offiziere brauchen mindestens Version 1.5.6.",
+	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "Von %s: %d Vergaben, %d davon neu.", LV_I_NONE = "Keine Antwort. Die anderen Offiziere brauchen mindestens Version 1.5.8 und müssen online sein.",
+	LV_I_DENY = "Anfrage von %s nicht beantwortet: sein Rang ist bei dir nicht für den Loot Verlauf freigegeben.",
 	LV_I_ANS = "%s hat den Loot Verlauf angefragt, %d Vergaben geschickt.",
 	LV_I_GARGUL = "Aus Gargul holen ...", LV_I_GDAY = "%s (%d Vergaben)", LV_I_EMPTY = "Gargul hat keine Vergaben", LV_I_NORAID = "Ohne Raid",
 }, {
@@ -30,7 +31,7 @@ G.AddTexts({
 	LV_SEARCH = "Player or item", LV_ALL = "Awards", LV_PLAYERS = "Per player", LV_IMPORT = "Get ...", LV_EXPORT = "Export",
 	LV_SUM = "%d awards, %d players, %d raid nights", LV_NONE = "Nothing saved yet. Use Get to take a day from Gargul or request it from the officers.",
 	LV_NOGARGUL = "Gargul is not loaded. Without Gargul there is nothing to take and no warning on rolls.",
-	LV_IMPORTED = "%d awards taken from Gargul.", LV_DE = "disenchanted", LV_MS = "MS", LV_OS = "OS",
+	LV_IMPORTED = "From Gargul: %d new, %d already there.", LV_DE = "disenchanted", LV_MS = "MS", LV_OS = "OS",
 	LV_P_ROW = "%d MS, %d OS, %d raid nights",
 	LV_WARN = "%s already got %s on %s", LV_WARN_N = " (%d times)",
 	LV_M_DE = "Mark as disenchanted", LV_M_UNDE = "Not disenchanted", LV_M_WINNER = "Other winner ...", LV_M_DEL = "Delete",
@@ -41,7 +42,8 @@ G.AddTexts({
 	LV_R_ALL = "All raids", LV_R_INST = "%s, all nights", LV_R_PICK = "Pick raid",
 	LV_I_ASK = "Request from officers ...", LV_I_RAID = "Which raid?", LV_I_DAY = "Which day?",
 	LV_I_DAYS = "All (last 14 days)", LV_I_SENT = "Request sent to the officers: %s, %s. What they have arrives in a few seconds.",
-	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "%d awards taken from %s.", LV_I_NONE = "No answer with new awards. The other officers need at least version 1.5.6.",
+	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "From %s: %d awards, %d of them new.", LV_I_NONE = "No answer. The other officers need at least version 1.5.8 and must be online.",
+	LV_I_DENY = "Request from %s not answered: their rank is not allowed for the loot history in your settings.",
 	LV_I_ANS = "%s requested the loot history, %d awards sent.",
 	LV_I_GARGUL = "Take from Gargul ...", LV_I_GDAY = "%s (%d awards)", LV_I_EMPTY = "Gargul has no awards", LV_I_NORAID = "No raid",
 })
@@ -144,10 +146,12 @@ function LV.Import(day, inst, since)
 	local hist = type(GargulDB) == "table" and GargulDB.AwardHistory
 	if type(hist) ~= "table" then return 0 end
 	local d = db()
-	local n = 0
+	local n, all = 0, 0
 	for _, e in pairs(hist) do
 		local t = type(e) == "table" and tonumber(e.timestamp)
-		if t and (not day or date("%Y-%m-%d", t) == day) and (not since or t >= since) and store(e, false) then
+		local hit = t and (not day or date("%Y-%m-%d", t) == day) and (not since or t >= since)
+		if hit then all = all + 1 end
+		if hit and store(e, false) then
 			n = n + 1
 			if inst and d then
 				local key = tostring(e.checksum or (e.itemID .. ":" .. tostring(e.awardedTo) .. ":" .. tostring(e.timestamp)))
@@ -162,7 +166,7 @@ function LV.Import(day, inst, since)
 		end
 	end
 	G.Changed()
-	return n
+	return n, all - n
 end
 -- Tage in Gargul mit Anzahl Vergaben, neueste zuerst
 function LV.GargulDays()
@@ -557,6 +561,7 @@ end
 function X.pickRaid(anchor, day)
 	local function go(inst)
 		print("|cffffd100Keine Zeit:|r " .. L.LV_IMPORTED:format(LV.Import(day, inst)))
+		LV.draw()
 	end
 	local m = { { head = true, text = L.LV_I_RAID } }
 	local cur = X.zoneNow()
@@ -589,6 +594,7 @@ function X.ask(day, inst)
 	if GetTime() - X.lastQ < 30 then return end
 	X.lastQ = GetTime()
 	X.any = false
+	X.want = { day = day, inst = inst }
 	lcomm.Send("Q", day .. "~" .. inst, "OFFICER", false)
 	C_Timer.After(30, function() if not X.any then print("|cffffd100Keine Zeit:|r " .. L.LV_I_NONE) end end)
 	print("|cffffd100Keine Zeit:|r " .. L.LV_I_SENT:format(inst ~= "" and inst or L.LV_R_ALL, day ~= "" and day or L.LV_I_DAYS))
@@ -637,8 +643,12 @@ function X.answer(day, inst, to)
 	local cut = time() - 14 * 86400
 	-- zuerst selbst aus Gargul nachladen, damit auch nicht importierte Vergaben mitgehen
 	if type(GargulDB) == "table" then
-		if day ~= "" then pcall(LV.Import, day, inst ~= "" and inst or nil)
-		else pcall(LV.Import, nil, nil, cut) end
+		if day ~= "" then pcall(LV.Import, day) else pcall(LV.Import, nil, nil, cut) end
+	end
+	local n = G.Call("GetNumGuildMembers") or 0
+	for i = 1, n do
+		local name = G.Call("GetGuildRosterInfo", i)
+		if type(name) == "string" and G.Short(name) == to then to = name break end
 	end
 	local batch, nights, sent = {}, {}, 0
 	local function flush()
@@ -648,8 +658,7 @@ function X.answer(day, inst, to)
 	for key, v in pairs(d.e) do
 		local nk = nightOf(v)
 		local okDay = (day == "" and (v.t or 0) >= cut) or (day ~= "" and date("%Y-%m-%d", v.t or 0) == day)
-		local okInst = inst == "" or (nk and nk:match("|(.*)$") == inst)
-		if okDay and okInst then
+		if okDay then
 			batch[#batch + 1] = X.enc(key, v)
 			sent = sent + 1
 			if nk then nights[nk] = true end
@@ -665,10 +674,27 @@ function X.answer(day, inst, to)
 			lcomm.Send("N", nk:gsub("|", "@") .. "~" .. G.to36(ni.t or 0) .. "~" .. table.concat(names, ","), "WHISPER", false, to)
 		end
 	end
-	print("|cffffd100Keine Zeit:|r " .. L.LV_I_ANS:format(to, sent))
+	print("|cffffd100Keine Zeit:|r " .. L.LV_I_ANS:format(G.Short(to), sent))
+end
+-- Raid Abend aus einer Antwort auf die eigene Sprache bringen: angefragter Raid, sonst der eigene Abend am selben Tag
+function X.mapNight(nk, t)
+	local d = db()
+	local day = nk and nk:match("^(%d%d%d%d%-%d%d%-%d%d)|") or (t and date("%Y-%m-%d", t))
+	if not day or not d then return nk end
+	if nk and d.n[nk] then return nk end
+	local w = X.want
+	if w and w.inst ~= "" and (w.day == "" and nk == nil or w.day == day) then return day .. "|" .. w.inst end
+	for k in pairs(d.n) do
+		if k:sub(1, 10) == day then return k end
+	end
+	return nk
 end
 local function onMsg(kind, payload, sender, chan)
-	if not isOfficer() or not senderOff(sender) then return end
+	if not isOfficer() then return end
+	if not senderOff(sender) then
+		if kind == "Q" then print("|cffffd100Keine Zeit:|r " .. L.LV_I_DENY:format(sender)) end
+		return
+	end
 	local me = G.RealMe and G.RealMe() or (G.Me and G.Me())
 	if sender == me then return end
 	if kind == "Q" and chan == "OFFICER" then
@@ -676,28 +702,34 @@ local function onMsg(kind, payload, sender, chan)
 		if not day or (day ~= "" and not day:match("^%d%d%d%d%-%d%d%-%d%d$")) or #inst > 60 then return end
 		C_Timer.After(2 + math.random() * 10, function() X.answer(day, inst, sender) end)
 	elseif kind == "E" and chan == "WHISPER" then
-		local n = 0
+		local n, all = 0, 0
 		for piece in payload:gmatch("[^;]+") do
 			local key, v = X.dec(piece)
-			if key and X.merge(key, v) then n = n + 1 end
+			if key then
+				all = all + 1
+				v.n = X.mapNight(v.n, v.t)
+				if X.merge(key, v) then n = n + 1 end
+			end
 		end
-		if n > 0 then
+		if all > 0 then
 			X.any = true
-			X.got[sender] = (X.got[sender] or 0) + n
-			G.Changed()
-			C_Timer.After(5, function()
-				local c = X.got[sender]
-				if c then
+			local g = X.got[sender]
+			if not g then
+				g = { 0, 0 }
+				X.got[sender] = g
+				C_Timer.After(5, function()
 					X.got[sender] = nil
-					print("|cffffd100Keine Zeit:|r " .. L.LV_I_GOT:format(c, sender))
-				end
-			end)
+					print("|cffffd100Keine Zeit:|r " .. L.LV_I_GOT:format(sender, g[1], g[2]))
+				end)
+			end
+			g[1], g[2] = g[1] + all, g[2] + n
+			if n > 0 then G.Changed() end
 		end
 	elseif kind == "N" and chan == "WHISPER" then
 		local nk, t, list = payload:match("^(%d%d%d%d%-%d%d%-%d%d@[^~]*)~(%w+)~(.*)$")
 		local d = db()
 		if not nk or not d then return end
-		nk = nk:gsub("@", "|")
+		nk = X.mapNight((nk:gsub("@", "|")))
 		local ni = d.n[nk]
 		if not ni then
 			ni = { t = G.from36(t) or time(), m = {} }
@@ -726,6 +758,7 @@ T.Register({
 	name = function() return L.LV_NAME end,
 	desc = function() return L.LV_DESC end,
 	enable = function(on) if on then hook() end end,
+	officer = true,
 	visible = function() return isOfficer() end,
 	rank = {
 		get = function() return rankSetting() end,

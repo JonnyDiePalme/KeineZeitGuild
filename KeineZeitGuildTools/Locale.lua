@@ -2,7 +2,7 @@
 local G = KeineZeitGuild
 if not G or not G.AddTexts then return end
 G.AddTexts({
-	KT_NAME = "Tools", KT_TOOLS = "Tools", KT_SETTINGS = "Einstellungen", KT_OFF_ALL = "Alle Tools sind ausgeschaltet. Unter Einstellungen wieder einschalten.",
+	KT_NAME = "Tools", KT_TOOLS = "Tools", KT_SETTINGS = "Einstellungen", KT_OFFI = "Offiziere", KT_OFFI_TIP = "Tools nur für Offiziere. Nochmals klicken geht zurück.", KT_OFF_ALL = "Alle Tools sind ausgeschaltet. Unter Einstellungen wieder einschalten.",
 	KT_SET_HEAD = "Tools ein und aus", KT_SET_TIP = "Ausgeschaltete Tools verschwinden aus der Liste und laufen nicht mehr.",
 	KT_RANK_SEE = "Sichtbar für: %s und höher", KT_RANK_ALL = "Sichtbar für: alle", KT_RANK_OFF = "Offiziere: %s und höher",
 	KT_RANK_TIP = "Minus: weniger Ränge, Plus: mehr Ränge. Nur Offiziere können das ändern, es gilt für die ganze Gilde.",
@@ -145,7 +145,7 @@ G.AddTexts({
 		},
 	},
 }, {
-	KT_NAME = "Tools", KT_TOOLS = "Tools", KT_SETTINGS = "Settings", KT_OFF_ALL = "All tools are off. Turn them on again under Settings.",
+	KT_NAME = "Tools", KT_TOOLS = "Tools", KT_SETTINGS = "Settings", KT_OFFI = "Officers", KT_OFFI_TIP = "Tools for officers only. Click again to go back.", KT_OFF_ALL = "All tools are off. Turn them on again under Settings.",
 	KT_SET_HEAD = "Tools on and off", KT_SET_TIP = "Tools that are off vanish from the list and stop running.",
 	KT_RANK_SEE = "Visible for: %s and higher", KT_RANK_ALL = "Visible for: everyone", KT_RANK_OFF = "Officers: %s and higher",
 	KT_RANK_TIP = "Minus: fewer ranks, plus: more ranks. Only officers can change this, it applies to the whole guild.",

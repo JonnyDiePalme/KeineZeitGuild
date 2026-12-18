@@ -2107,6 +2107,7 @@ T.Register({
 	icon = "Interface\\Icons\\INV_Misc_Note_01",
 	name = function() return L.BISL_NAME end,
 	desc = function() return L.BISL_DESC end,
+	officer = true,
 	visible = function() return B.IsOfficer() end,
 	rank = {
 		get = function() return B.Threshold() end,

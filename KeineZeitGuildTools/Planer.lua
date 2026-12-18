@@ -200,9 +200,21 @@ end
 P.AccDB = adb
 
 -- aktive Spezialisierung (Dual Talent). Ohne zweite Spec immer 1
+-- der Wert aus dem Wechsel Ereignis zaehlt vor der Abfrage (die meldet direkt nach dem Wechsel teils noch den alten Stand)
 function P.ActiveSpec()
-	local g = G.Call("GetActiveTalentGroup")
-	return (type(g) == "number" and g >= 1 and g <= 2) and g or 1
+	if P.curGroup then return P.curGroup end
+	local function ok(g) return type(g) == "number" and g >= 1 and g <= 2 end
+	local g = G.Call("C_SpecializationInfo.GetActiveSpecGroup")
+	if ok(g) then return g end
+	-- Forever: GetActiveTalentGroup gibt es, wirft aber einen Fehler. Dann ueber die aktive Talent Konfiguration
+	local act = G.Call("C_ClassTalents.GetActiveConfigID")
+	if type(act) == "number" then
+		for i = 1, 2 do
+			if G.Call("C_SpecializationInfo.GetCombatConfigIDForSpecGroup", i) == act then return i end
+		end
+	end
+	g = G.Call("GetActiveTalentGroup")
+	return ok(g) and g or 1
 end
 function P.NumSpecs()
 	local n = G.Call("GetNumTalentGroups")
@@ -1199,9 +1211,17 @@ lev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 		weaponAt = nil
 		if P.OnAuras then P.OnAuras() end
 	elseif event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
-		-- kommt beim Einloggen mehrfach: Punkte neu zaehlen und einmal neu zeichnen
+		if event == "ACTIVE_TALENT_GROUP_CHANGED" then
+			P.curGroup = (type(a1) == "number" and a1 >= 1 and a1 <= 2) and a1 or nil
+			if P.OnSwitch then P.OnSwitch() end
+		end
+		-- kommt beim Einloggen mehrfach: Punkte neu zaehlen und einmal neu zeichnen, kurz danach nochmals
 		if P.ClearSpec then P.ClearSpec() end
 		G.Changed()
+		C_Timer.After(1.5, function()
+			if P.ClearSpec then P.ClearSpec() end
+			G.Changed()
+		end)
 		if P.OnAuras then P.OnAuras() end
 	elseif event == "GET_ITEM_INFO_RECEIVED" then
 		-- Namen nachladen: nur neu zeichnen, wenn die Seite gerade offen ist (der zentrale Weg kommt unten dazu)

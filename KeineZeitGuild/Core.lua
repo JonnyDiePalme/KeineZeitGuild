@@ -167,6 +167,20 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.8",
+		de = {
+			"Abklingzeiten: Berufe sind zuklappbar und zeigen wie viele es sind und wie viele bereit sind",
+			"Abklingzeiten: Offline steht jetzt beim Namen, wer erreichbar ist steht oben. Kein Flüstern mehr ins Leere",
+			"Raid Consumables: Die aktive Spec wird jetzt richtig erkannt und die Seite springt beim Talentwechsel mit",
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"Cooldowns: professions can be collapsed and show how many there are and how many are ready",
+			"Cooldowns: offline is now shown next to the name, reachable players are listed first. No more whispers to offline players",
+			"Raid Consumables: the active spec is now detected correctly and the page follows a talent switch",
+			"Small improvements",
+		},
+	},
 	{ "1.5.7",
 		de = {
 			"Kleine Fehler behoben",

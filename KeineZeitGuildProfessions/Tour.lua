@@ -612,9 +612,14 @@ local function berufe()
 	if moveTo(P.tabs.cd) then click(P.tabs.cd) end
 	wait(3)
 	if row(P.listWide, "[+]") then
-		say(T("Gleiche Abklingzeiten sind zusammengefasst, zum Beispiel alle Transmutationen. Klick klappt sie auf", "Shared cooldowns are grouped, for example all transmutes. Click to open them"))
+		say(T("Die Berufe sind zugeklappt, daneben steht wie viele es gibt und wie viele bereit sind. Klick klappt auf", "Professions are collapsed, next to them you see how many there are and how many are ready. Click to open"))
 		clickRow(P.listWide, "[+]")
-		wait(3.5)
+		wait(3)
+		if row(P.listWide, "[+]") then
+			say(T("Gleiche Abklingzeiten sind zusammengefasst, zum Beispiel alle Transmutationen. Klick klappt sie auf", "Shared cooldowns are grouped, for example all transmutes. Click to open them"))
+			clickRow(P.listWide, "[+]")
+			wait(3.5)
+		end
 	end
 
 	-- Einstellungen
