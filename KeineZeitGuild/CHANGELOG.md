@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.9
+- Professions: AH prices are shared with the guild. Without Auctionator you still see prices (only scans from the last 24 hours). Can be turned off in the settings
+- Professions: price age in hours and minutes
+- Professions: columns can be dragged much further, the headers adapt. Recipe detail has an x at the top right to close it
+- Popups no longer slide away when the list is redrawn
+- Small improvements
+
 ## 1.5.8
 - Cooldowns: professions can be collapsed and show how many there are and how many are ready
 - Cooldowns: offline is now shown next to the name, reachable players are listed first. No more whispers to offline players

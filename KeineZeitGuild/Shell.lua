@@ -1510,3 +1510,24 @@ function NS.Ask(text, onYes, opt)
 	return ask
 end
 end
+
+-- Aufklapp Fenster, die an einer Listen Zeile haengen: nach dem Oeffnen an der aktuellen Stelle festmachen.
+-- Zeilen werden beim Neuzeichnen fuer andere Eintraege benutzt, das Fenster wuerde sonst mitwandern.
+-- point: "TOPLEFT" oder "TOPRIGHT" (welche Ecke fest bleibt, wenn die Groesse sich aendert)
+function NS.Pin(f, point)
+	if not f then return end
+	local function pin()
+		local p = f:GetParent() or UIParent
+		local x = point == "TOPRIGHT" and f:GetRight() or f:GetLeft()
+		local t = f:GetTop()
+		local px = point == "TOPRIGHT" and p:GetRight() or p:GetLeft()
+		local pt = p:GetTop()
+		if not (x and t and px and pt) then return false end
+		local k = p:GetEffectiveScale() / f:GetEffectiveScale()
+		f:ClearAllPoints()
+		f:SetPoint(point or "TOPLEFT", p, point or "TOPLEFT", x - px * k, t - pt * k)
+		return true
+	end
+	f:SetClampedToScreen(true)
+	if not pin() then C_Timer.After(0, pin) end
+end

@@ -1168,6 +1168,7 @@ local function openPicker(slot, cur, onPick, alts, onAlt, anchor)
 	end
 	picker:Show()
 	pickDraw()
+	if anchor and not picker.moved then G.Pin(picker) end
 end
 
 -- Plaetze, fuer die es ueberhaupt Verzauberungen gibt

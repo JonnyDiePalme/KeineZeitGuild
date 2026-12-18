@@ -1,5 +1,5 @@
 -- Keine Zeit Guild Professions: AH Preise aus anderen Addons lesen, Tastenbelegung, Knopf am Berufsfenster
--- Reihenfolge der Preise: Auctionator, Auctioneer, dann TSM. Preise bleiben auf dem eigenen Rechner.
+-- Reihenfolge der Preise: Auctionator, Auctioneer, dann TSM. Auctionator Preise werden mit der Gilde geteilt (neuester Scan gewinnt).
 local ADDON = ...
 local NS = KeineZeitGuild
 local L = NS.L
@@ -45,6 +45,7 @@ local SOURCES = {
 -- gibt es ueberhaupt ein Preis Addon
 function NS.HasPrices()
 	if NS.db.opts.prices == false then return false end
+	if NS.SharedPrices and NS.SharedPrices() then return true end
 	return (Auctionator and Auctionator.API and Auctionator.API.v1) ~= nil or (AucAdvanced and AucAdvanced.API) ~= nil or TSM_API ~= nil
 end
 
@@ -128,6 +129,15 @@ function NS.Price(itemID)
 	for _, fn in ipairs(SOURCES[NS.db.opts.priceSource or "auto"] or SOURCES.auto) do
 		price, src, age = fn(itemID)
 		if price then break end
+	end
+	-- Preis aus der Gilde, wenn kein eigener da ist oder der geteilte neuer ist
+	if NS.SharedPrice then
+		-- der geteilte Stand ist immer der neueste bekannte (eigene neuere Scans landen dort auch)
+		local gp, gage, gday = NS.SharedPrice(itemID)
+		if gp and (not price or not age or gday >= math.floor(time() / 86400) - age) then
+			if src == "Auctionator" and gp == price then age = gage
+			else price, src, age = gp, L.PRICE_GUILD, gage end
+		end
 	end
 	local v, est = NS.VendorPrice(itemID)
 	if v and (not price or v <= price) then return v, L.PRICE_VENDOR, nil, est or true end
@@ -316,3 +326,227 @@ ev:SetScript("OnEvent", function(_, event)
 	pcall(hookHosts)
 	if event == "TRADE_SKILL_SHOW" then later(shownHost()) end
 end)
+
+------------------------------------------------------------
+-- AH Preise mit der Gilde teilen
+-- Geteilt werden eigene Auctionator Preise (die haben ein Scan Datum) fuer Rezepte der Gilde und ihre Reagenzien.
+-- Gesendet wird nur, was neuer ist als der bekannte Stand, also nach einem eigenen AH Scan.
+-- Beim Einloggen fragt man einmal nach, genau einer antwortet mit dem, was neuer ist.
+------------------------------------------------------------
+do
+	local PREFIX = "KeineZeitPR"
+	local MAXN, KEEP = 6000, 30
+	local FRESH = 1440 -- geteilt wird nur, was hoechstens 24 Stunden alt ist (in Minuten)
+	local comm
+	local function today() return math.floor(time() / 86400) end
+	-- Zeit in Minuten (so passt sie kurz in die Nachricht)
+	local function nowMin() return math.floor(time() / 60) end
+	local function on() return NS.db and NS.db.opts and NS.db.opts.prices ~= false and NS.db.opts.priceShare ~= false end
+	local function store()
+		NS.db.gprice = NS.db.gprice or {}
+		return NS.db.gprice
+	end
+	local count = nil
+	local function countOf()
+		if not count then
+			count = 0
+			for _ in pairs(store()) do count = count + 1 end
+		end
+		return count
+	end
+	function NS.SharedPrices() return on() and next(store()) ~= nil end
+	function NS.SharedPrice(itemID)
+		if not on() then return nil end
+		local e = store()[itemID]
+		if not e then return nil end
+		return e[1], math.max(0, nowMin() - e[2]) / 1440, math.floor(e[2] / 1440)
+	end
+	-- Alter als Text: Minuten, Stunden und Minuten, ab einem Tag Tage
+	function NS.AgeText(days)
+		local m = math.floor((days or 0) * 1440 + 0.5)
+		if m < 60 then return L.AGE_MIN:format(m) end
+		if m < 1440 then return L.AGE_HM:format(math.floor(m / 60), m % 60) end
+		local d = math.floor(m / 1440)
+		return d == 1 and L.AGE_1D or L.AGE_D:format(d)
+	end
+
+	-- welche Items zaehlen: Ergebnisse und Reagenzien aller Rezepte der Gilde (einmal pro Sitzung, in Portionen)
+	local items, building, waiting = nil, false, {}
+	local function buildItems(done)
+		if items then return done(items) end
+		waiting[#waiting + 1] = done
+		if building then return end
+		building = true
+		local ids, seen = {}, {}
+		local function addRecipe(id) if type(id) == "number" and not seen[id] then seen[id] = true ids[#ids + 1] = id end end
+		for _, list in pairs(NS.db.all or {}) do for _, id in ipairs(list) do addRecipe(id) end end
+		for _, c in pairs(NS.Chars and NS.Chars() or {}) do
+			for _, p in pairs(c.profs or {}) do for _, id in ipairs(p.recipes or {}) do addRecipe(id) end end
+		end
+		local set, list, i = {}, {}, 1
+		local function add(x) if type(x) == "number" and x > 0 and not set[x] then set[x] = true list[#list + 1] = x end end
+		for _, item in pairs(NS.db.out or {}) do add(item) end
+		local function step()
+			if InCombatLockdown() then C_Timer.After(5, step) return end
+			for _ = 1, 60 do
+				local id = ids[i]
+				if not id then
+					items, building = list, false
+					local w = waiting
+					waiting = {}
+					for _, fn in ipairs(w) do pcall(fn, list) end
+					return
+				end
+				i = i + 1
+				local ok, mats, out = pcall(NS.RecipeMats, id)
+				if ok then
+					if type(mats) == "table" then for _, m in ipairs(mats) do add(m.id) end end
+					add(out)
+				end
+			end
+			C_Timer.After(0.05, step)
+		end
+		step()
+	end
+
+	local function enc(id, e) return NS.to36(id) .. ":" .. NS.to36(e[1]) .. ":" .. NS.to36(e[2]) end
+	-- verschicken in Paketen, to = Name des Anfragenden oder leer
+	local function send(ids, to)
+		if not comm or #ids == 0 then return end
+		local g, part = store(), {}
+		local function flush()
+			if #part > 0 then comm.Send("P", (to or "") .. "~" .. table.concat(part, ";"), "GUILD") end
+			part = {}
+		end
+		local limit = nowMin() - FRESH
+		for _, id in ipairs(ids) do
+			local e = g[id]
+			if e and e[2] >= limit then
+				part[#part + 1] = enc(id, e)
+				if #part >= 150 then flush() end
+			end
+		end
+		flush()
+	end
+
+	-- eigene Auctionator Preise pruefen: was neuer ist als bekannt, merken und schicken
+	local checking = false
+	local function check()
+		if checking or not on() or not IsInGuild() or InCombatLockdown() then return end
+		local api = Auctionator and Auctionator.API and Auctionator.API.v1
+		if not api or not api.GetAuctionAgeByItemID then return end
+		checking = true
+		buildItems(function(list)
+			local g, t, out, i = store(), today(), {}, 1
+			local ah = NS.db.lastAH
+			local ahDay = ah and math.floor(ah * 60 / 86400)
+			local function step()
+				if InCombatLockdown() then C_Timer.After(5, step) return end
+				for _ = 1, 80 do
+					local id = list[i]
+					if not id then
+						checking = false
+						if #out > 0 then send(out, "") end
+						return
+					end
+					i = i + 1
+					local p, _, age = fromAuctionator(id)
+					if p and type(age) == "number" and age >= 0 and age < KEEP then
+						local d, e = t - age, g[id]
+						-- Zeitpunkt vom Scan: der AH Besuch an diesem Tag, sonst jetzt (heute) oder Tagesmitte
+						local ts = (ahDay == d and ah) or (age == 0 and nowMin()) or (d * 1440 + 720)
+						local eDay = e and math.floor(e[2] / 1440)
+						if nowMin() - ts > FRESH then
+							-- aelter als 24 Stunden: nicht teilen
+						elseif not e or d > eDay or (d == eDay and ahDay == d and ah > e[2] and p ~= e[1]) then
+							if not e then count = countOf() + 1 end
+							g[id] = { p, ts }
+							out[#out + 1] = id
+						end
+					end
+				end
+				C_Timer.After(0.05, step)
+			end
+			step()
+		end)
+	end
+	NS.PriceShareCheck = check
+
+	local pending, answered = {}, {}
+	local function handler(kind, payload, sender)
+		if not on() then return end
+		if kind == "P" then
+			local to, body = payload:match("^([^~]*)~(.*)$")
+			if not body then return end
+			if to ~= "" then pending[to] = nil end
+			local g, t, n = store(), nowMin(), 0
+			for a, b, c in body:gmatch("(%w+):(%w+):(%w+)") do
+				local id, p, d = tonumber(a, 36), tonumber(b, 36), tonumber(c, 36)
+				if id and p and d and id > 0 and id < 1000000 and p > 0 and p < 10000000000 and d >= t - FRESH and d <= t + 60 then
+					local e = g[id]
+					if not e then
+						if countOf() < MAXN then
+							g[id] = { p, d }
+							count = count + 1
+							n = n + 1
+						end
+					elseif d > e[2] or (d == e[2] and p ~= e[1]) then
+						g[id] = { p, d }
+						n = n + 1
+					end
+				end
+			end
+			if n > 0 and NS.Later then NS.Later("gprice", 3, function() if NS.Changed then NS.Changed() end end) end
+		elseif kind == "Q" then
+			-- Q: neuester Tag und Anzahl beim Anfragenden. Nur schicken, was neuer ist
+			local a, b = payload:match("^(%w+)~(%w+)$")
+			local maxDay, n = tonumber(a or "", 36), tonumber(b or "", 36)
+			if not maxDay or not n then return end
+			if answered[sender] and GetTime() - answered[sender] < 300 then return end
+			local ids, limit = {}, nowMin() - FRESH
+			for id, e in pairs(store()) do
+				if e[2] >= limit and (n == 0 or e[2] > maxDay) then ids[#ids + 1] = id end
+			end
+			if #ids == 0 then return end
+			pending[sender] = true
+			C_Timer.After(2 + math.random() * 12, function()
+				if not pending[sender] or InCombatLockdown() then return end
+				pending[sender] = nil
+				answered[sender] = GetTime()
+				send(ids, sender)
+			end)
+		end
+	end
+
+	local function ask()
+		if not on() or not comm or not IsInGuild() then return end
+		local maxDay = 0
+		for _, e in pairs(store()) do if e[2] > maxDay then maxDay = e[2] end end
+		comm.Send("Q", NS.to36(maxDay) .. "~" .. NS.to36(countOf()), "GUILD", true)
+	end
+
+	local pev = CreateFrame("Frame")
+	pev:RegisterEvent("PLAYER_LOGIN")
+	pcall(pev.RegisterEvent, pev, "AUCTION_HOUSE_CLOSED")
+	pev:SetScript("OnEvent", function(_, event)
+		if event == "PLAYER_LOGIN" then
+			if NS.NewComm then comm = NS.NewComm(PREFIX, handler) end
+			-- alte Preise weg
+			C_Timer.After(20, function()
+				if not NS.db then return end
+				local g, t = store(), today()
+				for id, e in pairs(g) do
+					if type(e) ~= "table" or not e[2] or e[2] <= (t - KEEP) * 1440 then g[id] = nil end
+				end
+				count = nil
+			end)
+			C_Timer.After(60, ask)
+			C_Timer.After(180, check)
+			C_Timer.NewTicker(600, check)
+		else
+			-- nach dem AH: Zeitpunkt merken, kurz warten, bis Auctionator fertig gespeichert hat
+			if NS.db then NS.db.lastAH = nowMin() end
+			C_Timer.After(5, check)
+		end
+	end)
+end

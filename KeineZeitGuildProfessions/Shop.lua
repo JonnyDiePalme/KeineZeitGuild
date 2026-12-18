@@ -1721,6 +1721,7 @@ function GC.Menu(anchor, names, cur, pick)
 	gcMenu:SetFrameLevel((shop:GetFrameLevel() or 1) + 50)
 	gcMenu:Show()
 	gcMenu:Raise()
+	NS.Pin(gcMenu)
 end
 -- das + hinter dem Namen: Klick waehlt, Rechtsklick vergisst, was er schon bekommen hat
 function GC.PlusBtn(r, kind, key, names)

@@ -1040,6 +1040,7 @@ local function openSpecMenu(anchor, which)
 	specMenu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
 	specMenu.closedAt = nil
 	specMenu:Show()
+	G.Pin(specMenu)
 end
 
 ------------------------------------------------------------

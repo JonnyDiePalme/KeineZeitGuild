@@ -248,6 +248,7 @@ local function openMenu(entries, anchor)
 	menu:ClearAllPoints()
 	menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
 	menu:Show()
+	G.Pin(menu)
 end
 Share.Menu = openMenu
 

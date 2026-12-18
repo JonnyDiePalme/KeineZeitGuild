@@ -88,11 +88,16 @@ checks[#checks + 1] = check(left, "OPT_PROFBTN", 8, -90, function() return opts(
 	if NS.AttachProfButton then NS.AttachProfButton() end
 end)
 checks[#checks + 1] = check(left, "OPT_PRICES", 8, -112, function() return opts().prices ~= false end, function(v) opts().prices = v end)
-label(left, "OPT_PRICE_SRC", 10, -142)
+checks[#checks + 1] = check(left, "OPT_PSHARE", 8, -134, function() return opts().priceShare ~= false end, function(v)
+	opts().priceShare = v
+	if v and NS.PriceShareCheck then NS.PriceShareCheck() end
+	NS.Changed()
+end, "OPT_PSHARE_TIP")
+label(left, "OPT_PRICE_SRC", 10, -164)
 local srcBtns = {}
 for i, key in ipairs({ "auto", "auctionator", "tsm" }) do
 	local b = NS.MakeToggle(left, 112)
-	b:SetPoint("TOPLEFT", 10 + (i - 1) * 116, -158)
+	b:SetPoint("TOPLEFT", 10 + (i - 1) * 116, -180)
 	b:SetScript("OnClick", function()
 		opts().priceSource = key ~= "auto" and key or nil
 		NS.Changed()
@@ -100,11 +105,11 @@ for i, key in ipairs({ "auto", "auctionator", "tsm" }) do
 	srcBtns[key] = b
 end
 
-label(left, "OPT_SORT", 10, -190)
+label(left, "OPT_SORT", 10, -212)
 local sortBtns = {}
 for i, key in ipairs({ "guild", "name" }) do
 	local b = NS.MakeToggle(left, 170)
-	b:SetPoint("TOPLEFT", 10 + (i - 1) * 174, -206)
+	b:SetPoint("TOPLEFT", 10 + (i - 1) * 174, -228)
 	b:SetScript("OnClick", function()
 		opts().defSort = key
 		NS.Changed()
@@ -112,9 +117,9 @@ for i, key in ipairs({ "guild", "name" }) do
 	sortBtns[key] = b
 end
 
-label(left, "OPT_WHISPER", 10, -238)
+label(left, "OPT_WHISPER", 10, -260)
 local wBg, wBox = NS.EditBox(left, LEFT_W - 20)
-wBg:SetPoint("TOPLEFT", 10, -254)
+wBg:SetPoint("TOPLEFT", 10, -276)
 wBox:SetScript("OnTextChanged", function(self, user)
 	if not user then return end
 	local t = self:GetText() or ""

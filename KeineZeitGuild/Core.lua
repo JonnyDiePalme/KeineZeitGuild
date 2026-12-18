@@ -167,6 +167,22 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.5.9",
+		de = {
+			"Berufe: AH Preise werden mit der Gilde geteilt. Wer kein Auctionator hat, sieht trotzdem Preise (nur Scans der letzten 24 Stunden). Abschaltbar in den Einstellungen",
+			"Berufe: Alter der Preise in Stunden und Minuten",
+			"Berufe: Spalten lassen sich viel weiter ziehen, die Kopfzeilen passen sich an. Rezept Detail hat oben rechts ein x zum Schliessen",
+			"Aufklapp Fenster rutschen nicht mehr weg, wenn die Liste neu gezeichnet wird",
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"Professions: AH prices are shared with the guild. Without Auctionator you still see prices (only scans from the last 24 hours). Can be turned off in the settings",
+			"Professions: price age in hours and minutes",
+			"Professions: columns can be dragged much further, the headers adapt. Recipe detail has an x at the top right to close it",
+			"Popups no longer slide away when the list is redrawn",
+			"Small improvements",
+		},
+	},
 	{ "1.5.8",
 		de = {
 			"Abklingzeiten: Berufe sind zuklappbar und zeigen wie viele es sind und wie viele bereit sind",

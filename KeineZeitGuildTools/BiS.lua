@@ -237,6 +237,7 @@ local function officersOnline()
 	end
 	return out
 end
+B.OfficersOnline = officersOnline
 local function rosterName(short)
 	local n = G.Call("GetNumGuildMembers") or 0
 	for i = 1, n do

@@ -669,6 +669,7 @@ local function openMenu(entries, anchor)
 		menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s, cy / s)
 	end
 	menu:Show()
+	if anchor then G.Pin(menu, "TOPRIGHT") end
 end
 
 -- Name und Zahl abfragen: eigenes Fenster (kein StaticPopup, siehe G.Ask)

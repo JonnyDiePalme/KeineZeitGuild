@@ -202,6 +202,37 @@ local filterBg, filterBox = editBox(win, 150, true)
 local filterLabel = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 filterLabel:SetPoint("RIGHT", filterBg, "LEFT", -4, 0)
 
+-- Kopfzeile einer Spalte: Ueberschrift links, Feld rechts. Wird die Spalte schmal, faellt zuerst die
+-- Beschriftung ("Suchen", "Skill ab") weg, dann wird das Feld schmaler, zuletzt die Ueberschrift mit ... gekuerzt
+local function fitHead(col, head, label, bg, defW, minW)
+	local cw = col:GetWidth() or 0
+	if cw <= 0 then return end
+	head:SetWidth(0)
+	local hw, lw = head:GetStringWidth() or 0, label:GetStringWidth() or 0
+	local room = cw - hw - 10
+	local bw = defW
+	local showLabel = room >= defW + lw + 6
+	if not showLabel then bw = math.max(minW, math.min(defW, room)) end
+	bg:SetWidth(bw)
+	label:SetShown(showLabel)
+	head:SetWordWrap(false)
+	if hw > cw - bw - 10 then head:SetWidth(math.max(30, cw - bw - 10)) end
+end
+local function fitHeads()
+	headMid:SetWidth(0)
+	headRight:SetWidth(0)
+	if state.tab ~= "prof" and state.tab ~= "search" then
+		filterBg:SetWidth(150)
+		return
+	end
+	if state.tab == "prof" then
+		fitHead(colMid, headMid, skillLabel, skillBg, 56, 40)
+		fitHead(colRight, headRight, filterLabel, filterBg, 150, 60)
+	else
+		fitHead(colMid, headMid, filterLabel, filterBg, 150, 60)
+	end
+end
+
 local loading = false
 skillBox:SetScript("OnTextChanged", function(self)
 	self.clear:SetShown((self:GetText() or "") ~= "")
@@ -372,7 +403,9 @@ layout = function()
 	if not on then state.profOpen = nil end
 	local opts = NS.db and NS.db.opts or {}
 	-- Breite der Berufsliste: selbst gezogen (gemerkt) oder Standard
-	local COL1 = profSmall() and COL_SMALL or math.max(150, math.min(320, tonumber(opts.colProf) or COL1))
+	-- gezogen darf sie viel breiter werden, solange rechts noch etwas Platz bleibt
+	local col1Max = math.max(100, w - 8 - LEFT - 12 - 90 - 120 - (on and (DETAIL_W + 4) or 0))
+	local COL1 = profSmall() and COL_SMALL or math.max(100, math.min(col1Max, tonumber(opts.colProf) or COL1))
 	local search = state.tab == "search"
 	-- Platz fuer alles rechts von der Berufsliste, ohne die Abstaende zwischen den Spalten
 	local rest = w - 8 - LEFT - COL1 - 4 - 4 - (on and 4 or 0)
@@ -382,28 +415,31 @@ layout = function()
 		local who = math.max(200, math.min(260, math.floor(rest * 0.30)))
 		local free = rest - who
 		detailW = on and math.max(DETAIL_W, math.floor(free * 0.45)) or 0
-		-- selbst gezogen: Rezepte bleiben mindestens 200, "Wer kann das" mindestens 160
+		-- selbst gezogen: Rezepte bleiben mindestens 120, "Wer kann das" mindestens 90
 		if on and tonumber(opts.colDetail) then
-			detailW = math.max(DETAIL_W, math.min(tonumber(opts.colDetail), rest - 200 - 160))
+			detailW = math.max(DETAIL_W, math.min(tonumber(opts.colDetail), rest - 120 - 90))
 		end
 		mid = free - detailW
 		if tonumber(opts.colMidS) then
-			mid = math.max(200, math.min(tonumber(opts.colMidS), rest - detailW - 160))
+			mid = math.max(120, math.min(tonumber(opts.colMidS), rest - detailW - 90))
 		end
-		mid = math.max(200, math.min(mid, rest - detailW - 160))
+		mid = math.max(120, math.min(mid, rest - detailW - 90))
 	else
 		-- Berufe: Spieler schmal, Rezepte breit, das Detail waechst mit
 		detailW = on and math.max(DETAIL_W, math.floor(rest * 0.34)) or 0
-		-- Detail selbst gezogen: Spieler bleiben mindestens 160, Rezepte mindestens 220
+		-- Detail selbst gezogen: Spieler bleiben mindestens 90, Rezepte mindestens 120
 		if on and tonumber(opts.colDetail) then
-			detailW = math.max(DETAIL_W, math.min(tonumber(opts.colDetail), rest - 160 - 220))
+			detailW = math.max(DETAIL_W, math.min(tonumber(opts.colDetail), rest - 90 - 120))
 		end
 		mid = on and math.max(220, math.floor(rest * 0.27)) or math.floor(rest * 0.42)
-		-- selbst gezogen: gemerkte Breite, rechts bleiben immer mindestens 220 fuer die Rezepte
+		-- selbst gezogen: gemerkte Breite, rechts bleiben immer mindestens 120 fuer die Rezepte
 		if tonumber(opts.colMid) then
-			mid = math.max(160, math.min(tonumber(opts.colMid), rest - detailW - 220))
+			mid = math.max(90, math.min(tonumber(opts.colMid), rest - detailW - 120))
 		end
 	end
+	-- nichts darf ueber den Rand: Detail und mittlere Spalte notfalls kleiner (Rezepte bzw "Wer kann das" behalten etwas Platz)
+	if on then detailW = math.max(DETAIL_W, math.min(detailW, rest - 90 - 120)) end
+	mid = math.max(90, math.min(mid, rest - detailW - (search and 90 or 120)))
 	local reserve = on and (detailW + 4) or 0
 	colProf:ClearAllPoints()
 	colProf:SetPoint("TOPLEFT", LEFT, -TOP)
@@ -423,6 +459,7 @@ layout = function()
 	colWide:SetPoint("TOPLEFT", LEFT, state.tab == "mem" and -TOP or -68)
 	colWide:SetPoint("BOTTOMRIGHT", -8, BOTTOM)
 	if NS.DetailFrame then NS.DetailFrame:SetWidth(math.max(DETAIL_W, detailW)) end
+	if fitHeads then fitHeads() end
 end
 
 ------------------------------------------------------------
@@ -448,8 +485,16 @@ splitDetail:Hide()
 local headDetail = detail:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 headDetail:SetPoint("BOTTOMLEFT", detail, "TOPLEFT", 2, 8)
 
+-- x oben rechts: macht das Detail zu, wie nochmal aufs Rezept klicken
+local dClose = NS.MakeClose(detail)
+dClose:SetPoint("TOPRIGHT", 2, 2)
+dClose:SetScript("OnClick", function()
+	state.recipe = nil
+	wipe(history)
+	refresh()
+end)
 local dBack = NS.MakeButton(detail, 60, 18)
-dBack:SetPoint("TOPRIGHT", -8, -8)
+dBack:SetPoint("TOPRIGHT", -30, -8)
 dBack:SetScript("OnClick", function()
 	local h = table.remove(history)
 	if h then
@@ -609,6 +654,7 @@ local function showTrainerMenu(anchor)
 	tmenu:ClearAllPoints()
 	tmenu:SetPoint("TOPLEFT", anchor, "BOTTOMRIGHT", 4, -2)
 	tmenu:Show()
+	NS.Pin(tmenu)
 end
 local dTrainer = CreateFrame("Frame", nil, detail)
 dTrainer:SetSize(20, 20)
@@ -1115,7 +1161,7 @@ local function showDetail()
 	dBack:SetText(L.BACK)
 	dBack:SetShown(#history > 0)
 	dTrainer:ClearAllPoints()
-	if #history > 0 then dTrainer:SetPoint("RIGHT", dBack, "LEFT", -6, 0) else dTrainer:SetPoint("TOPRIGHT", -10, -10) end
+	if #history > 0 then dTrainer:SetPoint("RIGHT", dBack, "LEFT", -6, 0) else dTrainer:SetPoint("TOPRIGHT", -32, -10) end
 	dTrainer:SetShown(NS.IsTrainer and NS.IsTrainer(id) or false)
 	-- Zeilen aufbauen: Material, darunter klein und eingerueckt das, woraus es hergestellt wird
 	local rows = {}
@@ -1168,7 +1214,7 @@ local function showDetail()
 		costLines[1] = L.COST_MAT:format(NS.Money(total)) .. "   " .. L.COST_MISSING:format(NS.Money(missing))
 		local outPrice = outputID and NS.Price(outputID)
 		local line2 = outPrice and L.COST_RESULT:format(NS.Money(outPrice * (qMin or 1) * count)) or ""
-		local src = srcName and (srcName .. (srcAge and (", " .. L.COST_AGE:format(srcAge)) or "")) or nil
+		local src = srcName and (srcName .. (srcAge and (", " .. L.COST_AGE:format(NS.AgeText(srcAge))) or "")) or nil
 		if noPrice > 0 then src = (src and (src .. ", ") or "") .. L.COST_NOPRICE:format(noPrice) end
 		if src then line2 = line2 .. (line2 ~= "" and "   " or "") .. "|cff808080" .. src .. "|r" end
 		if line2 ~= "" then costLines[2] = line2 end
@@ -2579,6 +2625,7 @@ function NS.ToggleGuildPop(anchor, name, mode)
 	gpop:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -2)
 	gpop:Show()
 	drawGuildPop()
+	NS.Pin(gpop, "TOPRIGHT")
 end
 end -- Freigabe pro Gilde
 local function drawMembers()
@@ -2981,10 +3028,8 @@ local function drawAll()
 		drawSearchTab()
 		drawFilterMenu()
 	end
-	-- schmale Spalte (zb in OneForAll mit offenem Detail): "Suchen" weglassen, sonst steht es ueber der Ueberschrift
-	local col, head = state.tab == "prof" and colRight or colMid, state.tab == "prof" and headRight or headMid
-	local need = (head:GetStringWidth() or 0) + (filterLabel:GetStringWidth() or 0) + (filterBg:GetWidth() or 0) + 16
-	filterLabel:SetShown(need <= (col:GetWidth() or 0))
+	-- schmale Spalte: Beschriftung weg, Feld schmaler, Ueberschrift gekuerzt (nichts ueberlappt)
+	fitHeads()
 	showDetail()
 end
 
