@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+- Professions: the player list starts with All. By default everyone is marked, click turns all on or off, shift click adds or removes single players
+- The Search tab is now called Find recipe
+
 ## 1.6.0
 - Raid Consumables: stacking rules now come from WowSims only. Learning in game and sharing with the guild are gone, learned rules are deleted
 - WowSims data updated

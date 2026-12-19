@@ -3,10 +3,10 @@ local NS = KeineZeitGuild
 
 local de = {
 	TITLE = "Keine Zeit Gilde",
-	TAB_PROF = "Berufe", TAB_SEARCH = "Suche", TAB_CD = "Abklingzeiten", TAB_MEM = "Mitglieder",
+	TAB_PROF = "Berufe", TAB_SEARCH = "Suche Rezept", TAB_CD = "Abklingzeiten", TAB_MEM = "Mitglieder",
 	TAB_MEM_TIP = "Alle Gildies nach Main sortiert, mit ihren Berufen. Twinks stehen eingerückt darunter.",
 	MEMBERS = "Mitglieder", MEM_NONE = "Noch keine Mitglieder bekannt.", CLICK_MEMBER = "Klick: seine Berufe und Rezepte zeigen", RCLICK_MEMBER = "Rechtsklick: anflüstern, einladen oder alle Rezepte einsehen", RCLICK_MINE = "Rechtsklick: alle Rezepte einsehen", MENU_WHISPER = "Anflüstern", MENU_INVITE = "In Gruppe einladen", MENU_RECIPES = "Rezepte einsehen",
-	PL_ONLY = "Nur %s", PL_CLEAR_TIP = "Klick: wieder alle zeigen. Der Knopf Berufe unten macht das auch.", PL_ALL = "Alle Chars", PL_ALL_TIP = "Rezepte von allen Chars dieses Spielers zusammen", PL_TWINKS = "Twinks",
+	PL_ONLY = "Nur %s", PL_CLEAR_TIP = "Klick: wieder alle zeigen. Der Knopf Berufe unten macht das auch.", PL_ALL = "Alle Chars", PL_ALL_TIP = "Rezepte von allen Chars dieses Spielers zusammen", ALL_MARK = "Alle", ALL_MARK_TIP = "Klick: alle an oder alle aus. Shift Klick auf einen Spieler nimmt ihn dazu oder raus.", SHIFT_MARK = "Shift Klick: dazu nehmen oder raus", PL_TWINKS = "Twinks",
 	PL_WHISPER = "%s anflüstern", PL_WHISPER_TIP = "Flüstert %s mit deinem Text und dem Rezept an. Ist jemand vom Spieler online, geht es an diesen Char.", CLICK_PROF = "Klick: genau diesen Beruf zeigen",
 	TAB_PROF_TIP = "Beruf wählen, dann Spieler, dann seine Rezepte.",
 	TAB_SEARCH_TIP = "Beruf wählen, dann Rezept, dann wer es kann.",
@@ -134,10 +134,10 @@ local de = {
 }
 local en = {
 	TITLE = "Keine Zeit Guild",
-	TAB_PROF = "Professions", TAB_SEARCH = "Search", TAB_CD = "Cooldowns", TAB_MEM = "Members",
+	TAB_PROF = "Professions", TAB_SEARCH = "Find recipe", TAB_CD = "Cooldowns", TAB_MEM = "Members",
 	TAB_MEM_TIP = "All guildies sorted by main, with their professions. Alts are indented below.",
 	MEMBERS = "Members", MEM_NONE = "No members known yet.", CLICK_MEMBER = "Click: show their professions and recipes", RCLICK_MEMBER = "Right click: whisper, invite or view all recipes", RCLICK_MINE = "Right click: view all recipes", MENU_WHISPER = "Whisper", MENU_INVITE = "Invite to group", MENU_RECIPES = "View recipes",
-	PL_ONLY = "Only %s", PL_CLEAR_TIP = "Click: show everyone again. The Professions button at the bottom does the same.", PL_ALL = "All chars", PL_ALL_TIP = "Recipes of all chars of this player together", PL_TWINKS = "Alts",
+	PL_ONLY = "Only %s", PL_CLEAR_TIP = "Click: show everyone again. The Professions button at the bottom does the same.", PL_ALL = "All chars", PL_ALL_TIP = "Recipes of all chars of this player together", ALL_MARK = "All", ALL_MARK_TIP = "Click: all on or all off. Shift click on a player adds or removes them.", SHIFT_MARK = "Shift click: add or remove", PL_TWINKS = "Alts",
 	PL_WHISPER = "Whisper %s", PL_WHISPER_TIP = "Whispers %s with your text and the recipe. If someone of the player is online, it goes to that char.", CLICK_PROF = "Click: show exactly this profession",
 	TAB_PROF_TIP = "Pick a profession, then a player, then their recipes.",
 	TAB_SEARCH_TIP = "Pick a profession, then a recipe, then who can craft it.",
@@ -280,7 +280,7 @@ local helpDE = {
 		"[Skill ab]: Zahl eintippen, zb 250, dann siehst du nur Spieler ab diesem Skill.",
 		"[Suchen]: filtert die Rezepte. Das kleine x leert das Feld. Die Suche wird pro Beruf gemerkt.",
 		"Klick auf ein Rezept zeigt es rechts mit Material, Kosten und der Liste [Wer kann das]." },
-	{ img = "suche", "Reiter Suche: erst das Rezept, dann wer es kann",
+	{ img = "suche", "Reiter Suche Rezept: erst das Rezept, dann wer es kann",
 		"Links den [Beruf], daneben alle [Rezepte] des Berufs, dann [Wer kann das], ganz rechts das Rezept mit Material.",
 		"Graue Rezepte kann in der Gilde noch keiner. Die Zahl rechts sagt, wie viele es können.",
 		"Der blaue Balken [Filter und Sortierung]: nur was die Gilde kann, Sortierung, Typ wie Waffe oder Rüstung.",
@@ -365,7 +365,7 @@ local helpEN = {
 		"[Skill from]: type a number, e.g. 250, to only see players from that skill.",
 		"[Search]: filters the recipes. The small x clears the field. The search is remembered per profession.",
 		"Clicking a recipe shows it on the right with materials, cost and the list [Who can craft it]." },
-	{ img = "suche", "Search tab: first the recipe, then who can craft it",
+	{ img = "suche", "Find recipe tab: first the recipe, then who can craft it",
 		"[Profession] on the left, then all [recipes], then [Who can craft it], and the recipe with materials on the far right.",
 		"Grey recipes are not known by anyone in the guild yet. The number on the right says how many know it.",
 		"The blue bar [Filter and sorting]: only what the guild can craft, sorting, type such as weapon or armor.",

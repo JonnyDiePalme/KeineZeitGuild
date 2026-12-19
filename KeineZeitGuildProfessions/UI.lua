@@ -826,6 +826,8 @@ end
 -- Links nur seine Berufe (Main zuerst, dann was nur Twinks haben), Mitte nur seine Chars mit "Alle Chars" oben
 ------------------------------------------------------------
 local ALL_CHARS = "\1all"
+-- mehrere Spieler markiert (Shift Klick), die Namen stehen in state.marks
+local MULTI = "\1multi"
 local function firstName(n) return (n:match("^(%S+)")) or n end
 -- alle Chars desselben Spielers (gleicher Besitzer), eigene: alle eigenen
 local function playerChars(name, mine)
@@ -1724,7 +1726,7 @@ local function drawProfTab()
 			if NS.HasSpec(c, spec) then only[#only + 1] = c end
 		end
 		chars = only
-		if state.char and state.char ~= ALL_CHARS then
+		if state.char and state.char ~= ALL_CHARS and state.char ~= MULTI then
 			local keep = false
 			for _, c in ipairs(chars) do if c.name == state.char then keep = true end end
 			if not keep then state.char = nil end
@@ -1745,23 +1747,23 @@ local function drawProfTab()
 		chars = only
 		if #chars == 1 then
 			state.char = chars[1].name
-		elseif state.char ~= ALL_CHARS and not pl.set[state.char or ""] then
+		elseif state.char ~= ALL_CHARS and state.char ~= MULTI and not pl.set[state.char or ""] then
 			state.char = ALL_CHARS
 		end
-	elseif state.char == ALL_CHARS then
-		state.char = nil
 	end
-	if not state.char and chars[1] then
-		for _, c in ipairs(chars) do
-			if c.name == NS.Me() then state.char = c.name break end
-		end
-		state.char = state.char or chars[1].name
+	-- ohne Auswahl: alle markiert
+	if not state.char then state.char = ALL_CHARS end
+	if state.char ~= MULTI then state.marks = nil end
+	local function marked(name)
+		if state.char == ALL_CHARS then return true end
+		if state.char == MULTI then return state.marks and state.marks[name] or false end
+		return state.char == name
 	end
 	local rows = {}
 	if pl then rows[#rows + 1] = { notice = L.PL_ONLY:format(pl.main), player = true } end
 	if minSkill then rows[#rows + 1] = { notice = L.FILTERED_SKILL:format(minSkill) } end
 	if spec then rows[#rows + 1] = { notice = L.SPEC_ONLY:format(NS.SpecName(spec)), spec = true } end
-	if pl and #chars > 1 then rows[#rows + 1] = { all = true, name = L.PL_ALL, rank = chars[1].rank, addon = true } end
+	if #chars > 1 then rows[#rows + 1] = { all = true, name = pl and L.PL_ALL or L.ALL_MARK, rank = chars[1].rank, addon = true } end
 	for _, c in ipairs(chars) do rows[#rows + 1] = c end
 	local selected
 	listMid:Set(#rows, function(r, i)
@@ -1802,19 +1804,22 @@ local function drawProfTab()
 			-- alle Chars des Spielers zusammen
 			r.text:SetText(c.name)
 			r.text:SetTextColor(1, 0.82, 0)
-			r.right:SetText(tostring(c.rank))
+			r.right:SetText(pl and tostring(c.rank) or "")
 			r.right:SetTextColor(1, 1, 1)
-			if state.char == ALL_CHARS then
-				r.sel:Show()
-				selected = c
-			end
+			if state.char == ALL_CHARS then r.sel:Show() end
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				GameTooltip:AddLine(L.PL_ALL_TIP, 1, 1, 1, true)
+				GameTooltip:AddLine(pl and L.PL_ALL_TIP or L.ALL_MARK_TIP, 1, 1, 1, true)
 				GameTooltip:Show()
 			end)
+			-- alle an, oder wenn schon alle an: alle aus
 			r:SetScript("OnClick", function()
-				state.char = ALL_CHARS
+				if state.char == ALL_CHARS then
+					state.char, state.marks = MULTI, {}
+				else
+					state.char, state.marks = ALL_CHARS, nil
+				end
+				state.recipe = nil
 				refresh()
 			end)
 			return
@@ -1832,10 +1837,8 @@ local function drawProfTab()
 			r.right:SetText(L.NO_ADDON)
 			r.right:SetTextColor(0.55, 0.55, 0.55)
 		end
-		if state.char == c.name then
-			r.sel:Show()
-			selected = c
-		end
+		if marked(c.name) then r.sel:Show() end
+		if state.char == c.name then selected = c end
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:AddLine(c.name, classColor(c.class))
@@ -1845,28 +1848,52 @@ local function drawProfTab()
 			if kind == "twink" then GameTooltip:AddLine(L.ON_CHAR:format(on), BLUE[1], BLUE[2], BLUE[3]) end
 			if not c.addon then GameTooltip:AddLine(L.NO_RECIPES_NOADDON, 0.7, 0.7, 0.7, true) end
 			if c.ext then GameTooltip:AddLine(L.EXT_OXM:format(date("%d.%m.%Y", c.updated or 0)), 0.6, 0.6, 0.6, true) end
+			if #chars > 1 then GameTooltip:AddLine(L.SHIFT_MARK, 0.5, 0.8, 1) end
 			GameTooltip:Show()
 		end)
 		r:SetScript("OnClick", function()
-			state.char = c.name
+			if IsShiftKeyDown() and #chars > 1 then
+				-- Shift: diesen Spieler dazu nehmen oder raus, die anderen bleiben
+				local set = {}
+				if state.char == ALL_CHARS then
+					for _, x in ipairs(chars) do set[x.name] = true end
+				elseif state.char == MULTI then
+					for n in pairs(state.marks or {}) do set[n] = true end
+				elseif state.char then
+					set[state.char] = true
+				end
+				set[c.name] = not set[c.name] or nil
+				local all = true
+				for _, x in ipairs(chars) do if not set[x.name] then all = false break end end
+				if all then state.char, state.marks = ALL_CHARS, nil
+				else state.char, state.marks = MULTI, set end
+			else
+				state.char, state.marks = c.name, nil
+			end
 			refresh()
 		end)
 	end, "")
 	local filter = state.filter.prof[line]
 	local recRows, emptyText = {}, L.PICK_CHAR
-	if selected and selected.all then
-		-- Rezepte aller Chars zusammen, doppelte nur einmal
-		local ids, seen = {}, {}
+	if state.char == ALL_CHARS or state.char == MULTI then
+		-- Rezepte aller markierten Chars zusammen, doppelte nur einmal
+		local ids, seen, n = {}, {}, 0
 		for _, c in ipairs(chars) do
-			for _, id in ipairs(NS.RecipesOf(c.name, line)) do
-				if not seen[id] then
-					seen[id] = true
-					ids[#ids + 1] = id
+			if marked(c.name) then
+				n = n + 1
+				for _, id in ipairs(NS.RecipesOf(c.name, line)) do
+					if not seen[id] then
+						seen[id] = true
+						ids[#ids + 1] = id
+					end
 				end
 			end
 		end
-		recRows = recipeRows(NS.OnlySpec(ids, spec), filter)
-		emptyText = L.NO_RECIPES
+		if n > 0 then
+			selected = { all = true }
+			recRows = recipeRows(NS.OnlySpec(ids, spec), filter)
+			emptyText = L.NO_RECIPES
+		end
 	elseif selected then
 		recRows = recipeRows(NS.OnlySpec(NS.RecipesOf(selected.name, line), spec), filter)
 		emptyText = (not selected.addon) and L.NO_RECIPES_NOADDON or L.NO_RECIPES

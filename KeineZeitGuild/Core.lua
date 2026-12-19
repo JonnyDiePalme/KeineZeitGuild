@@ -167,6 +167,16 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.1",
+		de = {
+			"Berufe: Oben in der Spielerliste steht Alle. Standard sind alle markiert, Klick schaltet alle an oder aus, Shift Klick nimmt einzelne Spieler dazu oder raus",
+			"Der Reiter Suche heisst jetzt Suche Rezept",
+		},
+		en = {
+			"Professions: the player list starts with All. By default everyone is marked, click turns all on or off, shift click adds or removes single players",
+			"The Search tab is now called Find recipe",
+		},
+	},
 	{ "1.6.0",
 		de = {
 			"Raid Consumables: Stapelregeln kommen nur noch aus WowSims. Das Lernen im Spiel und das Teilen mit der Gilde sind weg, Gelerntes wird gelöscht",
