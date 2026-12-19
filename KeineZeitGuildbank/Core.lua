@@ -264,7 +264,7 @@ function receive(kind, sender, payload, chan)
 		GB.gotAck = true
 		return
 	end
-	if kind == "B" or kind == "L" or kind == "O" then GB.gotData = true end
+	if kind == "B" or kind == "M" or kind == "O" then GB.gotData = true end
 	local mine = GB.BankOf(g)
 	local myBank = (mine and mine.guild == g and not mine.test) and mine.updated or 0
 	if kind == "H" then
@@ -496,6 +496,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
 						t["Demo Gilde"], t["Demo Guild"] = nil, nil
 					end
 				end,
+				-- 4 (1.6.2): Verlauf aufraeumen, beim Abgleich kamen Fenster mehrfach dazu
+				function() if GB.MigrateLog then GB.MigrateLog() end end,
 			}
 			db.schema = db.schema or 0
 			for v = db.schema + 1, #MIGRATIONS do

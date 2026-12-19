@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.2
+- Guild bank: click an item to see its history on the right with in, out and adjustment
+- Guild bank: duplicate history entries are cleaned up once and no longer added
+- Professions: click H to see the vendors for a recipe, the nearest one is marked
+- Professions: learned vendors are shared with the guild
+- Small improvements
+
 ## 1.6.1
 - Professions: the player list starts with All. By default everyone is marked, click turns all on or off, shift click adds or removes single players
 - The Search tab is now called Find recipe

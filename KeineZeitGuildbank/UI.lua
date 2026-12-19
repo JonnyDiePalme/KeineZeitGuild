@@ -43,9 +43,18 @@ colTabs:SetWidth(COL1)
 colItems:SetPoint("TOPLEFT", colTabs, "TOPRIGHT", 4, 0)
 colItems:SetPoint("BOTTOMLEFT", colTabs, "BOTTOMRIGHT", 4, 0)
 colItems:SetWidth(400)
+-- rechts: Verlauf zum angeklickten Item (wie das Rezept Detail bei den Berufen)
+local DET_W = 330
+local colDet = G.Panel(page)
+colDet:SetPoint("TOPLEFT", colItems, "TOPRIGHT", 4, 0)
+colDet:SetPoint("BOTTOMLEFT", colItems, "BOTTOMRIGHT", 4, 0)
+colDet:SetWidth(DET_W)
+colDet:Hide()
 local function layout()
-	local w = (page:GetWidth() or 0) - COL1 - 4
+	local det = (state.tab == "stock" and state.item) and (DET_W + 4) or 0
+	local w = (page:GetWidth() or 0) - COL1 - 4 - det
 	if w > 100 then colItems:SetWidth(w) end
+	colDet:SetShown(det > 0)
 end
 local headTabs, headItems = head(colTabs), head(colItems)
 
@@ -138,6 +147,33 @@ for i, m in ipairs(HIST_MODES) do
 	logBtns[m] = b
 end
 local listItems = G.MakeList(colItems, 20)
+-- Detail: Symbol, Name, x, Zusammenfassung, darunter die Eintraege
+local dIcon = colDet:CreateTexture(nil, "ARTWORK")
+dIcon:SetSize(32, 32)
+dIcon:SetPoint("TOPLEFT", 10, -10)
+local dName = colDet:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+dName:SetPoint("TOPLEFT", dIcon, "TOPRIGHT", 8, -1)
+dName:SetPoint("RIGHT", -30, 0)
+dName:SetJustifyH("LEFT")
+dName:SetWordWrap(false)
+local dSub = colDet:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+dSub:SetPoint("TOPLEFT", dName, "BOTTOMLEFT", 0, -3)
+dSub:SetPoint("RIGHT", -10, 0)
+dSub:SetJustifyH("LEFT")
+local dSum = colDet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+dSum:SetPoint("TOPLEFT", dIcon, "BOTTOMLEFT", 0, -8)
+dSum:SetPoint("RIGHT", -10, 0)
+dSum:SetJustifyH("LEFT")
+local dClose = G.MakeClose(colDet)
+dClose:SetPoint("TOPRIGHT", 2, 2)
+dClose:SetScript("OnClick", function()
+	state.item = nil
+	G.Refresh()
+end)
+local dBody = CreateFrame("Frame", nil, colDet)
+dBody:SetPoint("TOPLEFT", 0, -78)
+dBody:SetPoint("BOTTOMRIGHT", 0, 0)
+local listDet = G.MakeList(dBody, 18)
 
 
 ------------------------------------------------------------
@@ -591,6 +627,7 @@ local function drawItems(b)
 		local q = QUALITY[d.quality or 1] or QUALITY[1]
 		r.text:SetTextColor(q[1], q[2], q[3])
 		local marked = isMarked(d.id)
+		if state.item == d.id then r.sel:Show() end
 		r.right:SetText((marked and ("|T" .. STAR .. ":14|t ") or "") .. d.count)
 		r.right:SetTextColor(1, 1, 1)
 		if marked then
@@ -635,6 +672,10 @@ local function drawItems(b)
 				-- Taschen jetzt merken, auch wenn man schon an der Bank steht
 				if m[d.id] and GB.SnapMark then GB.SnapMark(d.id) end
 				if GB.MarksChanged then GB.MarksChanged() end
+				G.Refresh()
+			else
+				-- Verlauf zu diesem Item rechts auf und zu
+				if state.item == d.id then state.item = nil else state.item = d.id end
 				G.Refresh()
 			end
 		end)
@@ -703,6 +744,63 @@ local function entryText(d)
 	local src = e.src and ("  |cff777777" .. L.GB_VIA:format(e.src) .. "|r") or ""
 	return tag .. " " .. who .. "  " .. what .. src
 end
+-- Detail rechts: alle Eintraege zu einem Item, neueste zuerst
+local function drawDetail(b)
+	local id = state.item
+	if not id then return end
+	local name, _, q, icon = GB.ItemInfo(id)
+	dIcon:SetTexture(icon)
+	local c = QUALITY[q or 1] or QUALITY[1]
+	dName:SetText(name or ("#" .. id))
+	dName:SetTextColor(c[1], c[2], c[3])
+	local inBank = 0
+	for _, tab in pairs(b and b.tabs or {}) do inBank = inBank + ((tab.items and tab.items[id]) or 0) end
+	dSub:SetText(L.GB_DET_NOW:format(inBank))
+	-- gleiche Person, gleiche Art, gleiche Zeitangabe direkt hintereinander: eine Zeile mit Summe und wie oft
+	local rows, nIn, nOut, nE = {}, 0, 0, 0
+	local last
+	for _, d in ipairs(allEntries()) do
+		if not d.gold and d.e.i == id then
+			local e = d.e
+			local dir = KIND[e.k]
+			if dir == "in" then nIn = nIn + (e.c or 1) elseif dir == "out" then nOut = nOut + (e.c or 1) end
+			nE = nE + 1
+			local when = whenText(e.t)
+			if last and last.n == e.n and last.k == e.k and last.when == when then
+				last.c, last.x = last.c + (e.c or 1), last.x + 1
+			elseif #rows < 300 then
+				last = { n = e.n, k = e.k, c = e.c or 1, x = 1, when = when }
+				rows[#rows + 1] = last
+			else
+				last = nil
+			end
+		end
+	end
+	-- Ausgleich: was rein und raus nicht erklaeren (Bestand von vor dem Verlauf oder Eintraege, die niemand gelesen hat).
+	-- Wird nur angezeigt, nicht gespeichert, und verschwindet von selbst, wenn der Verlauf vollstaendig ist
+	local fix = (b and b.tabs) and (inBank - (nIn - nOut)) or 0
+	local fixTxt = fix ~= 0 and ("   |cffaaaaaa%s %s%d|r"):format(L.GB_DET_FIX, fix > 0 and "+" or "", fix) or ""
+	dSum:SetText(("|cff40ff40%s %d|r   |cffff5a5a%s %d|r%s   |cff999999%s|r"):format(L.GB_IN, nIn, L.GB_OUT, nOut, fixTxt, L.GB_DET_N:format(nE)))
+	if fix ~= 0 then rows[#rows + 1] = { fix = fix } end
+	listDet:Set(#rows, function(r, i)
+		local e = rows[i]
+		if e.fix then
+			r.text:SetText(("|cffaaaaaa%s%d|r  |cffaaaaaa%s|r"):format(e.fix > 0 and "+" or "", e.fix, L.GB_DET_FIX))
+			r.text:SetTextColor(1, 1, 1)
+			r.right:SetText(L.GB_DET_FIX_WHY)
+			r.right:SetTextColor(0.5, 0.5, 0.5)
+			return
+		end
+		local dir = KIND[e.k] or "move"
+		local tag = dir == "in" and ("|cff40ff40+" .. e.c .. "|r") or dir == "out" and ("|cffff5a5a-" .. e.c .. "|r") or ("|cff999999" .. (L["GB_LK_" .. e.k] or e.k) .. " " .. e.c .. "|r")
+		local main = G.MainOf and G.MainOf(e.n)
+		r.text:SetText(tag .. "  " .. nameCol(e.n) .. (e.x > 1 and ("  |cff888888" .. L.GB_DET_X:format(e.x) .. "|r") or "") .. (main and ("  |cff888888(" .. main .. ")|r") or ""))
+		r.text:SetTextColor(1, 1, 1)
+		r.right:SetText(e.when)
+		r.right:SetTextColor(0.6, 0.6, 0.6)
+	end, L.GB_DET_EMPTY)
+end
+GB.DrawDetail = drawDetail
 local function playerStats(entries)
 	local p = {}
 	for _, d in ipairs(entries) do
@@ -1360,6 +1458,7 @@ local function draw()
 		markBtn:SetActive(state.marking == true)
 		headItems:SetText("")
 		drawItems(b)
+		drawDetail(b)
 		if state.marking then headItems:SetText(headItems:GetText() .. "  |cffffd100" .. L.GB_MARK_ON .. "|r") end
 		drawFilter()
 		logTitle:SetText(L.GB_TAB_HIST)

@@ -264,6 +264,11 @@ local function gildenbank()
 		if fn then pcall(fn, it) end
 		wait(5)
 		GameTooltip:Hide()
+		say(T("Ein Klick auf das Item zeigt rechts den Verlauf: wer wann wie viel rein oder raus genommen hat. Das x oben rechts macht ihn wieder zu", "Clicking the item shows its history on the right: who put in or took out how many and when. The x at the top right closes it"), 1)
+		click(it)
+		wait(5)
+		if P.state then P.state.item = nil end
+		G.Refresh()
 	end
 
 	-- Suche und Filter

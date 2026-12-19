@@ -167,6 +167,22 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.2",
+		de = {
+			"Gildenbank: Klick auf ein Item zeigt rechts seinen Verlauf mit rein, raus und Ausgleich",
+			"Gildenbank: doppelte Einträge im Verlauf werden einmal aufgeräumt und kommen nicht mehr dazu",
+			"Berufe: Klick auf H zeigt die Händler für das Rezept, der nächste ist markiert",
+			"Berufe: gelernte Händler werden mit der Gilde geteilt",
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"Guild bank: click an item to see its history on the right with in, out and adjustment",
+			"Guild bank: duplicate history entries are cleaned up once and no longer added",
+			"Professions: click H to see the vendors for a recipe, the nearest one is marked",
+			"Professions: learned vendors are shared with the guild",
+			"Small improvements",
+		},
+	},
 	{ "1.6.1",
 		de = {
 			"Berufe: Oben in der Spielerliste steht Alle. Standard sind alle markiert, Klick schaltet alle an oder aus, Shift Klick nimmt einzelne Spieler dazu oder raus",

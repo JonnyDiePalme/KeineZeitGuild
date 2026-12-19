@@ -70,6 +70,7 @@ local function sameE(a, b)
 	return sig(a) == sig(b) and math.abs((a.t or 0) - (b.t or 0)) <= 7200
 end
 
+local unknown
 -- neues Fenster aus dem Spiel (aeltester zuerst) an das Gespeicherte haengen.
 -- Gesucht wird die groesste Ueberlappung: Ende vom Gespeicherten gleich Anfang vom Fenster
 local function merge(key, window)
@@ -91,14 +92,20 @@ local function merge(key, window)
 		if se then se.src = nil end
 	end
 	local start = tl.seq + 1
-	-- volles Fenster vom Spiel (25) ohne Ueberlappung: dazwischen fehlen vermutlich Eintraege
-	if have > 0 and best == 0 and n >= 25 then
-		tl.seq = tl.seq + 1
-		tl.e[tl.seq] = { k = "gap", n = "", c = 0, t = window[1].t }
+	local add = {}
+	for j = best + 1, n do add[#add + 1] = window[j] end
+	-- ohne saubere Ueberlappung: nur was wirklich unbekannt ist (sonst kamen ganze Fenster doppelt dazu)
+	if have > 0 and best == 0 then
+		add = unknown(tl, window)
+		-- volles Fenster vom Spiel (25) und nichts davon bekannt: dazwischen fehlen vermutlich Eintraege
+		if #add >= 25 then
+			tl.seq = tl.seq + 1
+			tl.e[tl.seq] = { k = "gap", n = "", c = 0, t = window[1].t }
+		end
 	end
-	for j = best + 1, n do
+	for _, w in ipairs(add) do
 		tl.seq = tl.seq + 1
-		tl.e[tl.seq] = window[j]
+		tl.e[tl.seq] = w
 	end
 	prune(tl)
 	return start, tl.seq
@@ -132,7 +139,7 @@ local function sendRange(key, from, to)
 		for s = from, stop do
 			if tl.e[s] then parts[#parts + 1] = encodeEntry(tl.e[s]) end
 		end
-		GB.Send("L", table.concat({ tostring(key), to36(from), table.concat(parts, ";") }, "^"), chan)
+		GB.Send("M", table.concat({ tostring(key), to36(from), table.concat(parts, ";") }, "^"), chan)
 		from = stop + 1
 	end
 end
@@ -141,47 +148,46 @@ end
 -- liegt der Anfang der Lieferung schon im eigenen Protokoll und reicht bis an dessen Ende, wird nur der Rest angehaengt.
 -- Komplett Bekanntes faellt weg. Passt nichts, wird nur angehaengt, was nicht aelter ist als das eigene Ende
 local LOOK_BACK = 400
+-- Eintraege aus einem Fenster, die noch nicht bekannt sind (jeder bekannte Eintrag deckt hoechstens einen ab).
+-- So kommt nichts doppelt dazu, auch wenn die Reihenfolge anders ist oder gleiche Eintraege hintereinander stehen
+unknown = function(tl, window)
+	local from = math.max(tl.first, tl.seq - LOOK_BACK)
+	local used, out = {}, {}
+	local oldest = tl.e[from] and tl.e[from].t or nil
+	for _, w in ipairs(window) do
+		local hit = false
+		for p = tl.seq, from, -1 do
+			local se = tl.e[p]
+			if se and not used[p] and sameE(se, w) then
+				used[p], hit = true, true
+				break
+			end
+		end
+		-- aelter als alles, was wir anschauen: vermutlich schon zusammengefasst, nicht nochmal dazu
+		if not hit and not (oldest and (w.t or 0) < oldest - 7200) then out[#out + 1] = w end
+	end
+	return out
+end
 local function mergeIn(key, window)
 	local tl = tabLog(key)
-	local n = #window
-	if n == 0 then return false end
-	local have = tl.seq > 0 and (tl.seq - tl.first + 1) or 0
-	local skip = nil
-	if have > 0 then
-		local from = math.max(tl.first, tl.seq - LOOK_BACK)
-		for p = tl.seq, from, -1 do
-			local m = 0
-			while m < n and p + m <= tl.seq do
-				local se = tl.e[p + m]
-				if not se or not sameE(se, window[m + 1]) then break end
-				m = m + 1
-			end
-			if m == n then return false end                     -- alles schon bekannt
-			if m > 0 and p + m - 1 == tl.seq then skip = m break end -- Anfang passt ans Ende
-		end
-		if not skip then
-			local last = tl.e[tl.seq]
-			-- ohne Ueberlappung nur Neueres anhaengen (Zeit vom Spiel nur auf die Stunde, darum 2 Stunden Spielraum)
-			if last and (window[1].t or 0) < (last.t or 0) - 7200 then return false end
-			skip = 0
-		end
-	else
-		skip = 0
-		if tl.seq == 0 then tl.first = 1 end
-	end
-	for j = skip + 1, n do
+	if #window == 0 then return false end
+	if tl.seq == 0 then tl.first = 1 end
+	local add = tl.seq >= tl.first and unknown(tl, window) or window
+	for _, w in ipairs(add) do
 		tl.seq = tl.seq + 1
-		tl.e[tl.seq] = window[j]
+		tl.e[tl.seq] = w
 	end
 	prune(tl)
-	return n > skip
+	return #add > 0
 end
 GB.MergeIn = mergeIn
 
 local heardLog = {}   -- pro Fach: neueste Zeit, die schon jemand geschickt hat
 local lastBroad = {}  -- pro Fach: Zeit des aeltesten Eintrags, der zuletzt an alle ging (von mir oder jemand anderem), und wann
 local function lastT(tl) local e = tl.e[tl.seq] return e and e.t or 0 end
-GB.Handlers.L = function(sender, payload, chan)
+-- ab 1.6.2 heisst die Nachricht M: aeltere Versionen haben teils doppelte Eintraege gespeichert,
+-- deren Verlauf (L) wird nicht mehr uebernommen, bis sie aktualisiert haben
+GB.Handlers.M = function(sender, payload, chan)
 	local f = split(payload, "^")
 	if #f < 3 or f[1] == "" then return end
 	local key = f[1]
@@ -318,7 +324,146 @@ end
 -- items = { [itemID] = Anzahl }, money in Kupfer
 
 -- frueher gab es nur ein Protokoll: der Gilde zuordnen, von der der Bestand stammt
+-- Aufraeumen nach dem Fehler beim Abgleich: Fenster kamen mehrfach dazu.
+-- Alles mit genau gleicher Zeit stammt aus einem Lesen (das Spiel nennt nur "vor X Stunden").
+-- 1) kommt darin jeder Eintrag gleich oft vor (2x, 3x ...), wurde das Fenster mehrfach angehaengt: einmal behalten
+-- 2) dasselbe nochmal mit anderer Zeit (weniger als eine Stunde daneben): von jemand anderem gelesen
+local function gcd(a, b) while b > 0 do a, b = b, a % b end return a end
+local function cleanLog(tl)
+	if not tl or not tl.e or tl.seq < tl.first then return 0 end
+	local groups, order, drop = {}, {}, {}
+	for p = tl.first, tl.seq do
+		local e = tl.e[p]
+		if e and e.k ~= "gap" then
+			local g = groups[e.t or 0]
+			if not g then
+				g = { t = e.t or 0, idx = {}, cnt = {}, kinds = 0 }
+				groups[e.t or 0] = g
+				order[#order + 1] = g
+			end
+			g.idx[#g.idx + 1] = p
+			local s = sig(e)
+			if not g.cnt[s] then g.kinds = g.kinds + 1 end
+			g.cnt[s] = (g.cnt[s] or 0) + 1
+		end
+	end
+	-- 1) mehrfach angehaengt: jedes Stueck mit dieser Zeit, das am Stueck im Verlauf steht, ist eine Kopie.
+	-- Wiederholt sich darin eine Folge (ab 2 Eintraegen, oder mehr als die 25 vom Spiel), zaehlt sie einmal.
+	-- Wie oft es jeden Eintrag wirklich gab, zeigt die groesste Kopie
+	for _, g in ipairs(order) do
+		local best, block, lastP = {}, {}, nil
+		local function close()
+			local n = #block
+			if n == 0 then return end
+			local keep = n
+			for P = 2, math.floor(n / 2) do
+				if n % P == 0 then
+					local ok = true
+					for k = 1, n - P do
+						if sig(tl.e[block[k]]) ~= sig(tl.e[block[k + P]]) then ok = false break end
+					end
+					if ok then keep = P break end
+				end
+			end
+			if keep == n and n > 25 then
+				local allSame = true
+				for k = 2, n do if sig(tl.e[block[k]]) ~= sig(tl.e[block[1]]) then allSame = false break end end
+				if allSame then keep = 1 end
+			end
+			local c = {}
+			for k = 1, keep do
+				local s = sig(tl.e[block[k]])
+				c[s] = (c[s] or 0) + 1
+			end
+			for s, v in pairs(c) do if v > (best[s] or 0) then best[s] = v end end
+			block = {}
+		end
+		for _, p in ipairs(g.idx) do
+			if lastP and p ~= lastP + 1 then close() end
+			block[#block + 1] = p
+			lastP = p
+		end
+		close()
+		local left = {}
+		for s, v in pairs(best) do left[s] = v end
+		for _, p in ipairs(g.idx) do
+			local s = sig(tl.e[p])
+			if (left[s] or 0) > 0 then left[s] = left[s] - 1 else drop[p] = true end
+		end
+		g.cnt, g.n, g.kinds = best, 0, 0
+		for _, v in pairs(best) do g.n, g.kinds = g.n + v, g.kinds + 1 end
+	end
+	-- gleiche Zeit bis auf ganze Stunden: zwei Zeilen aus demselben Lesen, also verschiedene Eintraege
+	local function near(a, b) return a ~= b and math.abs(a - b) < 3600 end
+	-- 1b) nur eine Art im Block (zb 6x "+2"): wie oft es wirklich war, zeigt ein anderes Lesen derselben Stunde
+	for _, g in ipairs(order) do
+		if g.kinds == 1 and g.n > 1 then
+			local s, c = next(g.cnt)
+			local best
+			for _, o in ipairs(order) do
+				if o ~= g and o.kinds >= 2 and o.cnt[s] and near(o.t, g.t) then best = math.max(best or 0, o.cnt[s]) end
+			end
+			if best and best < c then
+				local left = best
+				for _, p in ipairs(g.idx) do
+					if not drop[p] then
+						if left > 0 then left = left - 1 else drop[p] = true end
+					end
+				end
+				g.cnt[s], g.n = best, best
+			end
+		end
+	end
+	-- 2) dieselben Eintraege von jemand anderem gelesen (Zeit weniger als eine Stunde daneben):
+	-- jeder schon behaltene Eintrag deckt pro Lesen hoechstens einen ab
+	local keptBy = {}
+	for _, g in ipairs(order) do
+		local used = {}
+		for _, p in ipairs(g.idx) do
+			if not drop[p] then
+				local e = tl.e[p]
+				local s = sig(e)
+				local list = keptBy[s]
+				local hit = false
+				for _, k in ipairs(list or {}) do
+					if not used[k] and k.g ~= g and near(k.t, e.t or 0) then used[k], hit = true, true break end
+				end
+				if hit then
+					drop[p] = true
+				else
+					keptBy[s] = list or {}
+					keptBy[s][#keptBy[s] + 1] = { t = e.t or 0, g = g }
+				end
+			end
+		end
+	end
+	local out, lastGap = {}, false
+	for p = tl.first, tl.seq do
+		local e = tl.e[p]
+		if e and not drop[p] then
+			local gap = e.k == "gap"
+			if not (gap and lastGap) then out[#out + 1] = e end
+			lastGap = gap
+		end
+	end
+	local removed = (tl.seq - tl.first + 1) - #out
+	if removed > 0 then
+		tl.e, tl.first, tl.seq = {}, 1, #out
+		for n, e in ipairs(out) do tl.e[n] = e end
+	end
+	return removed
+end
+GB.CleanLog = cleanLog
 function GB.MigrateLog()
+	local db0 = KeineZeitGuildbankDB
+	if db0 and not db0.logClean3 then
+		db0.logClean3 = true
+		local n = 0
+		for _, lg in pairs(db0.logs or {}) do
+			for _, tl in pairs(lg) do n = n + cleanLog(tl) end
+		end
+		if n > 0 then GB.logVersion = (GB.logVersion or 0) + 1 end
+	end
 	local db = KeineZeitGuildbankDB
 	if db and type(db.log) == "table" then
 		local g

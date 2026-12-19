@@ -22,7 +22,9 @@ G.AddTexts({
 	LV_R_ALL = "Alle Raids", LV_R_INST = "%s, alle Abende", LV_R_PICK = "Raid wählen",
 	LV_I_ASK = "Von Offizieren anfordern ...", LV_I_RAID = "Welcher Raid?", LV_I_DAY = "Welcher Tag?",
 	LV_I_DAYS = "Alle (letzte 14 Tage)", LV_I_SENT = "Anfrage an die Offiziere geschickt: %s, %s. Was sie haben, kommt in ein paar Sekunden.",
-	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "Von %s: %d Vergaben, %d davon neu.", LV_I_NONE = "Keine Antwort. Die anderen Offiziere brauchen mindestens Version 1.5.8 und müssen online sein.",
+	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "Von %s: %d Vergaben, %d davon neu.", LV_A_OK = "%s (%s): %d Vergaben geschickt.", LV_A_NONE = "%s (%s): hat an dem Tag nichts.", LV_A_NOGG = "%s (%s): hat kein Gargul und nichts im Loot Verlauf.",
+	LV_A_RANK = "%s (%s): dein Rang ist bei ihm für den Loot Verlauf nicht freigegeben.", LV_A_NOOFF = "%s (%s): ist bei sich nicht als Offizier eingestellt.",
+	LV_A_SILENT = "%s: keine Antwort, Version %s.", LV_A_OLD = " Zu alt, braucht mindestens 1.6.2", LV_A_UNK = "unbekannt", LV_A_NOBODY = "Kein Offizier online gefunden.",
 	LV_I_ON = "%d Offiziere online angefragt.",
 	LV_I_DENY = "Anfrage von %s nicht beantwortet: sein Rang ist bei dir nicht für den Loot Verlauf freigegeben.",
 	LV_I_ANS = "%s hat den Loot Verlauf angefragt, %d Vergaben geschickt.",
@@ -43,7 +45,9 @@ G.AddTexts({
 	LV_R_ALL = "All raids", LV_R_INST = "%s, all nights", LV_R_PICK = "Pick raid",
 	LV_I_ASK = "Request from officers ...", LV_I_RAID = "Which raid?", LV_I_DAY = "Which day?",
 	LV_I_DAYS = "All (last 14 days)", LV_I_SENT = "Request sent to the officers: %s, %s. What they have arrives in a few seconds.",
-	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "From %s: %d awards, %d of them new.", LV_I_NONE = "No answer. The other officers need at least version 1.5.8 and must be online.",
+	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "From %s: %d awards, %d of them new.", LV_A_OK = "%s (%s): sent %d awards.", LV_A_NONE = "%s (%s): has nothing for that day.", LV_A_NOGG = "%s (%s): has no Gargul and nothing in the loot history.",
+	LV_A_RANK = "%s (%s): your rank is not allowed for the loot history in their settings.", LV_A_NOOFF = "%s (%s): is not set up as officer on their side.",
+	LV_A_SILENT = "%s: no answer, version %s.", LV_A_OLD = " Too old, needs at least 1.6.2", LV_A_UNK = "unknown", LV_A_NOBODY = "No officer online found.",
 	LV_I_ON = "Asked %d officers online.",
 	LV_I_DENY = "Request from %s not answered: their rank is not allowed for the loot history in your settings.",
 	LV_I_ANS = "%s requested the loot history, %d awards sent.",
@@ -597,13 +601,14 @@ function X.ask(day, inst)
 	X.lastQ = GetTime()
 	X.any = false
 	X.want = { day = day, inst = inst }
+	X.acks = {}
 	-- Offizierskanal und zusaetzlich direkt an jeden Offizier, der online ist (falls der Kanal fuer Addons nicht durchgeht)
 	lcomm.Send("Q", day .. "~" .. inst, "OFFICER", false)
 	local b, offs = B(), {}
 	if b and b.OfficersOnline then offs = b.OfficersOnline() end
 	for _, n in ipairs(offs) do lcomm.Send("Q", day .. "~" .. inst, "WHISPER", false, n) end
 	print("|cffffd100Keine Zeit:|r " .. L.LV_I_ON:format(#offs))
-	C_Timer.After(30, function() if not X.any then print("|cffffd100Keine Zeit:|r " .. L.LV_I_NONE) end end)
+	C_Timer.After(30, function() X.report(offs) end)
 	print("|cffffd100Keine Zeit:|r " .. L.LV_I_SENT:format(inst ~= "" and inst or L.LV_R_ALL, day ~= "" and day or L.LV_I_DAYS))
 end
 local function clean(s) return (tostring(s or ""):gsub("[~;|]", "")) end
@@ -644,6 +649,41 @@ function X.merge(key, v)
 	if not old.n and v.n then old.n = v.n end
 	return false
 end
+-- Rueckmeldung pro Offizier: was er geschickt hat oder warum nicht, ohne Antwort mit seiner Version
+function X.report(offs)
+	local P = "|cffffd100Keine Zeit:|r "
+	local seen, any = {}, false
+	local function ver(n) return (G.peerVer and G.peerVer[n]) or L.LV_A_UNK end
+	for n, a in pairs(X.acks or {}) do
+		seen[n], any = true, true
+		local v = a.v ~= "" and a.v or ver(n)
+		if v == "?" then v = L.LV_A_UNK end
+		if a.r == "r" then print(P .. L.LV_A_RANK:format(n, v))
+		elseif a.r == "o" then print(P .. L.LV_A_NOOFF:format(n, v))
+		elseif a.n > 0 then print(P .. L.LV_A_OK:format(n, v, a.n))
+		elseif a.r == "g" then print(P .. L.LV_A_NOGG:format(n, v))
+		else print(P .. L.LV_A_NONE:format(n, v)) end
+	end
+	for _, full in ipairs(offs or {}) do
+		local n = G.Short(full)
+		if not seen[n] then
+			any = true
+			local v = ver(n)
+			local old = v ~= L.LV_A_UNK and (v == "?" or G.NewerVersion("1.6.2", v))
+			print(P .. L.LV_A_SILENT:format(n, v == "?" and L.LV_A_UNK or v) .. (old and L.LV_A_OLD or ""))
+		end
+	end
+	if not any then print(P .. L.LV_A_NOBODY) end
+end
+local function ack(to, n, reason)
+	if not lcomm then return end
+	local full = to
+	for i = 1, (G.Call("GetNumGuildMembers") or 0) do
+		local name = G.Call("GetGuildRosterInfo", i)
+		if type(name) == "string" and G.Short(name) == G.Short(to) then full = name break end
+	end
+	lcomm.Send("A", (G.VERSION or "") .. "~" .. (n or 0) .. "~" .. (reason or ""), "WHISPER", false, full)
+end
 function X.answer(day, inst, to)
 	local d = db()
 	if not d or not lcomm then return end
@@ -682,6 +722,7 @@ function X.answer(day, inst, to)
 		end
 	end
 	print("|cffffd100Keine Zeit:|r " .. L.LV_I_ANS:format(G.Short(to), sent))
+	ack(to, sent, type(GargulDB) == "table" and "" or "g")
 end
 -- Raid Abend aus einer Antwort auf die eigene Sprache bringen: angefragter Raid, sonst der eigene Abend am selben Tag
 function X.mapNight(nk, t)
@@ -697,11 +738,6 @@ function X.mapNight(nk, t)
 	return nk
 end
 local function onMsg(kind, payload, sender, chan)
-	if not isOfficer() then return end
-	if not senderOff(sender) then
-		if kind == "Q" then print("|cffffd100Keine Zeit:|r " .. L.LV_I_DENY:format(sender)) end
-		return
-	end
 	local me = G.RealMe and G.RealMe() or (G.Me and G.Me())
 	if sender == me then return end
 	if kind == "Q" and (chan == "OFFICER" or chan == "WHISPER") then
@@ -712,7 +748,19 @@ local function onMsg(kind, payload, sender, chan)
 		local qk = sender .. "~" .. payload
 		if X.qSeen[qk] and GetTime() - X.qSeen[qk] < 60 then return end
 		X.qSeen[qk] = GetTime()
+		if not isOfficer() then ack(sender, 0, "o") return end
+		if not senderOff(sender) then
+			print("|cffffd100Keine Zeit:|r " .. L.LV_I_DENY:format(sender))
+			ack(sender, 0, "r")
+			return
+		end
 		C_Timer.After(2 + math.random() * 10, function() X.answer(day, inst, sender) end)
+		return
+	end
+	if not isOfficer() or not senderOff(sender) then return end
+	if kind == "A" and chan == "WHISPER" then
+		local v, n, r = payload:match("^([%d%.]*)~(%d+)~(%a?)$")
+		if v and X.acks then X.acks[G.Short(sender)] = { v = v, n = tonumber(n) or 0, r = r } end
 	elseif kind == "E" and chan == "WHISPER" then
 		local n, all = 0, 0
 		for piece in payload:gmatch("[^;]+") do
@@ -725,6 +773,9 @@ local function onMsg(kind, payload, sender, chan)
 		end
 		if all > 0 then
 			X.any = true
+			-- aeltere Versionen schicken keine Rueckmeldung: dann gilt das als Antwort
+			if X.acks and not X.acks[G.Short(sender)] then X.acks[G.Short(sender)] = { v = "", n = 0, r = "", old = true } end
+			if X.acks then local a = X.acks[G.Short(sender)] if a.old then a.n = a.n + all end end
 			local g = X.got[sender]
 			if not g then
 				g = { 0, 0 }

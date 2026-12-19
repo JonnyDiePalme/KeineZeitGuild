@@ -348,12 +348,13 @@ function NS.TrainersOf(id)
 				end
 			end
 			table.sort(all, function(a, b) return (a.z or "") .. (a.n or "") < (b.z or "") .. (b.n or "") end)
-			-- bis 6 alle zeigen, erst darueber pro Gebiet nur einen
+			-- bis 6 alle zeigen, erst darueber pro Gebiet nur einen (im eigenen Gebiet alle, damit der naechste dabei ist)
 			if #all <= 6 then return all end
+			local map = Call("C_Map.GetBestMapForUnit", "player")
 			local out, seen = {}, {}
 			for _, i in ipairs(all) do
 				local z = i.z or ""
-				if not seen[z] then
+				if (num(map) and i.m == map) or not seen[z] then
 					seen[z] = true
 					out[#out + 1] = i
 				end

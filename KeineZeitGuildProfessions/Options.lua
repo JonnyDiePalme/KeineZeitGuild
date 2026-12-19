@@ -197,7 +197,7 @@ function NS.WipeData()
 		local own = {}
 		for n, c in pairs(db.chars) do if db.myChars[n] then own[n] = c end end
 		db.chars, db.g, db.all, db.out, db.names, db.icons = own, {}, {}, {}, {}, {}
-		db.rcat, db.cats, db.trainer, db.tnpc = {}, {}, {}, {}
+		db.rcat, db.cats, db.trainer, db.tnpc, db.vnpc, db.vsell = {}, {}, {}, {}, {}, {}
 		db.lastSync = nil
 		NS.ScanProfessions()
 		NS.ScanBlizzard()

@@ -363,8 +363,12 @@ function NS.NewerVersion(a, b)
 	return false
 end
 local told = false
-function NS.SeenVersion(v)
-	if type(v) ~= "string" or v == "" or not v:match("^[%d%.]+$") or #v > 12 then return end
+-- Version pro Spieler (aus dem Abgleich der Berufe), zb fuer Rueckmeldungen im Loot Verlauf
+NS.peerVer = NS.peerVer or {}
+function NS.SeenVersion(v, sender)
+	local ok = type(v) == "string" and v ~= "" and v:match("^[%d%.]+$") and #v <= 12
+	if sender then NS.peerVer[NS.Short(sender)] = ok and v or "?" end
+	if not ok then return end
 	if not NS.NewerVersion(v, NS.VERSION) then return end
 	if not NS.newestSeen or NS.NewerVersion(v, NS.newestSeen) then NS.newestSeen = v end
 	if told then return end

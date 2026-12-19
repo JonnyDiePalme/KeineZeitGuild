@@ -105,17 +105,135 @@ function NS.MerchantItem(i)
 	end
 	return id, price, qty, avail, ext
 end
+-- Haendler merken (wie die Lehrer): wer welche Handwerkswaren verkauft und wo er steht
+-- db.vnpc[NPC] = { n = Name, z = Gebiet, x, y, f = Fraktion, m = Karte }, db.vsell[Item] = { [NPC] = true }
+local function str(v) return type(v) == "string" and not NS.Secret(v) and v ~= "" end
+local function num(v) return type(v) == "number" and not NS.Secret(v) end
+local function clean(v) return (tostring(v or ""):gsub("[%^~,;]", " ")) end
+local function merchantNpc()
+	local guid = NS.Call("UnitGUID", "npc")
+	local key = str(guid) and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)")) or nil
+	local nname = NS.Call("UnitName", "npc")
+	if not key or not str(nname) then return nil end
+	local fac = NS.Call("UnitFactionGroup", "npc")
+	local info = { n = clean(nname), f = str(fac) and fac:sub(1, 1) or "N" }
+	local map = NS.Call("C_Map.GetBestMapForUnit", "player")
+	if num(map) then
+		info.m = map
+		local mi = NS.Call("C_Map.GetMapInfo", map)
+		if type(mi) == "table" and str(mi.name) then info.z = clean(mi.name) end
+		local pos = NS.Call("C_Map.GetPlayerMapPosition", map, "player")
+		if pos and pos.GetXY then
+			local okP, x, y = pcall(pos.GetXY, pos)
+			if okP and num(x) and num(y) then info.x, info.y = math.floor(x * 1000 + 0.5) / 10, math.floor(y * 1000 + 0.5) / 10 end
+		end
+	end
+	if not info.z then
+		local z = NS.Call("GetRealZoneText")
+		info.z = str(z) and clean(z) or nil
+	end
+	return key, info
+end
 local function scanMerchant()
 	local v = vendorDB()
 	local n = NS.Call("GetMerchantNumItems")
 	if not v or type(n) ~= "number" then return end
+	local key, info = merchantNpc()
+	local ids = {}
 	for i = 1, n do
 		local id, price, qty, avail, ext = NS.MerchantItem(i)
 		-- nur normale Ware ohne Begrenzung (keine Abzeichen, keine begrenzten Rezepte)
 		if id and ok(price) and not ext and (avail == -1 or avail == nil) then
 			v[id] = price / math.max(1, type(qty) == "number" and qty or 1)
+			-- Handwerkswaren (Faeden, Phiolen, Gewuerze ...) und bekannte Haendler Reagenzien: Haendler merken
+			local _, _, _, _, _, classID = NS.Call("C_Item.GetItemInfoInstant", id)
+			if classID == nil then _, _, _, _, _, classID = NS.Call("GetItemInfoInstant", id) end
+			if key and (classID == 7 or VENDOR_ITEMS[id]) then ids[#ids + 1] = id end
 		end
 	end
+	-- Neues gleich an die Gilde (nur dieser Haendler)
+	if key and NS.MergeVendor(key, info, ids) and NS.QueueVendor then NS.QueueVendor(key) end
+end
+-- Haendler und seine Waren uebernehmen (eigener Besuch oder von der Gilde), true wenn etwas neu war
+function NS.MergeVendor(key, info, ids)
+	local db = NS.db
+	if not db or not key or not info then return false end
+	db.vnpc = db.vnpc or {}
+	db.vsell = db.vsell or {}
+	if not db.vnpc[key] then
+		local c = 0
+		for _ in pairs(db.vnpc) do c = c + 1 end
+		if c >= 400 then return false end
+	end
+	local added = false
+	for _, id in ipairs(ids or {}) do
+		local s = db.vsell[id] or {}
+		local cnt = 0
+		for _ in pairs(s) do cnt = cnt + 1 end
+		if not s[key] and cnt < 30 then
+			s[key] = true
+			db.vsell[id] = s
+			added = true
+		end
+	end
+	local o = db.vnpc[key]
+	if added or (o and (o.n ~= info.n or o.z ~= info.z or o.x ~= info.x or o.y ~= info.y)) then
+		db.vnpc[key] = { n = info.n, z = info.z, x = info.x or (o and o.x), y = info.y or (o and o.y), f = info.f or (o and o.f), m = info.m or (o and o.m) }
+		added = true
+	end
+	return added
+end
+-- Haendler fuer ein Item: Liste { n, z, x, y, f, m }, eigene Fraktion und neutrale, ab 7 pro Gebiet nur einer
+function NS.VendorsOf(itemID)
+	local db = NS.db
+	local s = db and db.vsell and db.vsell[itemID]
+	if not s then return {} end
+	local mine = NS.Call("UnitFactionGroup", "player")
+	mine = str(mine) and mine:sub(1, 1) or nil
+	local all = {}
+	for key in pairs(s) do
+		local i = db.vnpc and db.vnpc[key]
+		if i and (not i.f or i.f == "N" or not mine or i.f == mine) then all[#all + 1] = i end
+	end
+	table.sort(all, function(a, b) return (a.z or "") .. (a.n or "") < (b.z or "") .. (b.n or "") end)
+	if #all <= 6 then return NS.NearSort(all) end
+	-- viele: im eigenen Gebiet alle, sonst pro Gebiet einer
+	local map = NS.Call("C_Map.GetBestMapForUnit", "player")
+	local out, seen = {}, {}
+	for _, i in ipairs(all) do
+		local z = i.z or ""
+		if (num(map) and i.m == map) or not seen[z] then
+			seen[z] = true
+			out[#out + 1] = i
+		end
+	end
+	return NS.NearSort(out)
+end
+-- Liste von Orten (Haendler, Lehrer): wer im selben Gebiet steht, kommt zuerst, der naechste vorne und mit near = true.
+-- Gibt Kopien zurueck, damit nichts in den gespeicherten Daten landet
+function NS.NearSort(list)
+	local map = NS.Call("C_Map.GetBestMapForUnit", "player")
+	local px, py
+	if num(map) then
+		local pos = NS.Call("C_Map.GetPlayerMapPosition", map, "player")
+		if pos and pos.GetXY then
+			local okP, x, y = pcall(pos.GetXY, pos)
+			if okP and num(x) and num(y) then px, py = x * 100, y * 100 end
+		end
+	end
+	local out = {}
+	for i, t in ipairs(list or {}) do
+		local c = { n = t.n, z = t.z, x = t.x, y = t.y, f = t.f, m = t.m, o = i }
+		if px and t.m == map and t.x and t.y then c.d = (t.x - px) ^ 2 + (t.y - py) ^ 2 end
+		out[#out + 1] = c
+	end
+	table.sort(out, function(a, b)
+		if (a.d ~= nil) ~= (b.d ~= nil) then return a.d ~= nil end
+		if a.d and b.d and a.d ~= b.d then return a.d < b.d end
+		return a.o < b.o
+	end)
+	if out[1] and out[1].d then out[1].near = true end
+	return out
 end
 local merchEv = CreateFrame("Frame")
 merchEv:RegisterEvent("MERCHANT_SHOW")

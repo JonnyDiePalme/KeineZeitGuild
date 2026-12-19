@@ -605,10 +605,12 @@ tmenu.title:SetPoint("TOPLEFT", 8, -7)
 local tClose = NS.MakeClose(tmenu)
 tClose:SetPoint("TOPRIGHT", 2, 2)
 tmenu.rows = {}
-local function showTrainerMenu(anchor)
-	local list = state.recipe and NS.TrainersOf and NS.TrainersOf(state.recipe) or {}
+-- list und title: fuer die Haendler (Klick auf das H beim Material), sonst die Lehrer des Rezepts
+local function showTrainerMenu(anchor, list, title)
+	list = list or (state.recipe and NS.TrainersOf and NS.TrainersOf(state.recipe)) or {}
 	if #list == 0 then return end
-	tmenu.title:SetText(L.TRAINER_MENU)
+	if NS.NearSort and not list[1].o then list = NS.NearSort(list) end
+	tmenu.title:SetText(title or L.TRAINER_MENU)
 	local w = { 0, 0, 0 }
 	for i, t in ipairs(list) do
 		local r = tmenu.rows[i]
@@ -623,7 +625,7 @@ local function showTrainerMenu(anchor)
 			r.c = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 			tmenu.rows[i] = r
 		end
-		r.n:SetText(t.n or "?")
+		r.n:SetText((t.n or "?") .. (t.near and ("  |cff40ff40" .. L.NEAREST .. "|r") or ""))
 		r.z:SetText(t.z or "")
 		r.c:SetText((t.x and t.y) and ("%.1f / %.1f"):format(t.x, t.y) or "")
 		w[1] = math.max(w[1], r.n:GetStringWidth())
@@ -664,6 +666,7 @@ dTrainer.tex:SetTexture("Interface\\GossipFrame\\TrainerGossipIcon")
 dTrainer:EnableMouse(true)
 dTrainer:SetScript("OnEnter", function(self)
 	local list = state.recipe and NS.TrainersOf and NS.TrainersOf(state.recipe) or {}
+	if NS.NearSort and #list > 0 then list = NS.NearSort(list) end
 	tTip.head:SetText(L.TRAINER_TIP)
 	for _, r in ipairs(tTip.rows) do r.n:Hide() r.z:Hide() r.c:Hide() end
 	local rows = {}
@@ -671,7 +674,7 @@ dTrainer:SetScript("OnEnter", function(self)
 		rows[1] = { L.TRAINER_NONE, "", "" }
 	else
 		for _, t in ipairs(list) do
-			rows[#rows + 1] = { t.n or "?", t.z or "", (t.x and t.y) and ("%.1f / %.1f"):format(t.x, t.y) or "" }
+			rows[#rows + 1] = { (t.n or "?") .. (t.near and ("  |cff40ff40" .. L.NEAREST .. "|r") or ""), t.z or "", (t.x and t.y) and ("%.1f / %.1f"):format(t.x, t.y) or "" }
 		end
 	end
 	local w = { 0, 0, 0 }
@@ -1273,6 +1276,36 @@ local function showDetail()
 			r.right:SetTextColor(col[1], col[2], col[3])
 		end
 		if m.price then r.price:SetText(NS.Money(m.price * m.need) .. (m.vendor and " |cffd0b070H|r" or "")) end
+		-- Klick auf das H: Haendler zeigen und auf der Karte markieren
+		if not r.hBtn then
+			r.hBtn = CreateFrame("Button", nil, r)
+			r.hBtn:SetSize(16, 16)
+			r.hBtn:SetPoint("RIGHT", r.price, "RIGHT", 3, 0)
+			local hl = r.hBtn:CreateTexture(nil, "HIGHLIGHT")
+			hl:SetAllPoints()
+			hl:SetColorTexture(1, 0.82, 0, 0.25)
+		end
+		r.hBtn:SetShown(m.price and m.vendor and true or false)
+		r.hBtn:SetScript("OnEnter", function(self)
+			local list = NS.VendorsOf and NS.VendorsOf(m.id) or {}
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(L.VENDOR_TIP, 1, 0.82, 0)
+			if #list == 0 then
+				GameTooltip:AddLine(L.VENDOR_NONE, 0.7, 0.7, 0.7, true)
+			else
+				for _, t in ipairs(list) do
+					GameTooltip:AddDoubleLine((t.n or "?") .. (t.near and ("  |cff40ff40" .. L.NEAREST .. "|r") or ""), (t.z or "") .. ((t.x and t.y) and ("  %.1f / %.1f"):format(t.x, t.y) or ""), 1, 1, 1, 0.7, 0.7, 0.7)
+				end
+				GameTooltip:AddLine(L.VENDOR_CLICK, 0.5, 0.8, 1)
+			end
+			GameTooltip:Show()
+		end)
+		r.hBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		r.hBtn:SetScript("OnClick", function(self)
+			GameTooltip:Hide()
+			local list = NS.VendorsOf and NS.VendorsOf(m.id) or {}
+			if #list > 0 then showTrainerMenu(self, list, L.VENDOR_MENU) end
+		end)
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			pcall(GameTooltip.SetItemByID, GameTooltip, m.id)

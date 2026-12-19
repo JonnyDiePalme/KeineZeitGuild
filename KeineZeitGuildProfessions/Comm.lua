@@ -405,6 +405,43 @@ function NS.QueueTrainer(line, slow, key)
 	end)
 end
 
+-- Haendler: wer was verkauft und wo er steht. Pro Haendler eine Nachricht:
+-- Art (e = einer nach eigenem Besuch, a = alle als Antwort) ^ Haendler~Name~Gebiet~x~y~Fraktion~Karte ^ Items
+local vAllSeen, vAllSent = -1000, -1000
+local function sendVendors(only, kind)
+	local db = NS.db
+	if not db or not db.vnpc then return end
+	local by = {}
+	for id, s in pairs(db.vsell or {}) do
+		for key in pairs(s) do
+			if not only or key == only then
+				by[key] = by[key] or {}
+				table.insert(by[key], id)
+			end
+		end
+	end
+	for key, ids in pairs(by) do
+		local i = db.vnpc[key]
+		if i then
+			local head = key .. "~" .. (i.n or "") .. "~" .. (i.z or "") .. "~" .. (i.x or "") .. "~" .. (i.y or "") .. "~" .. (i.f or "") .. "~" .. (i.m or "")
+			send("H", (kind or "e") .. "^" .. head .. "^" .. encIds(ids))
+		end
+	end
+end
+function NS.QueueVendor(key)
+	if not key then return end
+	C_Timer.After(5, function() sendVendors(key, "e") end)
+end
+local function vendorCount()
+	local n = 0
+	for _ in pairs(NS.db and NS.db.vnpc or {}) do n = n + 1 end
+	return n
+end
+-- beim Einloggen: wie viele Haendler kenne ich. Wer mehr kennt, schickt alle (hoechstens einer, alle 10 Minuten)
+function NS.AskVendors()
+	send("J", tostring(vendorCount()))
+end
+
 -- Gildenbank: der neueste Stand gewinnt
 local bankPending, bankSeen = false, 0
 local function sendBank()
@@ -510,7 +547,7 @@ handlers.W = function(payload)
 end
 handlers.S = function(payload, sender)
 	local f = split(payload, "^")
-	if NS.SeenVersion then NS.SeenVersion(f[7]) end
+	if NS.SeenVersion then NS.SeenVersion(f[7], sender) end
 	if not f[7] then lastOld = GetTime() end
 	if tonumber(f[1]) ~= PROTO then return end
 	-- nur Pruefsumme: gleich wie bei mir, dann ist alles abgeglichen. Sonst um die ganze Liste bitten
@@ -617,6 +654,38 @@ end
 
 -- S7: den alten Gildenbank Bestand (G) nehmen die Berufe seit 1.5.0 nicht mehr an, das macht das Addon Gildenbank
 
+handlers.H = function(payload)
+	local f = split(payload, "^")
+	if not f[3] then return end
+	if f[1] == "a" then vAllSeen = GetTime() end
+	local h = split(f[2], "~")
+	local key, name, zone, fac = tonumber(h[1]), NS.CleanText(h[2], 40), NS.CleanText(h[3], 40), h[6]
+	if not key or key <= 0 or key >= 2147483647 or name == "" then return end
+	local function pos(v)
+		v = tonumber(v)
+		return v and v >= 0 and v <= 100 and v or nil
+	end
+	local info = { n = name, z = zone ~= "" and zone or nil, x = pos(h[4]), y = pos(h[5]), f = (fac == "H" or fac == "A" or fac == "N") and fac or nil, m = tonumber(h[7]) }
+	local ids, prev = {}, 0
+	for d in f[3]:gmatch("[^,]+") do
+		prev = prev + from36(d)
+		if prev > 0 and prev < 1000000 then ids[#ids + 1] = prev end
+		if #ids >= 200 then break end
+	end
+	-- von der Gilde: uebernehmen, aber nicht weiterschicken
+	NS.MergeVendor(key, info, ids)
+end
+handlers.J = function(payload)
+	local theirs = tonumber(payload)
+	if not theirs or vendorCount() <= theirs then return end
+	if GetTime() - vAllSent < 600 or GetTime() - vAllSeen < 600 then return end
+	C_Timer.After(3 + math.random() * 15, function()
+		-- hat in der Zwischenzeit schon jemand alles geschickt, dann nicht nochmal
+		if GetTime() - vAllSeen < 60 or InCombatLockdown() then return end
+		vAllSent = GetTime()
+		sendVendors(nil, "a")
+	end)
+end
 handlers.T = function(payload)
 	local f = split(payload, "^")
 	local line = tonumber(f[1])
@@ -1029,6 +1098,7 @@ function NS.StartComm()
 		NS.profTourHook = true
 		NS.OnTourEnd(function() if ready() then sendSummary(true) end end)
 	end
+	C_Timer.After(90, function() if NS.AskVendors then NS.AskVendors() end end)
 	pcall(ev.RegisterEvent, ev, "CHAT_MSG_CHANNEL")
 	pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
 	setupKeys()
