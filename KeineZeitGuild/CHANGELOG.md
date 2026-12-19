@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.3
+- Shopping list: click H to see the vendors, the nearest one is marked
+
 ## 1.6.2
 - Guild bank: click an item to see its history on the right with in, out and adjustment
 - Guild bank: duplicate history entries are cleaned up once and no longer added

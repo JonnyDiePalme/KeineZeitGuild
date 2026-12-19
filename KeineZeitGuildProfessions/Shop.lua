@@ -2656,6 +2656,7 @@ draw = function()
 	end
 	list:Set(#rows, function(r, i)
 		local d = rows[i]
+		if r.hBtn then r.hBtn:Hide() end
 		r.text:SetFontObject(GameFontHighlightSmall)
 		r.right:SetFontObject(GameFontHighlightSmall)
 		if d.kind == "tw" then
@@ -3057,6 +3058,8 @@ draw = function()
 				r.right:SetTextColor(1, 0.4, 0.4)
 				if t.price then
 					r.price:SetText(NS.Money(t.price * t.buy) .. (t.vendor and " |cffd0b070H|r" or ""))
+					-- Klick auf das H: wo die Haendler sind, wie in den Berufen
+					if t.vendor and NS.VendorH then NS.VendorH(r, r.price, t.id, true, shop) end
 				end
 			elseif part == "make" then
 				r.right:SetText(L.SHOP_MAKE:format(t.make))

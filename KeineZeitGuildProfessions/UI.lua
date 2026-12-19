@@ -606,7 +606,13 @@ local tClose = NS.MakeClose(tmenu)
 tClose:SetPoint("TOPRIGHT", 2, 2)
 tmenu.rows = {}
 -- list und title: fuer die Haendler (Klick auf das H beim Material), sonst die Lehrer des Rezepts
-local function showTrainerMenu(anchor, list, title)
+local function showTrainerMenu(anchor, list, title, host)
+	-- haengt am Fenster, aus dem es kommt (zb Einkaufszettel), sonst waere es mit den Berufen zu
+	host = host or win
+	if tmenu:GetParent() ~= host then
+		tmenu:SetParent(host)
+		tmenu:SetFrameStrata("DIALOG")
+	end
 	list = list or (state.recipe and NS.TrainersOf and NS.TrainersOf(state.recipe)) or {}
 	if #list == 0 then return end
 	if NS.NearSort and not list[1].o then list = NS.NearSort(list) end
@@ -657,6 +663,42 @@ local function showTrainerMenu(anchor, list, title)
 	tmenu:SetPoint("TOPLEFT", anchor, "BOTTOMRIGHT", 4, -2)
 	tmenu:Show()
 	NS.Pin(tmenu)
+end
+-- das H beim Preis (Material in den Berufen und im Einkaufszettel): Tooltip mit den Haendlern, Klick zeigt das Menue
+function NS.VendorH(r, anchor, id, show, host)
+	if not r.hBtn then
+		r.hBtn = CreateFrame("Button", nil, r)
+		r.hBtn:SetSize(16, 16)
+		local hl = r.hBtn:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(1, 0.82, 0, 0.25)
+		r.hBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	end
+	local b = r.hBtn
+	b:ClearAllPoints()
+	b:SetPoint("RIGHT", anchor, "RIGHT", 3, 0)
+	b:SetShown(show and true or false)
+	if not show then return end
+	b:SetScript("OnEnter", function(self)
+		local list = NS.VendorsOf and NS.VendorsOf(id) or {}
+		if NS.NearSort and #list > 0 then list = NS.NearSort(list) end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(L.VENDOR_TIP, 1, 0.82, 0)
+		if #list == 0 then
+			GameTooltip:AddLine(L.VENDOR_NONE, 0.7, 0.7, 0.7, true)
+		else
+			for _, t in ipairs(list) do
+				GameTooltip:AddDoubleLine((t.n or "?") .. (t.near and ("  |cff40ff40" .. L.NEAREST .. "|r") or ""), (t.z or "") .. ((t.x and t.y) and ("  %.1f / %.1f"):format(t.x, t.y) or ""), 1, 1, 1, 0.7, 0.7, 0.7)
+			end
+			GameTooltip:AddLine(L.VENDOR_CLICK, 0.5, 0.8, 1)
+		end
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnClick", function(self)
+		GameTooltip:Hide()
+		local list = NS.VendorsOf and NS.VendorsOf(id) or {}
+		if #list > 0 then showTrainerMenu(self, list, L.VENDOR_MENU, host) end
+	end)
 end
 local dTrainer = CreateFrame("Frame", nil, detail)
 dTrainer:SetSize(20, 20)
@@ -1277,35 +1319,7 @@ local function showDetail()
 		end
 		if m.price then r.price:SetText(NS.Money(m.price * m.need) .. (m.vendor and " |cffd0b070H|r" or "")) end
 		-- Klick auf das H: Haendler zeigen und auf der Karte markieren
-		if not r.hBtn then
-			r.hBtn = CreateFrame("Button", nil, r)
-			r.hBtn:SetSize(16, 16)
-			r.hBtn:SetPoint("RIGHT", r.price, "RIGHT", 3, 0)
-			local hl = r.hBtn:CreateTexture(nil, "HIGHLIGHT")
-			hl:SetAllPoints()
-			hl:SetColorTexture(1, 0.82, 0, 0.25)
-		end
-		r.hBtn:SetShown(m.price and m.vendor and true or false)
-		r.hBtn:SetScript("OnEnter", function(self)
-			local list = NS.VendorsOf and NS.VendorsOf(m.id) or {}
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:AddLine(L.VENDOR_TIP, 1, 0.82, 0)
-			if #list == 0 then
-				GameTooltip:AddLine(L.VENDOR_NONE, 0.7, 0.7, 0.7, true)
-			else
-				for _, t in ipairs(list) do
-					GameTooltip:AddDoubleLine((t.n or "?") .. (t.near and ("  |cff40ff40" .. L.NEAREST .. "|r") or ""), (t.z or "") .. ((t.x and t.y) and ("  %.1f / %.1f"):format(t.x, t.y) or ""), 1, 1, 1, 0.7, 0.7, 0.7)
-				end
-				GameTooltip:AddLine(L.VENDOR_CLICK, 0.5, 0.8, 1)
-			end
-			GameTooltip:Show()
-		end)
-		r.hBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		r.hBtn:SetScript("OnClick", function(self)
-			GameTooltip:Hide()
-			local list = NS.VendorsOf and NS.VendorsOf(m.id) or {}
-			if #list > 0 then showTrainerMenu(self, list, L.VENDOR_MENU) end
-		end)
+		NS.VendorH(r, r.price, m.id, m.price and m.vendor and true or false)
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			pcall(GameTooltip.SetItemByID, GameTooltip, m.id)
