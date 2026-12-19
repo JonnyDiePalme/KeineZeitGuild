@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+- Raid Consumables: stacking rules now come from WowSims only. Learning in game and sharing with the guild are gone, learned rules are deleted
+- WowSims data updated
+- Small improvements
+
 ## 1.5.9
 - Professions: AH prices are shared with the guild. Without Auctionator you still see prices (only scans from the last 24 hours). Can be turned off in the settings
 - Professions: price age in hours and minutes

@@ -167,6 +167,18 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.0",
+		de = {
+			"Raid Consumables: Stapelregeln kommen nur noch aus WowSims. Das Lernen im Spiel und das Teilen mit der Gilde sind weg, Gelerntes wird gelöscht",
+			"WowSims Daten aktualisiert",
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"Raid Consumables: stacking rules now come from WowSims only. Learning in game and sharing with the guild are gone, learned rules are deleted",
+			"WowSims data updated",
+			"Small improvements",
+		},
+	},
 	{ "1.5.9",
 		de = {
 			"Berufe: AH Preise werden mit der Gilde geteilt. Wer kein Auctionator hat, sieht trotzdem Preise (nur Scans der letzten 24 Stunden). Abschaltbar in den Einstellungen",

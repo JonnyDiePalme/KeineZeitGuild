@@ -180,21 +180,8 @@ local function adb()
 	local d = KeineZeitGuildToolsDB
 	if not d then return nil end
 	d.cp = d.cp or {}
-	d.cp.pairs = d.cp.pairs or {}
-	d.cp.cand = d.cp.cand or {}
-	if d.cp.share == nil then d.cp.share = true end
-	-- 1.5.2: altes Gelerntes zum Elixier der Phalanx weg (die feste Regel gilt jetzt)
-	if not d.cp.phx then
-		d.cp.phx = true
-		local ph = D.items[250329]
-		if ph and ph.b then
-			local b = tostring(ph.b)
-			for key in pairs(d.cp.pairs) do
-				local x, y = key:match("^(%d+):(%d+)$")
-				if x == b or y == b then d.cp.pairs[key] = nil end
-			end
-		end
-	end
+	-- Stapelregeln: es gelten nur noch die Daten von WowSims (und feste Regeln wie Phalanx). Gelerntes und Geteiltes weg
+	d.cp.pairs, d.cp.cand, d.cp.share, d.cp.phx = nil, nil, nil, nil
 	return d.cp
 end
 P.AccDB = adb
@@ -542,7 +529,7 @@ function P.UseId(set, id, row)
 end
 
 ------------------------------------------------------------
--- Gelernte Regeln: Paare aus Buff Nummern. c = stapelt nicht, s = stapelt doch (Spiel schlaegt WowSims)
+-- Paare aus Buff Nummern fuer feste Regeln. c = stapelt nicht
 ------------------------------------------------------------
 local function pairKey(a, b)
 	if a > b then a, b = b, a end
@@ -572,27 +559,11 @@ local function isFixed(b1, b2)
 	return (f[b1] and f[b1][b2]) or (f[b2] and f[b2][b1]) or false
 end
 P.IsFixed = isFixed
+-- nur noch feste Regeln (zb Phalanx), sonst die Gruppen aus den WowSims Daten
 function P.Learned(b1, b2)
 	if b1 and b2 and isFixed(b1, b2) then return "c" end
-	local a = adb()
-	if not a or not b1 or not b2 then return nil end
-	local e = a.pairs[pairKey(b1, b2)]
-	return e and e.k or nil
+	return nil
 end
-local shareLater
-local function setPair(b1, b2, kind, src)
-	local a = adb()
-	if not a or not b1 or not b2 or b1 == b2 or isFixed(b1, b2) then return end
-	local key = pairKey(b1, b2)
-	local e = a.pairs[key]
-	-- eigene Beobachtung schlaegt die der Gilde, sonst gewinnt die neuere
-	if e and e.src == "me" and src ~= "me" then return end
-	if e and e.k == kind and e.src == src then return end
-	a.pairs[key] = { k = kind, src = src, t = G.Now() }
-	if src == "me" and shareLater then shareLater() end
-	G.Changed()
-end
-P.SetPair = setPair
 
 ------------------------------------------------------------
 -- Regeln pruefen
@@ -653,9 +624,9 @@ function P.Check(set, id, row)
 			local o = P.Item(p.id)
 			local learned = (it.b and o.b) and P.Learned(it.b, o.b) or nil
 			if learned == "c" then
-				return "block", ((it.b and o.b and isFixed(it.b, o.b)) and L.CP_FIXED or L.CP_LEARNED):format(P.Name(p.id))
+				return "block", L.CP_FIXED:format(P.Name(p.id))
 			end
-			if it.g and o.g == it.g and learned ~= "s" then
+			if it.g and o.g == it.g then
 				return "block", L.CP_GROUP:format(P.Name(p.id), D.gruppen[it.g] or it.g)
 			end
 		end
@@ -670,11 +641,7 @@ function P.Check(set, id, row)
 	end
 	-- Werte, die schon Staerkeres abdeckt
 	local my = bids(it)
-	if #my == 0 then
-		local guess = P.Guess(it.b, set)
-		if guess then return "warn", L.CP_LEARN_GUESS:format(guess) end
-		return nil
-	end
+	if #my == 0 then return nil end
 	-- Stelle im Set (noch nicht gewaehlt: kommt hinten dran)
 	local myIdx = #picks + 1
 	for i, p in ipairs(picks) do
@@ -710,18 +677,6 @@ function P.Check(set, id, row)
 	if over > 0 and over == #my and not hasOther then return "warn", L.CP_USELESS .. "\n" .. table.concat(reasons, "\n") end
 	if over > 0 then return "warn", table.concat(reasons, "\n") end
 	return nil
-end
-
--- noch unsichere Vermutung aus "staerkerer Zauber aktiv": Namen der Kandidaten, die auch im Set sind
-function P.Guess(b, set)
-	local a = adb()
-	if not a or not b or not a.cand[b] then return nil end
-	local names = {}
-	for _, p in ipairs(P.Picks(set)) do
-		local o = P.Item(p.id)
-		if o.b and a.cand[b][o.b] then names[#names + 1] = P.Name(p.id) end
-	end
-	return #names > 0 and table.concat(names, ", ") or nil
 end
 
 ------------------------------------------------------------
@@ -1066,146 +1021,22 @@ function P.Remaining(id, row)
 	return math.max(0, exp - now)
 end
 
-------------------------------------------------------------
--- Lernen im Spiel
--- Fall 1: Ich trinke B und im selben Moment verschwindet A (lief noch): A und B stapeln nicht, sicher
--- Fall 2: "Ein staerkerer Zauber ist bereits aktiv": Kandidaten sind die aktiven Buffs. Bleibt nach den Regeln
---         genau einer, ist es sicher. Sonst Kandidaten merken und beim naechsten Mal schneiden
--- Dazu: sind zwei Buffs gleichzeitig aktiv, die laut Regeln nicht stapeln, stapeln sie doch
-------------------------------------------------------------
-local byBuff = {}
-for id, it in pairs(D.items) do
-	if it.b then byBuff[it.b] = id end
-end
-local raidSpell = {}
-for _, rb in ipairs(D.raidbuffs or {}) do raidSpell[rb.spell] = rb end
-local function isConsumableBuff(b) return byBuff[b] ~= nil or raidSpell[b] ~= nil end
-
-local before, pending = {}, nil
 local auraQueued = false
 local auraNow
-local function snapshot()
-	wipe(before)
-	for b, e in pairs(active) do
-		if isConsumableBuff(b) then before[b] = e end
-	end
-end
-local function afterAuras()
-	local now = GetTime()
-	-- Fall 1
-	if pending and now - pending.t < 2 and active[pending.b] then
-		for b, e in pairs(before) do
-			if b ~= pending.b and not active[b] and (e == 0 or e > now + 10) then setPair(pending.b, b, "c", "me") end
-		end
-		pending = nil
-	end
-	-- gleichzeitig aktiv, obwohl die Regeln dagegen sind: stapelt doch
-	local list = {}
-	for b in pairs(active) do
-		if byBuff[b] then list[#list + 1] = b end
-	end
-	for i = 1, #list do
-		for j = i + 1, #list do
-			local a, b = D.items[byBuff[list[i]]], D.items[byBuff[list[j]]]
-			local learned = P.Learned(list[i], list[j])
-			if (a.g and a.g == b.g and learned ~= "s") or learned == "c" then setPair(list[i], list[j], "s", "me") end
-		end
-	end
-	snapshot()
-end
 auraNow = function()
 	auraQueued = false
 	scanAuras()
-	afterAuras()
 	if P.OnAuras then P.OnAuras() end
 end
--- Vorhersage nach den Regeln: welcher der aktiven Buffs kann B verdraengt haben
-local function predicts(b, other)
-	local it, o = D.items[byBuff[b]], D.items[byBuff[other]]
-	if P.Learned(b, other) == "c" then return true end
-	if it and o and it.g and it.g == o.g then return true end
-	local rb = raidSpell[other]
-	for _, x in ipairs(bids(it)) do
-		if rb then
-			for _, f in ipairs(rb.fx or {}) do
-				if f[1] .. ":" .. f[2] == x.key and f[3] >= x.v then return true end
-			end
-		elseif o then
-			for _, y in ipairs(bids(o)) do
-				if y.key == x.key and y.v >= x.v then return true end
-			end
-		end
-	end
-	return false
-end
-local function bounced(b)
-	-- gebuendelte Auren erst auswerten, damit die Liste der aktiven Buffs stimmt
-	if auraQueued then auraNow() end
-	if not b or not byBuff[b] then return end
-	local a = adb()
-	if not a then return end
-	local cands = {}
-	for x in pairs(active) do
-		if x ~= b and isConsumableBuff(x) then cands[x] = true end
-	end
-	local pred = {}
-	for x in pairs(cands) do
-		if predicts(b, x) then pred[x] = true end
-	end
-	local set = next(pred) and pred or cands
-	-- mit dem schneiden, was beim letzten Mal in Frage kam
-	if a.cand[b] then
-		local cut = {}
-		for x in pairs(set) do
-			if a.cand[b][x] then cut[x] = true end
-		end
-		if next(cut) then set = cut end
-	end
-	local n, only = 0, nil
-	for x in pairs(set) do
-		n, only = n + 1, x
-	end
-	if n == 1 then
-		setPair(b, only, "c", "me")
-		a.cand[b] = nil
-	elseif n > 1 then
-		a.cand[b] = set
-		G.Changed()
-	end
-end
 
-local lastFail, lastBounce = nil, -10
 local lev = CreateFrame("Frame")
 lev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 	if event == "UNIT_AURA" then
 		if a1 ~= "player" then return end
-		-- direkt nach dem Trinken sofort auswerten (Lernen), sonst gebuendelt hoechstens 5x pro Sekunde
-		if pending then
-			auraNow()
-		elseif not auraQueued then
+		-- gebuendelt hoechstens 5x pro Sekunde
+		if not auraQueued then
 			auraQueued = true
 			C_Timer.After(0.2, auraNow)
-		end
-	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-		if a1 ~= "player" or type(a3) ~= "number" or G.Secret(a3) then return end
-		if byBuff[a3] then pending = { b = a3, t = GetTime() } end
-	elseif event == "UNIT_SPELLCAST_FAILED" then
-		if a1 ~= "player" or type(a3) ~= "number" or G.Secret(a3) then return end
-		lastFail = { b = a3, t = GetTime() }
-		if GetTime() - lastBounce < 1 then
-			bounced(a3)
-			lastFail = nil
-		end
-	elseif event == "UI_ERROR_MESSAGE" then
-		-- a2 ist der Text: "Ein staerkerer Zauber ist bereits aktiv"
-		local msg = a2
-		if type(msg) ~= "string" or G.Secret(msg) then return end
-		local bounceText = SPELL_FAILED_AURA_BOUNCED or "A more powerful spell is already active"
-		if msg ~= bounceText then return end
-		lastBounce = GetTime()
-		if lastFail and GetTime() - lastFail.t < 1 then
-			bounced(lastFail.b)
-			lastFail = nil
 		end
 	elseif event == "UNIT_INVENTORY_CHANGED" or event == "PLAYER_EQUIPMENT_CHANGED" then
 		weaponAt = nil
@@ -1238,54 +1069,6 @@ end)
 if G.OnItemNames then G.OnItemNames(function() if T.Page and T.Page:IsVisible() then G.Changed() end end) end
 
 ------------------------------------------------------------
--- Gelernte Regeln mit der Gilde teilen (nur Buff Nummern, keine Spielerdaten)
-------------------------------------------------------------
-local comm
-local function sharePayload()
-	local a = adb()
-	local out = {}
-	for key, e in pairs(a.pairs) do
-		local x, y = key:match("^(%d+):(%d+)$")
-		if x and not isFixed(tonumber(x), tonumber(y)) then out[#out + 1] = e.k .. G.to36(tonumber(x)) .. "." .. G.to36(tonumber(y)) end
-		if #out >= 300 then break end
-	end
-	return table.concat(out, ";")
-end
--- P4: nur senden, wenn sich etwas geaendert hat, sonst hoechstens alle 4 Stunden (fuer neue Gildies)
-local lastShared, lastShareT = nil, -100000
-local function share()
-	local a = adb()
-	if not comm or not a or not a.share or not IsInGuild() or not P.cpOn then return end
-	local p = sharePayload()
-	if p == "" then return end
-	if p == lastShared and GetTime() - lastShareT < 4 * 3600 then return end
-	lastShared, lastShareT = p, GetTime()
-	comm.Send("R", p)
-end
-local shareQueued = false
-shareLater = function()
-	if shareQueued then return end
-	shareQueued = true
-	C_Timer.After(30, function()
-		shareQueued = false
-		share()
-	end)
-end
-local function onComm(kind, payload)
-	if kind ~= "R" then return end
-	local a = adb()
-	if not a or not a.share then return end
-	for part in payload:gmatch("[^;]+") do
-		local k, x, y = part:match("^([cs])(%w+)%.(%w+)$")
-		if k then
-			x, y = G.from36(x), G.from36(y)
-			-- nur Buffs, die wir kennen: keine erfundenen Nummern speichern
-			if isConsumableBuff(x) and isConsumableBuff(y) then setPair(x, y, k, "guild") end
-		end
-	end
-end
-
-------------------------------------------------------------
 -- Ein und aus
 ------------------------------------------------------------
 local running = false
@@ -1294,23 +1077,18 @@ function P.Enable(on)
 	if on and not running then
 		running = true
 		-- Einheiten Ereignisse nur fuer den eigenen Char: im Raid kommt UNIT_AURA sonst fuer alle 40 dauernd
-		for _, e in ipairs({ "UNIT_AURA", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED", "UNIT_INVENTORY_CHANGED" }) do
+		for _, e in ipairs({ "UNIT_AURA", "UNIT_INVENTORY_CHANGED" }) do
 			if lev.RegisterUnitEvent then
 				pcall(lev.RegisterUnitEvent, lev, e, "player")
 			else
 				pcall(lev.RegisterEvent, lev, e)
 			end
 		end
-		for _, e in ipairs({ "UI_ERROR_MESSAGE", "PLAYER_EQUIPMENT_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE",
+		for _, e in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE",
 			"GET_ITEM_INFO_RECEIVED" }) do
 			pcall(lev.RegisterEvent, lev, e)
 		end
-		comm = comm or G.NewComm("KeineZeitGT", onComm)
 		scanAuras()
-		snapshot()
-		C_Timer.After(60, share)
-		-- F1: der Takt wird nur einmal angelegt, beim Ausschalten sendet share nichts mehr
-		if not P.shareTicker then P.shareTicker = C_Timer.NewTicker(1800, share) end
 	elseif not on and running then
 		running = false
 		lev:UnregisterAllEvents()

@@ -104,7 +104,6 @@ G.AddTexts({
 			{ "Raidbuffs", "Der Knopf [Raidbuffs] oben: Das Addon geht davon aus, dass alle Raidbuffs da sind. Was ihr nicht habt, wählst du dort ab, dann rechnet es die Stapelregeln richtig." },
 			{ "WowSims", "[WowSims] tauscht das Set mit WowSims aus. In WowSims auf Export, JSON, nur Consumables anhaken, kopieren und hier einfügen. Oder hier exportieren und in WowSims bei Import, JSON einfügen." },
 			{ "An Consumables", "[An Consumables] schickt das Set als Einkaufsliste an das Tool Consumables, Oder Felder als Gruppe mit Alternativen." },
-			{ "Lernen", "Merkt das Spiel, dass zwei Sachen nicht zusammen gehen, lernt das Addon das und teilt es auf Wunsch mit der Gilde." },
 		},
 		cs = {
 			{ img = "cs", "Worum geht es", "Consumables ist deine Vorratsliste pro Spec: was du dabei haben willst, was du hast und was fehlt. Dazu wer es herstellen kann und was es kostet." },
@@ -243,7 +242,6 @@ G.AddTexts({
 			{ "Raid buffs", "The [Raid buffs] button at the top: the addon assumes all raid buffs are there. Untick what your raid does not have so the stacking rules are right." },
 			{ "WowSims", "[WowSims] exchanges the set with WowSims. In WowSims use Export, JSON, tick only consumables, copy and paste here. Or export here and paste into WowSims under Import, JSON." },
 			{ "To Consumables", "[To Consumables] sends the set to the Consumables tool as a shopping list, or fields as a group with alternatives." },
-			{ "Learning", "When the game shows that two things do not stack, the addon learns it and shares it with the guild if you want." },
 		},
 		cs = {
 			{ img = "cs", "What it does", "Consumables is your supply list per spec: what you want to carry, what you have and what is missing. Plus who can craft it and what it costs." },
