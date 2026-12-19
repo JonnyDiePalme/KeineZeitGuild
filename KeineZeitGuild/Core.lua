@@ -167,6 +167,14 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.4",
+		de = {
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"Small improvements",
+		},
+	},
 	{ "1.6.3",
 		de = {
 			"Einkaufszettel: Klick auf H zeigt die Händler, der nächste ist markiert",

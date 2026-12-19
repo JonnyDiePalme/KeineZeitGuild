@@ -53,6 +53,7 @@ G.AddTexts({
 	RC_LOG_COUNT = "%d Aufnahmen, %d Spieler", RC_LOG_W_r = "Bereitschaftscheck", RC_LOG_W_i = "10 Min", RC_LOG_W_c = "nach Kampf",
 	RC_LOG_WS_r = "Bereit", RC_LOG_WS_i = "10 Min", RC_LOG_WS_c = "Kampf", RC_LOG_WS_b = "Pull", RC_LOG_W_b = "Pull Boss",
 	RC_LOG_WIPE = "Wipe", RC_LOG_V_C = "Consumables", RC_LOG_V_B = "Raidbuffs", RC_LOG_NO = "Fehlt: %s",
+	RC_LOG_PICK = "Auswahl", RC_LOG_PICK_TIP = "Selbst wählen, was bei diesem Spieler angezeigt wird. Fehlt etwas davon, ist es rot und ein Klick darauf trägt es von Hand ein.", RC_LOG_PICK_HEAD = "Anzeigen bei %s", RC_LOG_PICK_AUTO = "Automatisch", RC_LOG_FIX = "Klick: hatte er doch", RC_LOG_FIXED = "%s (von Hand)", RC_LOG_FIX_UNDO = "Klick: wieder weg", RC_LOG_HOLE = "Klick: Auswahl öffnen",
 	RC_LOG_S_a = "da", RC_LOG_S_d = "gestorben", RC_LOG_S_x = "nicht zu sehen", RC_LOG_FOOD = "Satt", RC_LOG_MISS = "fehlt: %s",
 	RC_LOG_LINE = "Fläschchen %s   Satt %s   Waffe %s   Raidbuffs %s", RC_LOG_DEAD = "%dx gestorben",
 	RC_LOG_FOOT = "Erst mit Aufnahmen an. Dann beim Bereitschaftscheck, beim Pull jedes Bosses und alle 10 Minuten (im Kampf gleich danach), nur im Raid. Gestorbene und nicht Sichtbare zählen nicht mit. 60 Tage, Offiziere gleichen nach dem Raid die letzten 14 Tage ab.",
@@ -126,6 +127,7 @@ G.AddTexts({
 	RC_LOG_COUNT = "%d snapshots, %d players", RC_LOG_W_r = "Ready check", RC_LOG_W_i = "10 min", RC_LOG_W_c = "after combat",
 	RC_LOG_WS_r = "Ready", RC_LOG_WS_i = "10 min", RC_LOG_WS_c = "Combat", RC_LOG_WS_b = "Pull", RC_LOG_W_b = "Boss pull",
 	RC_LOG_WIPE = "Wipe", RC_LOG_V_C = "Consumables", RC_LOG_V_B = "Raid buffs", RC_LOG_NO = "Missing: %s",
+	RC_LOG_PICK = "Choose", RC_LOG_PICK_TIP = "Choose yourself what is shown for this player. Missing ones are red, a click on one sets it by hand.", RC_LOG_PICK_HEAD = "Show for %s", RC_LOG_PICK_AUTO = "Automatic", RC_LOG_FIX = "Click: did have it", RC_LOG_FIXED = "%s (by hand)", RC_LOG_FIX_UNDO = "Click: remove again", RC_LOG_HOLE = "Click: open choice",
 	RC_LOG_S_a = "present", RC_LOG_S_d = "died", RC_LOG_S_x = "not visible", RC_LOG_FOOD = "Well Fed", RC_LOG_MISS = "missing: %s",
 	RC_LOG_LINE = "Flask %s   Fed %s   Weapon %s   Raid buffs %s", RC_LOG_DEAD = "died %dx",
 	RC_LOG_FOOT = "Only with recording on. Then at ready checks, at every boss pull and every 10 minutes (in combat right after), raids only. Dead and not visible players do not count. 60 days, officers sync the last 14 days after the raid.",
@@ -2701,6 +2703,7 @@ function RC.ConsKind(sid)
 	local c = consBuffs()[sid]
 	return c and c.o or 3
 end
+function RC.IsCons(sid) return consBuffs()[sid] ~= nil end
 RC.SpellName = spellName
 -- fuer alte Aufnahmen in der Verlauf Anzeige, kurz zwischengespeichert
 local bcT, bcV = 0, nil
@@ -3218,6 +3221,15 @@ local lVB = G.MakeToggle(main, 90, 20)
 lVB:SetPoint("RIGHT", lBack, "LEFT", -6, 0)
 local lVC = G.MakeToggle(main, 100, 20)
 lVC:SetPoint("RIGHT", lVB, "LEFT", -4, 0)
+local lPick = G.MakeButton(main, 80, 20)
+lPick:SetPoint("RIGHT", lVC, "LEFT", -4, 0)
+lPick:SetScript("OnClick", function(self) X.pickMenu(self) end)
+lPick:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(L.RC_LOG_PICK_TIP, 1, 1, 1, true)
+	GameTooltip:Show()
+end)
+lPick:SetScript("OnLeave", function() GameTooltip:Hide() end)
 lVC:SetScript("OnClick", function() state.logView = nil RC.draw() end)
 lVB:SetScript("OnClick", function() state.logView = "b" RC.draw() end)
 function RC.LogWidgets(show)
@@ -3234,8 +3246,11 @@ function RC.LogWidgets(show)
 	lBack:SetShown(show and state.logKey and true or false)
 	lExp:SetShown(show and state.logKey and not state.logWho and true or false)
 	local one = show and state.logKey and state.logWho and true or false
-	lVC:SetShown(one) lVB:SetShown(one)
+	lVC:SetShown(one) lVB:SetShown(one) lPick:SetShown(one)
 	if one then
+		local pk = X.pick(state.logWho, state.logView)
+		lPick:SetText(L.RC_LOG_PICK .. (pk and (" (" .. #pk .. ")") or ""))
+		lPick:SetActive(pk and true or false)
 		lVC:SetText(L.RC_LOG_V_C) lVC:SetActive(state.logView ~= "b")
 		lVB:SetText(L.RC_LOG_V_B) lVB:SetActive(state.logView == "b")
 	end
@@ -3283,6 +3298,85 @@ function X.buffSet(e)
 	end
 	return out
 end
+-- Auswahl pro Spieler und Ansicht ("c" Consumables, "b" Raidbuffs): Liste von Spell IDs, nil = automatisch
+function X.pick(who, view)
+	local _, d = logs()
+	local p = who and d and d.rlogPick and d.rlogPick[who]
+	local l = p and p[view == "b" and "b" or "c"]
+	return (l and #l > 0) and l or nil
+end
+-- von Hand eingetragen: pro Raid, Spieler und Aufnahme
+function X.fix(lg, who, t, sid, on)
+	if sid == nil then return lg.fx and lg.fx[who] and lg.fx[who][t] end
+	lg.fx = lg.fx or {}
+	lg.fx[who] = lg.fx[who] or {}
+	local f = lg.fx[who][t] or {}
+	f[sid] = on or nil
+	lg.fx[who][t] = next(f) and f or nil
+	if not next(lg.fx[who]) then lg.fx[who] = nil end
+	if not next(lg.fx) then lg.fx = nil end
+	G.Changed()
+end
+-- alles, was in diesem Raid bei irgendwem vorkam (zum Auswaehlen)
+function X.cands(lg, view)
+	local seen, out = {}, {}
+	local function add(sid) if sid and not seen[sid] then seen[sid] = true out[#out + 1] = sid end end
+	for _, sn in ipairs(lg.s) do
+		for _, e in pairs(sn.p) do
+			if e.s == "a" then
+				if view == "b" then for _, b in ipairs(X.buffSet(e)) do add(b[1]) end
+				else for _, sid in ipairs(e.b or {}) do add(sid) end end
+			end
+		end
+	end
+	local function kind(sid) return view == "b" and 0 or (RC.ConsKind(sid) or 4) end
+	table.sort(out, function(a, b)
+		local ka, kb = kind(a), kind(b)
+		if ka ~= kb then return ka < kb end
+		return X.sname(a) < X.sname(b)
+	end)
+	return out
+end
+function X.pickMenu(anchor)
+	local all = logs()
+	local lg = all and state.logKey and all[state.logKey]
+	local who, view = state.logWho, state.logView == "b" and "b" or "c"
+	local _, d = logs()
+	if not (lg and who and d) then return end
+	local cur = X.pick(who, view) or {}
+	local on = {}
+	for _, sid in ipairs(cur) do on[sid] = true end
+	local list = X.cands(lg, view)
+	for _, sid in ipairs(cur) do
+		local found = false
+		for _, x in ipairs(list) do if x == sid then found = true break end end
+		if not found then list[#list + 1] = sid end
+	end
+	local function save(newList)
+		d.rlogPick = d.rlogPick or {}
+		d.rlogPick[who] = d.rlogPick[who] or {}
+		d.rlogPick[who][view] = (newList and #newList > 0) and newList or nil
+		if not next(d.rlogPick[who]) then d.rlogPick[who] = nil end
+		G.Changed()
+		RC.draw()
+	end
+	local m = { { head = true, text = L.RC_LOG_PICK_HEAD:format(who) },
+		{ text = L.RC_LOG_PICK_AUTO, active = #cur == 0, fn = function() save(nil) end } }
+	for _, sid in ipairs(list) do
+		m[#m + 1] = { text = X.sname(sid), active = on[sid], fn = function()
+			local nl = {}
+			-- Reihenfolge wie in der Liste, damit die Symbole immer gleich stehen
+			for _, x in ipairs(list) do
+				local want = on[x]
+				if x == sid then want = not want end
+				if want then nl[#nl + 1] = x end
+			end
+			save(nl)
+			X.pickMenu(anchor)
+		end }
+	end
+	T.Share.Menu(m, anchor)
+end
 -- Zusammenfassung eines Spielers in einem Raid
 function X.stats(lg, name)
 	local r = { n = 0, fl = 0, fd = 0, w = 0, wn = 0, rb = 0, dead = lg.dead[name] or 0, seen = 0, cls = nil }
@@ -3293,13 +3387,25 @@ function X.stats(lg, name)
 			r.cls = r.cls or e.c
 			if e.s == "a" then
 				r.n = r.n + 1
-				if e.fl == 2 then r.fl = r.fl + 1 end
-				if e.fd == 1 then r.fd = r.fd + 1 end
+				-- von Hand eingetragen zaehlt mit
+				local fx = X.fix(lg, name, sn.t)
+				local fl, fd, el, mi = e.fl, e.fd, 0, #(e.m or {})
+				if fx then
+					for _, sid in ipairs(e.b or {}) do if RC.ConsKind(sid) == 2 then el = el + 1 end end
+					for sid in pairs(fx) do
+						local k = RC.IsCons(sid) and RC.ConsKind(sid)
+						if k == 1 then fl = 2 elseif k == 2 then el = el + 1 elseif k == 3 then fd = 1 end
+					end
+					if el >= 2 then fl = 2 end
+					for _, sid in ipairs(e.m or {}) do if fx[sid] then mi = mi - 1 end end
+				end
+				if fl == 2 then r.fl = r.fl + 1 end
+				if fd == 1 then r.fd = r.fd + 1 end
 				if e.w then
 					r.wn = r.wn + 1
 					if (e.w[1] or 0) > 0 or (e.w[2] or 0) > 0 then r.w = r.w + 1 end
 				end
-				if #(e.m or {}) == 0 then r.rb = r.rb + 1 end
+				if mi <= 0 then r.rb = r.rb + 1 end
 			end
 		end
 	end
@@ -3399,19 +3505,54 @@ function RC.DrawLog(lst, sumText, footText)
 				ic:Show()
 				return ic
 			end
-			if e.s == "a" and state.logView == "b" then
+			local fx = e.s == "a" and X.fix(lg, who, sn.t) or nil
+			-- fehlt: rot, Klick traegt es von Hand ein. Von Hand eingetragen: gruen, Klick nimmt es wieder weg
+			local function miss(sid)
+				if fx and fx[sid] then
+					local ic = put(X.sicon(sid), GREEN, L.RC_LOG_FIXED:format(X.sname(sid)) .. "\n|cff888888" .. L.RC_LOG_FIX_UNDO .. "|r")
+					ic:SetScript("OnClick", function() X.fix(lg, who, sn.t, sid, false) RC.draw() end)
+				else
+					local ic = put(X.sicon(sid), RED, L.RC_LOG_NO:format(X.sname(sid)) .. "\n|cff888888" .. L.RC_LOG_FIX .. "|r")
+					ic.icon:SetDesaturated(true)
+					ic:SetScript("OnClick", function() X.fix(lg, who, sn.t, sid, true) RC.draw() end)
+				end
+			end
+			local pk = e.s == "a" and X.pick(who, state.logView) or nil
+			if pk then
+				-- selbst gewaehlt: genau diese, in fester Reihenfolge
+				local has = {}
+				if state.logView == "b" then
+					for _, b in ipairs(X.buffSet(e)) do if b[2] then has[b[1]] = true end end
+				else
+					for _, sid in ipairs(e.b or {}) do has[sid] = true end
+				end
+				for _, sid in ipairs(pk) do
+					if has[sid] then put(X.sicon(sid), GREEN, X.sname(sid)) else miss(sid) end
+				end
+				if state.logView ~= "b" and e.w then
+					for _, id in ipairs(e.w) do
+						if id > 0 then
+							local ic, nm = RC.WeaponInfo(id)
+							put(ic, GREEN, nm)
+						end
+					end
+				end
+				r.right:SetText(bossTx)
+			elseif e.s == "a" and state.logView == "b" then
 				-- nur Raidbuffs: was er hatte gruen, was fehlte rot (Reihenfolge fest ueber alle Aufnahmen)
 				for _, b in ipairs(X.buffSet(e)) do
 					local sid = b[1]
 					if b[2] then put(X.sicon(sid), GREEN, X.sname(sid))
-					else put(X.sicon(sid), RED, L.RC_LOG_NO:format(X.sname(sid))).icon:SetDesaturated(true) end
+					else miss(sid) end
 				end
 				r.right:SetText(bossTx)
 			elseif e.s == "a" then
 				-- Consumables: immer alle Plaetze (Flaeschchen oder 2 Elixiere, Essen, Waffe), fehlende als rotes Fragezeichen
 				local Q = "Interface\\Icons\\INV_Misc_QuestionMark"
 				local function hole(text)
-					put(Q, RED, L.RC_LOG_NO:format(text)).icon:SetDesaturated(true)
+					local ic = put(Q, RED, L.RC_LOG_NO:format(text) .. "\n|cff888888" .. L.RC_LOG_HOLE .. "|r")
+					ic.icon:SetDesaturated(true)
+					ic:SetScript("OnClick", function() X.pickMenu(lPick) end)
 				end
 				local by = { {}, {}, {}, {} }
 				for _, sid in ipairs(e.b or {}) do

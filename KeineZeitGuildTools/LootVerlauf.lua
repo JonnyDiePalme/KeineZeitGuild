@@ -24,7 +24,7 @@ G.AddTexts({
 	LV_I_DAYS = "Alle (letzte 14 Tage)", LV_I_SENT = "Anfrage an die Offiziere geschickt: %s, %s. Was sie haben, kommt in ein paar Sekunden.",
 	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "Von %s: %d Vergaben, %d davon neu.", LV_A_OK = "%s (%s): %d Vergaben geschickt.", LV_A_NONE = "%s (%s): hat an dem Tag nichts.", LV_A_NOGG = "%s (%s): hat kein Gargul und nichts im Loot Verlauf.",
 	LV_A_RANK = "%s (%s): dein Rang ist bei ihm für den Loot Verlauf nicht freigegeben.", LV_A_NOOFF = "%s (%s): ist bei sich nicht als Offizier eingestellt.",
-	LV_A_SILENT = "%s: keine Antwort, Version %s.", LV_A_OLD = " Zu alt, braucht mindestens 1.6.2", LV_A_UNK = "unbekannt", LV_A_NOBODY = "Kein Offizier online gefunden.",
+	LV_A_SILENT = "%s: keine Antwort, Version %s.", LV_A_OLD = " Zu alt, braucht mindestens 1.6.2", LV_A_MAYOLD = " Vermutlich älter als 1.6.2, die antwortet nur, wenn sie etwas hat.", LV_A_UNK = "unbekannt", LV_A_NOBODY = "Kein Offizier online gefunden.",
 	LV_I_ON = "%d Offiziere online angefragt.",
 	LV_I_DENY = "Anfrage von %s nicht beantwortet: sein Rang ist bei dir nicht für den Loot Verlauf freigegeben.",
 	LV_I_ANS = "%s hat den Loot Verlauf angefragt, %d Vergaben geschickt.",
@@ -47,7 +47,7 @@ G.AddTexts({
 	LV_I_DAYS = "All (last 14 days)", LV_I_SENT = "Request sent to the officers: %s, %s. What they have arrives in a few seconds.",
 	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "From %s: %d awards, %d of them new.", LV_A_OK = "%s (%s): sent %d awards.", LV_A_NONE = "%s (%s): has nothing for that day.", LV_A_NOGG = "%s (%s): has no Gargul and nothing in the loot history.",
 	LV_A_RANK = "%s (%s): your rank is not allowed for the loot history in their settings.", LV_A_NOOFF = "%s (%s): is not set up as officer on their side.",
-	LV_A_SILENT = "%s: no answer, version %s.", LV_A_OLD = " Too old, needs at least 1.6.2", LV_A_UNK = "unknown", LV_A_NOBODY = "No officer online found.",
+	LV_A_SILENT = "%s: no answer, version %s.", LV_A_OLD = " Too old, needs at least 1.6.2", LV_A_MAYOLD = " Probably older than 1.6.2, which only answers when it has something.", LV_A_UNK = "unknown", LV_A_NOBODY = "No officer online found.",
 	LV_I_ON = "Asked %d officers online.",
 	LV_I_DENY = "Request from %s not answered: their rank is not allowed for the loot history in your settings.",
 	LV_I_ANS = "%s requested the loot history, %d awards sent.",
@@ -653,7 +653,7 @@ end
 function X.report(offs)
 	local P = "|cffffd100Keine Zeit:|r "
 	local seen, any = {}, false
-	local function ver(n) return (G.peerVer and G.peerVer[n]) or L.LV_A_UNK end
+	local function ver(n) return (G.PeerVersion and G.PeerVersion(n)) or (G.peerVer and G.peerVer[n]) or L.LV_A_UNK end
 	for n, a in pairs(X.acks or {}) do
 		seen[n], any = true, true
 		local v = a.v ~= "" and a.v or ver(n)
@@ -670,7 +670,7 @@ function X.report(offs)
 			any = true
 			local v = ver(n)
 			local old = v ~= L.LV_A_UNK and (v == "?" or G.NewerVersion("1.6.2", v))
-			print(P .. L.LV_A_SILENT:format(n, v == "?" and L.LV_A_UNK or v) .. (old and L.LV_A_OLD or ""))
+			print(P .. L.LV_A_SILENT:format(n, v == "?" and L.LV_A_UNK or v) .. (old and L.LV_A_OLD or (v == L.LV_A_UNK and L.LV_A_MAYOLD) or ""))
 		end
 	end
 	if not any then print(P .. L.LV_A_NOBODY) end
@@ -761,6 +761,7 @@ local function onMsg(kind, payload, sender, chan)
 	if kind == "A" and chan == "WHISPER" then
 		local v, n, r = payload:match("^([%d%.]*)~(%d+)~(%a?)$")
 		if v and X.acks then X.acks[G.Short(sender)] = { v = v, n = tonumber(n) or 0, r = r } end
+		if v and v ~= "" and G.SeenVersion then G.SeenVersion(v, sender) end
 	elseif kind == "E" and chan == "WHISPER" then
 		local n, all = 0, 0
 		for piece in payload:gmatch("[^;]+") do

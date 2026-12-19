@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.4
+- Small improvements
+
 ## 1.6.3
 - Shopping list: click H to see the vendors, the nearest one is marked
 

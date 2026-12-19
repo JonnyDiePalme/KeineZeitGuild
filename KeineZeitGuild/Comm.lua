@@ -363,11 +363,27 @@ function NS.NewerVersion(a, b)
 	return false
 end
 local told = false
+-- Version eines Spielers: in dieser Sitzung gesehen, sonst die zuletzt gespeicherte
+function NS.PeerVersion(n)
+	n = n and NS.Short(n)
+	if not n then return nil end
+	local v = NS.peerVer and NS.peerVer[n]
+	if v and v ~= "?" then return v end
+	local saved = NS.gdb and NS.gdb.peerVer and NS.gdb.peerVer[n]
+	return saved or v
+end
 -- Version pro Spieler (aus dem Abgleich der Berufe), zb fuer Rueckmeldungen im Loot Verlauf
 NS.peerVer = NS.peerVer or {}
 function NS.SeenVersion(v, sender)
 	local ok = type(v) == "string" and v ~= "" and v:match("^[%d%.]+$") and #v <= 12
-	if sender then NS.peerVer[NS.Short(sender)] = ok and v or "?" end
+	if sender then
+		NS.peerVer[NS.Short(sender)] = ok and v or "?"
+		-- gespeichert, damit es nach dem Einloggen schon bekannt ist (zuletzt gesehene Version)
+		if ok and NS.gdb then
+			NS.gdb.peerVer = NS.gdb.peerVer or {}
+			NS.gdb.peerVer[NS.Short(sender)] = v
+		end
+	end
 	if not ok then return end
 	if not NS.NewerVersion(v, NS.VERSION) then return end
 	if not NS.newestSeen or NS.NewerVersion(v, NS.newestSeen) then NS.newestSeen = v end
