@@ -167,6 +167,16 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.7",
+		de = {
+			"Einkaufszettel: Rezepte aufklappen zeigt, was sie brauchen",
+			"Einkaufszettel: bei Material zeigt der Pfeil, wofür es gebraucht wird",
+		},
+		en = {
+			"Shopping list: open a recipe to see what it needs",
+			"Shopping list: the arrow at materials shows what they are needed for",
+		},
+	},
 	{ "1.6.6",
 		de = {
 			"Einkaufszettel: Material, das jemand aus der Gilde herstellen kann, lässt sich herstellen lassen, mit Handeln",

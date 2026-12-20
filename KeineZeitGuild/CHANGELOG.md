@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.7
+- Shopping list: open a recipe to see what it needs
+- Shopping list: the arrow at materials shows what they are needed for
+
 ## 1.6.6
 - Shopping list: material a guild member can craft can be crafted by them, with Trade
 - Shopping list: everything craftable is shown at the top under intermediates

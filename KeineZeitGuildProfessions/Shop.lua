@@ -407,6 +407,8 @@ local function plan()
 	-- Hersteller aus der Gilde: was ich ihm beim Handeln schon gegeben habe, liegt bei ihm (db.shopGiven).
 	-- Gilt nur fuer die Eintraege, die er fuer mich herstellt (curGc)
 	local curGc, gUsed = nil, {}
+	-- wofuer ein Material gebraucht wird (Rezept, Zwischenprodukt, Consumable): t.forL[Schluessel] = Anzahl
+	local curFor = nil
 	local twCache, twUsed = {}, {}
 	local function twinkList(id)
 		local l = twCache[id]
@@ -459,6 +461,10 @@ local function plan()
 	local function add(id, count, depth, seen, noTw, src)
 		local t = mat(id, depth)
 		t.need = t.need + count
+		if curFor then
+			t.forL = t.forL or {}
+			t.forL[curFor] = (t.forL[curFor] or 0) + count
+		end
 		if src then
 			t.src = t.src or {}
 			t.src[src] = true
@@ -510,7 +516,10 @@ local function plan()
 				seen[id] = true
 				local mTw = nil
 				if noTw ~= "self" then mTw = noTw end
+				local oldFor = curFor
+				curFor = "i" .. id
 				for _, m in ipairs(gm) do add(m.id, m.count * crafts, depth + 1, seen, mTw, src) end
+				curFor = oldFor
 				seen[id] = nil
 				curGc = oldGc
 				return
@@ -568,7 +577,10 @@ local function plan()
 			seen[id] = true
 			-- noTw "self": nur das Item selbst nicht von Twinks (Consumables), die Mats schon
 			local mTw = noTw ~= "self" and noTw or nil
+			local oldFor = curFor
+			curFor = "i" .. id
 			for _, m in ipairs(opt.mats) do add(m.id, m.count * crafts, depth + 1, seen, mTw, src) end
+			curFor = oldFor
 			seen[id] = nil
 		else
 			t.buy = t.buy + missing
@@ -618,11 +630,12 @@ local function plan()
 		if line and canCraftFwd and not canCraftFwd(x.e.rid, line) then
 			noTw = #ownMakers(x.e.rid, line) > 0
 		end
+		curFor = "r" .. x.e.rid
 		for _, m in ipairs(mats or {}) do
 			if crafts > 0 then add(m.id, m.count * crafts, 1, {}, noTw, "rec") end
 		end
 	end
-	pullOff, curGc = false, nil
+	pullOff, curGc, curFor = false, nil, nil
 	-- Consumables (Tools): was an Traenken, Elixieren usw. fehlt, kommt wie ein Rezept Material dazu.
 	-- Gerechnet wird mit dem ganzen Soll, der Zettel zieht Taschen, Bank, Post und Twinks selbst ab
 	out.cons = {}
@@ -652,11 +665,14 @@ local function plan()
 				it.makeN = math.ceil(missEff / math.max(1, rec.per or 1))
 				local gc = NS.db.consGc and NS.db.consGc[it.id]
 				curGc = gc and NS.Short(gc) or nil
+				curFor = "c" .. it.id
 				for _, m in ipairs(rec.mats) do add(m.id, m.count * it.makeN, 2, {}, nil, "cons") end
-				curGc = nil
+				curGc, curFor = nil, nil
 			else
 				-- fertige Consumables nicht von Twinks (ausser erlaubt), fehlende Mats fuers Herstellen aber schon
+				curFor = "cons"
 				add(it.id, it.miss + st, 1, {}, (not allowTw) and "self" or nil, "cons")
+				curFor = nil
 			end
 			out.cons[#out.cons + 1] = it
 		end
@@ -2661,6 +2677,13 @@ draw = function()
 						rows[#rows + 1] = { kind = "comp", id = m.id, n = m.count * crafts, t = p.mats[m.id], send = maker }
 					end
 				end
+			elseif NS.db.shopOpen and NS.db.shopOpen[x.e.rid] then
+				-- aufgeklappt: was dieses Rezept braucht (fuer die Anzahl, die noch fehlt)
+				local pr = p.prod and p.prod[x.e.rid]
+				local crafts = pr and pr.crafts or (x.e.n or 1)
+				for _, m in ipairs(NS.RecipeMats(x.e.rid) or {}) do
+					rows[#rows + 1] = { kind = "comp", id = m.id, n = m.count * math.max(1, crafts), t = p.mats[m.id] }
+				end
 			end
 		end
 		-- Material: was gekauft wird oder schon da ist. Zwischenprodukte: was selbst hergestellt wird,
@@ -2733,6 +2756,16 @@ draw = function()
 				for _, t in ipairs(buyL) do
 					rows[#rows + 1] = { kind = "mat", t = t, part = "buy" }
 					if (t.tw or 0) > 0 then twRows(rows, "m" .. t.id, t.id) end
+					-- aufgeklappt: wofuer es gebraucht wird, das Groesste zuerst
+					if t.forL and NS.db.shopOpenMat and NS.db.shopOpenMat[t.id] then
+						local fl = {}
+						for k, n in pairs(t.forL) do fl[#fl + 1] = { k = k, n = n } end
+						table.sort(fl, function(a, b)
+							if a.n ~= b.n then return a.n > b.n end
+							return a.k < b.k
+						end)
+						for _, f in ipairs(fl) do rows[#rows + 1] = { kind = "for", k = f.k, n = f.n } end
+					end
 				end
 			end
 		end
@@ -2916,6 +2949,27 @@ draw = function()
 			cb:SetPoint("RIGHT", -4, 0)
 			twinkButton(cb, d.who, L.SHOP_RET_MAIL, L.SHOP_RET_MAIL_TIP)
 			r.rightPad = 104
+		elseif d.kind == "for" then
+			-- wofuer ein Material gebraucht wird: klein und eingerueckt
+			r.two = false
+			r.h = 15
+			r.indent = 30
+			r.text:SetFontObject(tinyFont)
+			r.right:SetFontObject(tinyFont)
+			local kind, kid = d.k:sub(1, 1), tonumber(d.k:sub(2))
+			local fname, ficon
+			if d.k == "cons" then
+				fname, ficon = L.SHOP_CONS, 134830
+			elseif kind == "r" and kid then
+				fname, ficon = NS.RecipeInfo(kid)
+			elseif kid then
+				fname, ficon = itemName(kid), NS.Call("C_Item.GetItemIconByID", kid) or 134400
+			end
+			r.icon:SetTexture(ficon or 134400)
+			r.text:SetText(L.SHOP_FOR:format(d.n, fname or "?"))
+			r.text:SetTextColor(0.75, 0.75, 0.75)
+			r.right:SetText("")
+			r.rightPad = 6
 		elseif d.kind == "head" then
 			r.hasIcon = false
 			r.two = false
@@ -3077,6 +3131,21 @@ draw = function()
 					if NS.Open then NS.Open("prof") end
 				end
 			end)
+			-- auf und zu: darunter zeigen, was dieses Rezept braucht (nicht bei Twinks, da steht es schon)
+			local mk2 = recMaker(e.rid, line)
+			if not (mk2 and not isMe(mk2)) then
+				local open = NS.db.shopOpen and NS.db.shopOpen[e.rid]
+				local ex = rowButton(r, "exp", 22, open and "v" or "<")
+				ex:SetText(open and "v" or "<")
+				ex:SetPoint("RIGHT", -((r.rightPad or 76) + 4), 0)
+				ex:SetScript("OnClick", function()
+					NS.db.shopOpen = NS.db.shopOpen or {}
+					NS.db.shopOpen[e.rid] = (not open) or nil
+					draw()
+				end)
+				btnTip(ex, L.SHOP_EXP_TIP)
+				r.rightPad = (r.rightPad or 76) + 26
+			end
 		else
 			local t = d.t
 			local name = itemName(t.id)
@@ -3149,6 +3218,19 @@ draw = function()
 					GameTooltip:Show()
 				end)
 				wl:Show()
+			end
+			-- auf und zu: darunter, wofuer es gebraucht wird
+			if part == "buy" and t.forL and next(t.forL) then
+				local mo = NS.db.shopOpenMat and NS.db.shopOpenMat[t.id]
+				local ex = rowButton(r, "exp", 22, mo and "v" or "<")
+				ex:SetPoint("RIGHT", -4, 0)
+				ex:SetScript("OnClick", function()
+					NS.db.shopOpenMat = NS.db.shopOpenMat or {}
+					NS.db.shopOpenMat[t.id] = (not mo) or nil
+					draw()
+				end)
+				btnTip(ex, L.SHOP_FOR_TIP)
+				r.rightPad = (r.rightPad or 0) + 26
 			end
 			if part == "buy" and t.buy > 0 then
 				r.right:SetText(L.SHOP_BUY:format(t.buy))
