@@ -9,7 +9,7 @@ local T, L = G.Tools, G.L
 G.AddTexts({
 	LV_NAME = "Loot Verlauf", LV_DESC = "Wer hat was bekommen: alle Vergaben aus Gargul, mit Raid Abenden (nur Offiziere)",
 	LV_SEARCH = "Spieler oder Item", LV_ALL = "Vergaben", LV_PLAYERS = "Pro Spieler", LV_IMPORT = "Holen ...", LV_EXPORT = "Export",
-	LV_SUM = "%d Vergaben, %d Spieler, %d Raid Abende", LV_NONE = "Noch nichts gespeichert. Über Holen kannst du einen Tag aus Gargul holen oder bei den Offizieren anfordern.",
+	LV_SUM = "%d Vergaben, %d Spieler, %d Raid Abende", LV_Q_ALL = "Alle Seltenheiten", LV_Q_FROM = "Ab %s", LV_Q2 = "Grün", LV_Q3 = "Blau", LV_Q4 = "Lila", LV_Q_TIP = "Nur Items ab dieser Seltenheit zeigen (auch Pro Spieler und Export). Gespeichert bleibt alles. Klick: weiter, Rechtsklick: alle.", LV_NONE = "Noch nichts gespeichert. Über Holen kannst du einen Tag aus Gargul holen oder bei den Offizieren anfordern.",
 	LV_NOGARGUL = "Gargul ist nicht geladen. Ohne Gargul gibt es nichts zum Holen und keine Warnung beim Würfeln.",
 	LV_IMPORTED = "Aus Gargul: %d neu, %d waren schon da.", LV_DE = "entzaubert", LV_MS = "MS", LV_OS = "OS",
 	LV_P_ROW = "%d MS, %d OS, %d Raid Abende",
@@ -22,7 +22,7 @@ G.AddTexts({
 	LV_R_ALL = "Alle Raids", LV_R_INST = "%s, alle Abende", LV_R_PICK = "Raid wählen",
 	LV_I_ASK = "Von Offizieren anfordern ...", LV_I_RAID = "Welcher Raid?", LV_I_DAY = "Welcher Tag?",
 	LV_I_DAYS = "Alle (letzte 14 Tage)", LV_I_SENT = "Anfrage an die Offiziere geschickt: %s, %s. Was sie haben, kommt in ein paar Sekunden.",
-	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "Von %s: %d Vergaben, %d davon neu.", LV_A_OK = "%s (%s): %d Vergaben geschickt.", LV_A_NONE = "%s (%s): hat an dem Tag nichts.", LV_A_NOGG = "%s (%s): hat kein Gargul und nichts im Loot Verlauf.",
+	LV_I_NOOFF = "Anfrage geht nicht: du kannst den Offizierskanal nicht nutzen.", LV_I_GOT = "Von %s: %d Vergaben, %d davon neu.", LV_I_BAD = "Von %s: %d Vergaben konnten nicht gelesen werden.", LV_A_OK = "%s (%s): %d Vergaben geschickt.", LV_A_NONE = "%s (%s): hat an dem Tag nichts.", LV_A_NOGG = "%s (%s): hat kein Gargul und nichts im Loot Verlauf.",
 	LV_A_RANK = "%s (%s): dein Rang ist bei ihm für den Loot Verlauf nicht freigegeben.", LV_A_NOOFF = "%s (%s): ist bei sich nicht als Offizier eingestellt.",
 	LV_A_SILENT = "%s: keine Antwort, Version %s.", LV_A_OLD = " Zu alt, braucht mindestens 1.6.2", LV_A_MAYOLD = " Vermutlich älter als 1.6.2, die antwortet nur, wenn sie etwas hat.", LV_A_UNK = "unbekannt", LV_A_NOBODY = "Kein Offizier online gefunden.",
 	LV_I_ON = "%d Offiziere online angefragt.",
@@ -32,7 +32,7 @@ G.AddTexts({
 }, {
 	LV_NAME = "Loot History", LV_DESC = "Who got what: every award from Gargul, with raid nights (officers only)",
 	LV_SEARCH = "Player or item", LV_ALL = "Awards", LV_PLAYERS = "Per player", LV_IMPORT = "Get ...", LV_EXPORT = "Export",
-	LV_SUM = "%d awards, %d players, %d raid nights", LV_NONE = "Nothing saved yet. Use Get to take a day from Gargul or request it from the officers.",
+	LV_SUM = "%d awards, %d players, %d raid nights", LV_Q_ALL = "All qualities", LV_Q_FROM = "From %s", LV_Q2 = "Green", LV_Q3 = "Blue", LV_Q4 = "Purple", LV_Q_TIP = "Only show items from this quality (also per player and export). Everything stays saved. Click: next, right click: all.", LV_NONE = "Nothing saved yet. Use Get to take a day from Gargul or request it from the officers.",
 	LV_NOGARGUL = "Gargul is not loaded. Without Gargul there is nothing to take and no warning on rolls.",
 	LV_IMPORTED = "From Gargul: %d new, %d already there.", LV_DE = "disenchanted", LV_MS = "MS", LV_OS = "OS",
 	LV_P_ROW = "%d MS, %d OS, %d raid nights",
@@ -45,7 +45,7 @@ G.AddTexts({
 	LV_R_ALL = "All raids", LV_R_INST = "%s, all nights", LV_R_PICK = "Pick raid",
 	LV_I_ASK = "Request from officers ...", LV_I_RAID = "Which raid?", LV_I_DAY = "Which day?",
 	LV_I_DAYS = "All (last 14 days)", LV_I_SENT = "Request sent to the officers: %s, %s. What they have arrives in a few seconds.",
-	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "From %s: %d awards, %d of them new.", LV_A_OK = "%s (%s): sent %d awards.", LV_A_NONE = "%s (%s): has nothing for that day.", LV_A_NOGG = "%s (%s): has no Gargul and nothing in the loot history.",
+	LV_I_NOOFF = "Cannot request: you cannot use the officer channel.", LV_I_GOT = "From %s: %d awards, %d of them new.", LV_I_BAD = "From %s: %d awards could not be read.", LV_A_OK = "%s (%s): sent %d awards.", LV_A_NONE = "%s (%s): has nothing for that day.", LV_A_NOGG = "%s (%s): has no Gargul and nothing in the loot history.",
 	LV_A_RANK = "%s (%s): your rank is not allowed for the loot history in their settings.", LV_A_NOOFF = "%s (%s): is not set up as officer on their side.",
 	LV_A_SILENT = "%s: no answer, version %s.", LV_A_OLD = " Too old, needs at least 1.6.2", LV_A_MAYOLD = " Probably older than 1.6.2, which only answers when it has something.", LV_A_UNK = "unknown", LV_A_NOBODY = "No officer online found.",
 	LV_I_ON = "Asked %d officers online.",
@@ -301,9 +301,25 @@ local rBtn = G.MakeButton(main, 200, 20)
 rBtn:SetPoint("TOPRIGHT", -10, -40)
 if G.FitText then G.FitText(rBtn) end
 rBtn:SetScript("OnClick", function(self) if LV.RaidMenu then LV.RaidMenu(self) end end)
+-- Filter nach Seltenheit: Klick schaltet weiter (alle, ab gruen, blau, lila), Rechtsklick zurueck auf alle
+local qBtn = G.MakeToggle(main, 110, 20)
+qBtn:SetPoint("RIGHT", rBtn, "LEFT", -6, 0)
+qBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+qBtn:SetScript("OnClick", function(_, btn)
+	local d = db()
+	if not d then return end
+	if btn == "RightButton" then
+		d.minQ = nil
+	else
+		local q = (d.minQ or 1) + 1
+		if q > 4 then d.minQ = nil else d.minQ = q end
+	end
+	LV.draw()
+end)
+G.Tip(qBtn, function() return L.LV_Q_TIP end)
 local sum = main:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 sum:SetPoint("TOPLEFT", 12, -44)
-sum:SetPoint("RIGHT", rBtn, "LEFT", -10, 0)
+sum:SetPoint("RIGHT", qBtn, "LEFT", -10, 0)
 sum:SetJustifyH("LEFT")
 local listArea = CreateFrame("Frame", nil, main)
 listArea:SetPoint("TOPLEFT", 6, -64)
@@ -328,15 +344,22 @@ end
 local function sorted()
 	local d = db()
 	local out = {}
+	local minQ = d and d.minQ
 	for key, v in pairs(d and d.e or {}) do
 		local name = itemName(v)
 		local okRaid = true
+		-- Seltenheit: unbekannte (noch nicht geladene) Items bleiben drin
+		local okQ = true
+		if minQ then
+			local q = select(3, G.Call("GetItemInfo", v.i))
+			if type(q) == "number" and q < minQ then okQ = false end
+		end
 		if state.raid then
 			local nk = nightOf(v) or ""
 			if state.raid:sub(1, 5) == "inst:" then okRaid = nk:match("|(.*)$") == state.raid:sub(6)
 			else okRaid = nk == state.raid end
 		end
-		if okRaid and (not state.filter or (v.to or ""):lower():find(state.filter, 1, true) or name:lower():find(state.filter, 1, true)) then
+		if okRaid and okQ and (not state.filter or (v.to or ""):lower():find(state.filter, 1, true) or name:lower():find(state.filter, 1, true)) then
 			out[#out + 1] = { key = key, v = v, name = name }
 		end
 	end
@@ -428,6 +451,10 @@ local function draw()
 	impBtn:SetText(L.LV_IMPORT)
 	rBtn:SetText(state.raid and (state.raid:sub(1, 5) == "inst:" and L.LV_R_INST:format(state.raid:sub(6)) or nightText(state.raid)) or L.LV_R_ALL)
 	rBtn:SetActive(state.raid and true or false)
+	local d0 = db()
+	local mq = d0 and d0.minQ
+	if mq then qBtn:SetText(L.LV_Q_FROM:format(L["LV_Q" .. mq])) else qBtn:SetText(L.LV_Q_ALL) end
+	qBtn:SetActive(mq and true or false)
 	expBtn:SetText(L.LV_EXPORT)
 	if search.SetPlaceholder then pcall(search.SetPlaceholder, search, L.LV_SEARCH) end
 	local d = db()
@@ -601,14 +628,14 @@ function X.ask(day, inst)
 	X.lastQ = GetTime()
 	X.any = false
 	X.want = { day = day, inst = inst }
-	X.acks = {}
+	X.acks, X.printed = {}, {}
 	-- Offizierskanal und zusaetzlich direkt an jeden Offizier, der online ist (falls der Kanal fuer Addons nicht durchgeht)
 	lcomm.Send("Q", day .. "~" .. inst, "OFFICER", false)
 	local b, offs = B(), {}
 	if b and b.OfficersOnline then offs = b.OfficersOnline() end
 	for _, n in ipairs(offs) do lcomm.Send("Q", day .. "~" .. inst, "WHISPER", false, n) end
 	print("|cffffd100Keine Zeit:|r " .. L.LV_I_ON:format(#offs))
-	C_Timer.After(30, function() X.report(offs) end)
+	C_Timer.After(90, function() X.report(offs) end)
 	print("|cffffd100Keine Zeit:|r " .. L.LV_I_SENT:format(inst ~= "" and inst or L.LV_R_ALL, day ~= "" and day or L.LV_I_DAYS))
 end
 local function clean(s) return (tostring(s or ""):gsub("[~;|]", "")) end
@@ -618,13 +645,16 @@ function X.enc(key, v)
 		clean(v.c), n and n:gsub("|", "@") or "", v.ed and clean(v.ed.by) or "", v.ed and G.to36(v.ed.t or 0) or "" }, "~")
 end
 function X.dec(p)
-	local key, i, t, to, by, fl, c, n, eb, et = p:match("^([^~]+)~(%d+)~(%w+)~([^~]*)~([^~]*)~(%a*)~(%u*)~([^~]*)~([^~]*)~(%w*)$")
-	if not key or #key > 60 or #to > 40 or #by > 40 then return nil end
+	-- Klasse kommt aus Gargul je nach Version gross oder klein geschrieben, darum hier offen
+	local key, i, t, to, by, fl, c, n, eb, et = p:match("^([^~]+)~(%d+)~(%w+)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~(%w*)$")
+	if not key or #key > 120 or #to > 40 or #by > 40 or #c > 20 then return nil end
 	t = G.from36(t)
 	if not t or t > time() + 86400 then return nil end
 	if to:lower() == "de" then to, fl = "", fl .. "d" end
-	local v = { i = tonumber(i), t = t, to = to ~= "" and to or nil, by = by ~= "" and by or nil, os = fl:find("o") and true or nil,
-		de = fl:find("d") and true or nil, c = c ~= "" and c or nil }
+	local v = { i = tonumber(i), t = t, os = fl:find("o") and true or nil, de = fl:find("d") and true or nil }
+	if to ~= "" then v.to = to end
+	if by ~= "" then v.by = by end
+	if c ~= "" then v.c = c:upper() end
 	if n ~= "" then
 		n = n:gsub("@", "|")
 		if n:match("^%d%d%d%d%-%d%d%-%d%d|") then v.n = n end
@@ -650,19 +680,28 @@ function X.merge(key, v)
 	return false
 end
 -- Rueckmeldung pro Offizier: was er geschickt hat oder warum nicht, ohne Antwort mit seiner Version
+local function ver(n) return (G.PeerVersion and G.PeerVersion(n)) or (G.peerVer and G.peerVer[n]) or L.LV_A_UNK end
+-- eine Rueckmeldung ausgeben (gleich wenn sie kommt, nicht erst am Schluss)
+function X.reportOne(n, a)
+	local P = "|cffffd100Keine Zeit:|r "
+	X.printed = X.printed or {}
+	if X.printed[n] then return end
+	X.printed[n] = true
+	local v = a.v ~= "" and a.v or ver(n)
+	if v == "?" then v = L.LV_A_UNK end
+	if a.r == "r" then print(P .. L.LV_A_RANK:format(n, v))
+	elseif a.r == "o" then print(P .. L.LV_A_NOOFF:format(n, v))
+	elseif a.n > 0 then print(P .. L.LV_A_OK:format(n, v, a.n))
+	elseif a.r == "g" then print(P .. L.LV_A_NOGG:format(n, v))
+	else print(P .. L.LV_A_NONE:format(n, v)) end
+end
+-- Schluss nach 90 Sekunden: wer nicht geantwortet hat (bei vollem Kanal kann die Antwort laenger brauchen)
 function X.report(offs)
 	local P = "|cffffd100Keine Zeit:|r "
 	local seen, any = {}, false
-	local function ver(n) return (G.PeerVersion and G.PeerVersion(n)) or (G.peerVer and G.peerVer[n]) or L.LV_A_UNK end
 	for n, a in pairs(X.acks or {}) do
 		seen[n], any = true, true
-		local v = a.v ~= "" and a.v or ver(n)
-		if v == "?" then v = L.LV_A_UNK end
-		if a.r == "r" then print(P .. L.LV_A_RANK:format(n, v))
-		elseif a.r == "o" then print(P .. L.LV_A_NOOFF:format(n, v))
-		elseif a.n > 0 then print(P .. L.LV_A_OK:format(n, v, a.n))
-		elseif a.r == "g" then print(P .. L.LV_A_NOGG:format(n, v))
-		else print(P .. L.LV_A_NONE:format(n, v)) end
+		X.reportOne(n, a)
 	end
 	for _, full in ipairs(offs or {}) do
 		local n = G.Short(full)
@@ -760,16 +799,31 @@ local function onMsg(kind, payload, sender, chan)
 	if not isOfficer() or not senderOff(sender) then return end
 	if kind == "A" and chan == "WHISPER" then
 		local v, n, r = payload:match("^([%d%.]*)~(%d+)~(%a?)$")
-		if v and X.acks then X.acks[G.Short(sender)] = { v = v, n = tonumber(n) or 0, r = r } end
+		if v and X.acks then
+			local a = { v = v, n = tonumber(n) or 0, r = r }
+			X.acks[G.Short(sender)] = a
+			X.reportOne(G.Short(sender), a)
+		end
 		if v and v ~= "" and G.SeenVersion then G.SeenVersion(v, sender) end
 	elseif kind == "E" and chan == "WHISPER" then
-		local n, all = 0, 0
+		local n, all, bad = 0, 0, 0
 		for piece in payload:gmatch("[^;]+") do
 			local key, v = X.dec(piece)
+			if not key then bad = bad + 1 end
 			if key then
 				all = all + 1
 				v.n = X.mapNight(v.n, v.t)
 				if X.merge(key, v) then n = n + 1 end
+			end
+		end
+		if bad > 0 then
+			X.bad = (X.bad or 0) + bad
+			if not X.badT then
+				X.badT = true
+				C_Timer.After(5, function()
+					print("|cffffd100Keine Zeit:|r " .. L.LV_I_BAD:format(sender, X.bad or 0))
+					X.bad, X.badT = nil, nil
+				end)
 			end
 		end
 		if all > 0 then

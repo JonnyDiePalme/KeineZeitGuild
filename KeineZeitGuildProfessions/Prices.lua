@@ -65,20 +65,34 @@ local VENDOR_ITEMS = {
 }
 NS.VENDOR_ITEMS = VENDOR_ITEMS
 -- bekannte Haendler Preise pro Stueck, wo das Vierfache nicht stimmt
--- (Magieerfuellte Phiole: 5 Stueck fuer 2 Gold, verkauft wird sie fuer 15 Silber)
-local VENDOR_KNOWN = { [18256] = 4000 }
+-- (Magieerfuellte Phiole: 5 Stueck fuer 2g 43s mit Ruf, verkauft wird sie fuer 15 Silber)
+local VENDOR_KNOWN = { [18256] = 4860 }
 local function vendorDB()
 	if not NS.db then return nil end
 	NS.db.vendor = NS.db.vendor or {}
 	return NS.db.vendor
 end
--- Preis beim Haendler, dazu "est" wenn nur geschaetzt
+-- Preis beim Haendler, dazu "est" wenn nur geschaetzt. Der guenstigste bekannte gilt
+-- (Ruf macht Haendler bis 10 Prozent billiger, der zuletzt besuchte ist nicht immer der guenstigste)
 function NS.VendorPrice(itemID)
+	local best, est
+	local function take(p, e)
+		if ok(p) and (not best or p < best) then best, est = p, e end
+	end
 	local v = vendorDB()
-	if v and ok(v[itemID]) then return v[itemID] end
+	if v then take(v[itemID]) end
 	-- die Tools lernen auch Haendler Preise
 	local t = KeineZeitGuildToolsDB and KeineZeitGuildToolsDB.vendor
-	if type(t) == "table" and ok(t[itemID]) then return t[itemID] end
+	if type(t) == "table" then take(t[itemID]) end
+	-- Preis pro Haendler, wo man selbst war
+	local sv = NS.db and NS.db.vsell and NS.db.vsell[itemID]
+	if type(sv) == "table" then
+		for _, p in pairs(sv) do
+			if type(p) == "number" then take(p) end
+		end
+	end
+	-- ein echt gesehener Preis geht immer vor der Schaetzung
+	if best then return best, est end
 	if VENDOR_KNOWN[itemID] then return VENDOR_KNOWN[itemID], "est" end
 	if VENDOR_ITEMS[itemID] then
 		local sell = select(11, NS.Call("C_Item.GetItemInfo", itemID))
@@ -139,20 +153,33 @@ local function scanMerchant()
 	local n = NS.Call("GetMerchantNumItems")
 	if not v or type(n) ~= "number" then return end
 	local key, info = merchantNpc()
-	local ids = {}
+	local ids, per = {}, {}
 	for i = 1, n do
 		local id, price, qty, avail, ext = NS.MerchantItem(i)
 		-- nur normale Ware ohne Begrenzung (keine Abzeichen, keine begrenzten Rezepte)
 		if id and ok(price) and not ext and (avail == -1 or avail == nil) then
-			v[id] = price / math.max(1, type(qty) == "number" and qty or 1)
+			local each = price / math.max(1, type(qty) == "number" and qty or 1)
+			-- der guenstigste gesehene Preis bleibt (mit Ruf billiger)
+			if not ok(v[id]) or each < v[id] then v[id] = each end
 			-- Handwerkswaren (Faeden, Phiolen, Gewuerze ...) und bekannte Haendler Reagenzien: Haendler merken
 			local _, _, _, _, _, classID = NS.Call("C_Item.GetItemInfoInstant", id)
 			if classID == nil then _, _, _, _, _, classID = NS.Call("GetItemInfoInstant", id) end
-			if key and (classID == 7 or VENDOR_ITEMS[id]) then ids[#ids + 1] = id end
+			if key and (classID == 7 or VENDOR_ITEMS[id]) then
+				ids[#ids + 1] = id
+				per[id] = each
+			end
 		end
 	end
 	-- Neues gleich an die Gilde (nur dieser Haendler)
-	if key and NS.MergeVendor(key, info, ids) and NS.QueueVendor then NS.QueueVendor(key) end
+	local new = key and NS.MergeVendor(key, info, ids)
+	-- eigener Besuch: Preis bei diesem Haendler merken (die Gilde kennt nur, wer was verkauft)
+	if key and NS.db and NS.db.vsell then
+		for _, id in ipairs(ids) do
+			local sv = NS.db.vsell[id]
+			if sv and sv[key] then sv[key] = per[id] end
+		end
+	end
+	if new and NS.QueueVendor then NS.QueueVendor(key) end
 end
 -- Haendler und seine Waren uebernehmen (eigener Besuch oder von der Gilde), true wenn etwas neu war
 function NS.MergeVendor(key, info, ids)
@@ -191,18 +218,26 @@ function NS.VendorsOf(itemID)
 	local mine = NS.Call("UnitFactionGroup", "player")
 	mine = str(mine) and mine:sub(1, 1) or nil
 	local all = {}
-	for key in pairs(s) do
+	for key, p in pairs(s) do
 		local i = db.vnpc and db.vnpc[key]
-		if i and (not i.f or i.f == "N" or not mine or i.f == mine) then all[#all + 1] = i end
+		if i and (not i.f or i.f == "N" or not mine or i.f == mine) then
+			all[#all + 1] = { n = i.n, z = i.z, x = i.x, y = i.y, f = i.f, m = i.m, p = type(p) == "number" and p or nil }
+		end
 	end
 	table.sort(all, function(a, b) return (a.z or "") .. (a.n or "") < (b.z or "") .. (b.n or "") end)
+	-- der guenstigste bekannte bekommt cheap = true (bleibt auch bei vielen Haendlern in der Liste)
+	local low
+	for _, i in ipairs(all) do
+		if i.p and (not low or i.p < low.p) then low = i end
+	end
+	if low then low.cheap = true end
 	if #all <= 6 then return NS.NearSort(all) end
 	-- viele: im eigenen Gebiet alle, sonst pro Gebiet einer
 	local map = NS.Call("C_Map.GetBestMapForUnit", "player")
 	local out, seen = {}, {}
 	for _, i in ipairs(all) do
 		local z = i.z or ""
-		if (num(map) and i.m == map) or not seen[z] then
+		if (num(map) and i.m == map) or not seen[z] or i.cheap then
 			seen[z] = true
 			out[#out + 1] = i
 		end
@@ -223,7 +258,7 @@ function NS.NearSort(list)
 	end
 	local out = {}
 	for i, t in ipairs(list or {}) do
-		local c = { n = t.n, z = t.z, x = t.x, y = t.y, f = t.f, m = t.m, o = i }
+		local c = { n = t.n, z = t.z, x = t.x, y = t.y, f = t.f, m = t.m, p = t.p, cheap = t.cheap, o = i }
 		if px and t.m == map and t.x and t.y then c.d = (t.x - px) ^ 2 + (t.y - py) ^ 2 end
 		out[#out + 1] = c
 	end

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.6
+- Shopping list: material a guild member can craft can be crafted by them, with Trade
+- Shopping list: everything craftable is shown at the top under intermediates
+- Vendor prices: the cheapest price seen counts, H shows the price per vendor
+- Small improvements
+
 ## 1.6.5
 - Loot Rules: conditions for whole kinds of items, eg delete grey under 30 silver
 - Loot Rules: new rule Keep, such items are never sold or deleted

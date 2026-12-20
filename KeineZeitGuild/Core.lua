@@ -167,6 +167,20 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.6",
+		de = {
+			"Einkaufszettel: Material, das jemand aus der Gilde herstellen kann, lässt sich herstellen lassen, mit Handeln",
+			"Einkaufszettel: alles Herstellbare steht oben bei den Zwischenprodukten",
+			"Händlerpreise: der günstigste gesehene Preis zählt, beim H mit Preis pro Händler",
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"Shopping list: material a guild member can craft can be crafted by them, with Trade",
+			"Shopping list: everything craftable is shown at the top under intermediates",
+			"Vendor prices: the cheapest price seen counts, H shows the price per vendor",
+			"Small improvements",
+		},
+	},
 	{ "1.6.5",
 		de = {
 			"Loot Regeln: Bedingungen für ganze Arten von Items, zb grau unter 30 Silber löschen",

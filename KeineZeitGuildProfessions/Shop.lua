@@ -492,6 +492,30 @@ local function plan()
 		end
 		local opt = depth < MAXDEPTH and not seen[id] and makeOption(id) or nil
 		t.opt = opt or t.opt
+		-- kann es kein eigener Char, aber jemand aus der Gilde: nur wenn selbst gewaehlt "herstellen lassen".
+		-- Dann kommen seine Zutaten auf den Zettel, was ich ihm gebe, merkt sich der Zettel (wie bei Consumables)
+		if not opt and depth < MAXDEPTH and not seen[id] and NS.db.matMake and NS.db.matMake[id] then
+			local rid = NS.RecipeFor and NS.RecipeFor(id)
+			local gm, _, qMin
+			if rid then gm, _, qMin = NS.RecipeMats(rid) end
+			if gm and #gm > 0 then
+				local yield = math.max(1, tonumber(qMin) or 1)
+				local crafts = math.ceil(missing / yield)
+				t.gmk = (t.gmk or 0) + missing
+				t.gcr = (t.gcr or 0) + crafts
+				t.grid = rid
+				local gc = NS.db.matGc and NS.db.matGc[id]
+				local oldGc = curGc
+				if gc then curGc = NS.Short(gc) else curGc = nil end
+				seen[id] = true
+				local mTw = nil
+				if noTw ~= "self" then mTw = noTw end
+				for _, m in ipairs(gm) do add(m.id, m.count * crafts, depth + 1, seen, mTw, src) end
+				seen[id] = nil
+				curGc = oldGc
+				return
+			end
+		end
 		local make = false
 		if opt then
 			local mode = modes[id]
@@ -1351,12 +1375,16 @@ function GC.Get(kind, key)
 		local e = find(key)
 		return e and e.gc
 	end
+	if kind == "mat" then return NS.db.matGc and NS.db.matGc[key] end
 	return NS.db.consGc and NS.db.consGc[key]
 end
 function GC.Set(kind, key, name, quiet)
 	if kind == "rec" then
 		local e = find(key)
 		if e then e.gc = name end
+	elseif kind == "mat" then
+		NS.db.matGc = NS.db.matGc or {}
+		NS.db.matGc[key] = name
 	else
 		NS.db.consGc = NS.db.consGc or {}
 		NS.db.consGc[key] = name
@@ -1413,6 +1441,15 @@ function GC.NeedsFor(partner, recOnly)
 					wants[#wants + 1] = { name = names[#names], n = crafts * math.max(1, tonumber(qMin) or 1) }
 				end
 			end
+		end
+	end
+	-- Material, das er fuer mich herstellt (herstellen lassen beim Material)
+	for _, t in pairs(p.mats or {}) do
+		local gc = (t.gmk or 0) > 0 and t.grid and NS.db.matGc and NS.db.matGc[t.id]
+		if gc and samePerson(gc, ps) then
+			for _, m in ipairs(NS.RecipeMats(t.grid) or {}) do need[m.id] = (need[m.id] or 0) + m.count * (t.gcr or 1) end
+			names[#names + 1] = itemName(t.id)
+			wants[#wants + 1] = { name = names[#names], n = t.gmk }
 		end
 	end
 	if not recOnly then
@@ -1543,6 +1580,18 @@ function GC.Arrived(ps, id, units, p)
 			end
 		end
 	end
+	-- Material, das er fuer mich herstellt: was ich ihm dafuer gegeben habe, ist verbraucht
+	if units > 0 and ps and p then
+		local mg = NS.db.matGc and NS.db.matGc[id]
+		local t = p.mats and p.mats[id]
+		if mg and samePerson(mg, ps) and t and t.grid then
+			local mats, _, qMin = NS.RecipeMats(t.grid)
+			if mats then
+				GC.Forget(ps, mats, units / math.max(1, tonumber(qMin) or 1))
+				hit = true
+			end
+		end
+	end
 	-- Consumables: was er hergestellt hat, ist jetzt bei mir, das Soll rechnen die Tools selbst
 	if units > 0 and ps and p then
 		local gc = NS.db.consGc and NS.db.consGc[id]
@@ -1589,6 +1638,22 @@ function GC.Traded(partner, gave, got)
 					if gave[m.id] then
 						NS.db.consGc = NS.db.consGc or {}
 						NS.db.consGc[it.id] = partner
+						break
+					end
+				end
+			end
+		end
+	end
+	-- Material herstellen lassen, noch niemand gewaehlt: wer es kann und Zutaten bekommt, stellt es her
+	for id, t in pairs(p.mats or {}) do
+		if (t.gmk or 0) > 0 and t.grid and not (NS.db.matGc and NS.db.matGc[id]) then
+			local can = false
+			for _, n in ipairs(GC.RecWho(t.grid)) do if NS.Short(n) == ps then can = true end end
+			if can then
+				for _, m in ipairs(NS.RecipeMats(t.grid) or {}) do
+					if gave[m.id] then
+						NS.db.matGc = NS.db.matGc or {}
+						NS.db.matGc[id] = partner
 						break
 					end
 				end
@@ -1787,6 +1852,10 @@ function GC.Tidy(p)
 	for _, it in ipairs(p.cons or {}) do
 		local gc = NS.db.consGc and NS.db.consGc[it.id]
 		if gc and it.isMake and (it.makeN or 0) > 0 then used[NS.Short(gc)] = true end
+	end
+	for id, t in pairs(p.mats or {}) do
+		local gc = NS.db.matGc and NS.db.matGc[id]
+		if gc and (t.gmk or 0) > 0 then used[NS.Short(gc)] = true end
 	end
 	for ps in pairs(g) do
 		if not used[ps] then g[ps] = nil end
@@ -2600,13 +2669,27 @@ draw = function()
 		for _, id in ipairs(p.order) do
 			local t = p.mats[id]
 			if inTab(t) then
-				if t.make > 0 then makeL[#makeL + 1] = t end
-				if t.buy > 0 or t.make == 0 then buyL[#buyL + 1] = t end
+				-- Zwischenprodukte oben: was selbst hergestellt oder von der Gilde hergestellt wird, und was
+				-- herstellbar ist, aber gerade gekauft wird (dort steht der Knopf, unten bleibt es zum Kaufen)
+				local gm = (t.gmk or 0) > 0
+				local canMk = false
+				if t.buy > 0 and t.make == 0 and not gm then
+					if t.opt then
+						canMk = true
+					else
+						local grid, _, gwho = NS.RecipeFor(t.id)
+						canMk = grid and (gwho or 0) > 0 or false
+					end
+				end
+				t.canMk = canMk
+				if t.make > 0 or gm or canMk then makeL[#makeL + 1] = t end
+				if t.buy > 0 or (t.make == 0 and not gm) then buyL[#buyL + 1] = t end
 			end
 		end
 		local function nm(t) return NS.ItemName(t.id, "") end
+		local function open(t) return t.buy > 0 or (t.gmk or 0) > 0 end
 		table.sort(buyL, function(a, b)
-			if (a.buy > 0) ~= (b.buy > 0) then return a.buy > 0 end
+			if open(a) ~= open(b) then return open(a) end
 			return nm(a) < nm(b)
 		end)
 		table.sort(makeL, function(a, b)
@@ -2614,28 +2697,42 @@ draw = function()
 			return nm(a) < nm(b)
 		end)
 		local fold = NS.db.shopFold or {}
+		-- Zwischenprodukte oben (wie Rezepte), das Material darunter
+		if #makeL > 0 then
+			rows[#rows + 1] = { kind = "head", text = L.SHOP_INTER, fold = "inter", n = #makeL }
+			if not fold.inter then
+				for _, t in ipairs(makeL) do
+					local gm = t.make == 0 and (t.gmk or 0) > 0
+					if t.canMk then
+						rows[#rows + 1] = { kind = "mat", t = t, part = "opt" }
+					elseif gm then
+						rows[#rows + 1] = { kind = "mat", t = t, part = "gmake" }
+					else
+						rows[#rows + 1] = { kind = "mat", t = t, part = "make" }
+					end
+					-- darunter klein was dafuer gebraucht wird
+					local st = t.step
+					if t.canMk then
+						-- wird gekauft: keine Zutaten darunter
+					elseif gm and t.grid then
+						for _, m in ipairs(NS.RecipeMats(t.grid) or {}) do
+							rows[#rows + 1] = { kind = "comp", id = m.id, n = m.count * (t.gcr or 1), t = p.mats[m.id] }
+						end
+					elseif st then
+						for _, m in ipairs(NS.RecipeMats(st.rid) or {}) do
+							rows[#rows + 1] = { kind = "comp", id = m.id, n = m.count * (st.crafts or 1), t = p.mats[m.id],
+								send = (t.who and not isMe(t.who)) and t.who or nil }
+						end
+					end
+				end
+			end
+		end
 		if #buyL > 0 then
 			rows[#rows + 1] = { kind = "head", text = L.SHOP_MATS, fold = "mats", n = #buyL }
 			if not fold.mats then
 				for _, t in ipairs(buyL) do
 					rows[#rows + 1] = { kind = "mat", t = t, part = "buy" }
 					if (t.tw or 0) > 0 then twRows(rows, "m" .. t.id, t.id) end
-				end
-			end
-		end
-		if #makeL > 0 then
-			rows[#rows + 1] = { kind = "head", text = L.SHOP_INTER, fold = "inter", n = #makeL }
-			if not fold.inter then
-				for _, t in ipairs(makeL) do
-					rows[#rows + 1] = { kind = "mat", t = t, part = "make" }
-					-- darunter klein was dafuer gebraucht wird
-					local st = t.step
-					if st then
-						for _, m in ipairs(NS.RecipeMats(st.rid) or {}) do
-							rows[#rows + 1] = { kind = "comp", id = m.id, n = m.count * (st.crafts or 1), t = p.mats[m.id],
-								send = (t.who and not isMe(t.who)) and t.who or nil }
-						end
-					end
 				end
 			end
 		end
@@ -3061,6 +3158,14 @@ draw = function()
 					-- Klick auf das H: wo die Haendler sind, wie in den Berufen
 					if t.vendor and NS.VendorH then NS.VendorH(r, r.price, t.id, true, shop) end
 				end
+			elseif part == "opt" then
+				-- herstellbar, wird aber gekauft (steht unten im Material)
+				r.right:SetText(L.SHOP_OPT_BUY:format(t.buy))
+				r.right:SetTextColor(0.6, 0.6, 0.6)
+			elseif part == "gmake" then
+				-- stellt jemand aus der Gilde her
+				r.right:SetText(L.SHOP_CONS_MAKEN:format(t.gmk))
+				r.right:SetTextColor(0.4, 0.75, 1)
 			elseif part == "make" then
 				r.right:SetText(L.SHOP_MAKE:format(t.make))
 				r.right:SetTextColor(0.4, 0.75, 1)
@@ -3084,7 +3189,8 @@ draw = function()
 			end
 			-- kann ein eigener Char es herstellen: Selbst oder Kaufen, wer, Herstellen
 			local opt = t.opt
-			if opt then
+			-- die Knoepfe Kaufen oder Herstellen stehen nur oben bei den Zwischenprodukten
+			if opt and part ~= "buy" then
 				local modes = NS.db.shopMode or {}
 				local mode = modes[t.id]
 				local mb = rowToggle(r, "mode", 60)
@@ -3130,6 +3236,35 @@ draw = function()
 				end
 				-- Menge und Preis ruecken links neben die Knoepfe
 				r.rightPad = w
+			elseif part == "gmake" or part == "opt" then
+				-- kann nur jemand aus der Gilde herstellen: selbst waehlen, ob kaufen oder herstellen lassen
+				local grid, _, gwho = NS.RecipeFor(t.id)
+				local on = NS.db.matMake and NS.db.matMake[t.id]
+				-- nur wo etwas fehlt oder schon gewaehlt ist, sonst stoert der Knopf
+				if grid and (on or ((gwho or 0) > 0 and t.buy > 0)) then
+					local mb = rowToggle(r, "gmode", 80)
+					mb:SetPoint("RIGHT", -4, 0)
+					if on then mb:SetText(L.SHOP_CONS_MAKE) else mb:SetText(L.SHOP_MODE_BUY) end
+					mb:SetActive(on and true or false)
+					mb:SetScript("OnClick", function()
+						NS.db.matMake = NS.db.matMake or {}
+						NS.db.matMake[t.id] = (not on) or nil
+						draw()
+					end)
+					btnTip(mb, L.SHOP_GM_TIP)
+					local w = 86
+					if on then
+						local b = rowButton(r, "gtrade", 84, L.SHOP_CONS_TRADE)
+						b:SetPoint("RIGHT", mb, "LEFT", -4, 0)
+						GC.TradeBtn(b, "mat", t.id)
+						w = w + 88
+						local names = GC.RecWho(grid)
+						local gc = NS.db.matGc and NS.db.matGc[t.id]
+						if #names > 0 or gc then GC.PlusBtn(r, "mat", t.id, names) end
+						if gc then r.sub:SetText(r.sub:GetText() .. "  |cff66bbff" .. L.SHOP_MAKE_BY:format(nameOf(gc)) .. "|r") end
+					end
+					r.rightPad = w
+				end
 			end
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_LEFT")

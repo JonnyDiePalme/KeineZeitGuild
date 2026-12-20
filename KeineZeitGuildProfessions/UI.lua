@@ -631,7 +631,12 @@ local function showTrainerMenu(anchor, list, title, host)
 			r.c = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 			tmenu.rows[i] = r
 		end
-		r.n:SetText((t.n or "?") .. (t.near and ("  |cff40ff40" .. L.NEAREST .. "|r") or ""))
+		-- Haendler: Preis und der guenstigste dazu
+		local extra = ""
+		if t.near then extra = extra .. "  |cff40ff40" .. L.NEAREST .. "|r" end
+		if t.cheap then extra = extra .. "  |cffffd100" .. L.CHEAPEST .. "|r" end
+		if t.p then extra = extra .. "  " .. NS.Money(t.p) end
+		r.n:SetText((t.n or "?") .. extra)
 		r.z:SetText(t.z or "")
 		r.c:SetText((t.x and t.y) and ("%.1f / %.1f"):format(t.x, t.y) or "")
 		w[1] = math.max(w[1], r.n:GetStringWidth())
@@ -688,7 +693,11 @@ function NS.VendorH(r, anchor, id, show, host)
 			GameTooltip:AddLine(L.VENDOR_NONE, 0.7, 0.7, 0.7, true)
 		else
 			for _, t in ipairs(list) do
-				GameTooltip:AddDoubleLine((t.n or "?") .. (t.near and ("  |cff40ff40" .. L.NEAREST .. "|r") or ""), (t.z or "") .. ((t.x and t.y) and ("  %.1f / %.1f"):format(t.x, t.y) or ""), 1, 1, 1, 0.7, 0.7, 0.7)
+				local extra = ""
+				if t.near then extra = extra .. "  |cff40ff40" .. L.NEAREST .. "|r" end
+				if t.cheap then extra = extra .. "  |cffffd100" .. L.CHEAPEST .. "|r" end
+				if t.p then extra = extra .. "  " .. NS.Money(t.p) end
+				GameTooltip:AddDoubleLine((t.n or "?") .. extra, (t.z or "") .. ((t.x and t.y) and ("  %.1f / %.1f"):format(t.x, t.y) or ""), 1, 1, 1, 0.7, 0.7, 0.7)
 			end
 			GameTooltip:AddLine(L.VENDOR_CLICK, 0.5, 0.8, 1)
 		end
