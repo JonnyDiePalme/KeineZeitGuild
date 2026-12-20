@@ -167,6 +167,18 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.5",
+		de = {
+			"Loot Regeln: Bedingungen für ganze Arten von Items, zb grau unter 30 Silber löschen",
+			"Loot Regeln: neue Regel Behalten, solche Items werden nie verkauft oder gelöscht",
+			"Loot Regeln: Berufswerkzeuge sind vor Bedingungen geschützt",
+		},
+		en = {
+			"Loot Rules: conditions for whole kinds of items, eg delete grey under 30 silver",
+			"Loot Rules: new rule Keep, such items are never sold or deleted",
+			"Loot Rules: profession tools are protected from conditions",
+		},
+	},
 	{ "1.6.4",
 		de = {
 			"Kleine Verbesserungen",

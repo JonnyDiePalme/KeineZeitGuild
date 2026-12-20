@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.5
+- Loot Rules: conditions for whole kinds of items, eg delete grey under 30 silver
+- Loot Rules: new rule Keep, such items are never sold or deleted
+- Loot Rules: profession tools are protected from conditions
+
 ## 1.6.4
 - Small improvements
 
