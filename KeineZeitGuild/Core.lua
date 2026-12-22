@@ -167,6 +167,16 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.9",
+		de = {
+			"Einkaufszettel: zeigt Consumables, die schon in der Post oder bei einem Twink liegen",
+			"\"Aus Post holen\" nimmt sie gleich mit, vom Twink lassen sie sich anfordern",
+		},
+		en = {
+			"Shopping list: shows consumables that are already in your mail or with an alt",
+			"\"Take from mail\" gets them too, and you can have an alt send them",
+		},
+	},
 	{ "1.6.8",
 		de = {
 			"AH Preis Verlauf: Maus auf einen Preis zeigt die Linie, 3 bis 30 Tage",

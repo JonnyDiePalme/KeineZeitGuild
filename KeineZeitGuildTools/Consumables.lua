@@ -411,6 +411,24 @@ function C.Plan()
 	return out
 end
 
+-- fuer den Einkaufszettel: was in Taschen und Bank noch fehlt, aber schon irgendwo liegt (Post, Twinks).
+-- { ids = gleichwertige Items, short = wie viele, full = muss nichts mehr gekauft werden }
+function C.ZettelCovered()
+	local out = {}
+	local d = db()
+	if not d or (T.Enabled and not T.Enabled("cs")) then return out end
+	for _, e in ipairs(C.List()) do
+		local want = e.want or 0
+		local bags, bank, other, mail = C.HaveAll(e)
+		local short = want - bags - bank
+		local green = want > 0 and (bags + bank) * 100 / want >= (d.yellow or 70)
+		if short > 0 and not green and other + mail > 0 then
+			out[#out + 1] = { ids = C.Ids(e), short = short, full = short - other - mail <= 0 }
+		end
+	end
+	return out, #C.List()
+end
+
 -- fuer den Einkaufszettel der Berufe: was fehlt (Item, Menge, wird es hergestellt)
 function C.ZettelNeeds()
 	local out = {}

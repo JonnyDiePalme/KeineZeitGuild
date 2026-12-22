@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.9
+- Shopping list: shows consumables that are already in your mail or with an alt
+- "Take from mail" gets them too, and you can have an alt send them
+
 ## 1.6.8
 - AH price history: hover a price to see the line, 3 to 30 days
 - Plus a forecast of how low the price will drop soon

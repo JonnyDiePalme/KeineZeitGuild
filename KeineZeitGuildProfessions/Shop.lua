@@ -685,6 +685,37 @@ local function plan()
 			out.cons[#out.cons + 1] = it
 		end
 	end
+	-- Consumables, die es schon gibt, die ich aber noch holen muss: zuerst aus der Post, dann von Twinks.
+	-- Von Twinks wird nur bestellt, wenn es fuer das Item erlaubt ist, sonst steht nur da, wo es liegt
+	out.cov = {}
+	if C and C.ZettelCovered and planOnly ~= "rec" and not NS.demoWorld and not NS.shopFake then
+		local ok, list = pcall(C.ZettelCovered)
+		for _, e in ipairs(ok and list or {}) do
+			local left = e.short
+			for _, id in ipairs(e.ids) do
+				local n = math.min(left, mailCount(id))
+				-- steht es schon beim Material, zaehlt die Post dort
+				if n > 0 and (e.full or not out.mats[id]) then
+					out.cov[#out.cov + 1] = { id = id, n = n, mail = true }
+				end
+				left = left - n
+			end
+			for _, id in ipairs(e.full and e.ids or {}) do
+				if left <= 0 then break end
+				local allow = NS.db.consTw and NS.db.consTw[id]
+				local had = 0
+				for _, tw in ipairs(twinkList(id)) do
+					local n = math.min(left - had, tw.n)
+					if n > 0 then
+						out.cov[#out.cov + 1] = { id = id, n = n, who = tw.name, allow = allow and true or false }
+						had = had + n
+					end
+				end
+				if allow and had > 0 then twinkTake(id, had) end
+				left = left - had
+			end
+		end
+	end
 	-- was die Twinks mir schicken sollen, fuer sie gemerkt (dort steht dann "An <mich>")
 	if NS.db and not NS.shopFake and not planOnly then
 		-- einmalig: alte Eintraege weg, die Twinks fuer fremde Bestellungen gemerkt hatten. Jeder Char rechnet sie neu
@@ -944,7 +975,7 @@ local function bagNeeds()
 			out[id] = { n, bags or 0, bank or 0, mailCount(id) }
 		end
 	end
-	return out
+	return out, p
 end
 local function bankWants()
 	local out, any = {}, false
@@ -1006,10 +1037,18 @@ end
 ------------------------------------------------------------
 local function mailWants()
 	local out, any = {}, false
-	for id, e in pairs(bagNeeds()) do
+	local needs, p = bagNeeds()
+	for id, e in pairs(needs) do
 		local want = e[1] - e[2]
 		if want > 0 and e[4] > 0 then
 			out[id] = want
+			any = true
+		end
+	end
+	-- fertige Consumables, die in der Post auf mich warten
+	for _, e in ipairs(p.cov or {}) do
+		if e.mail then
+			out[e.id] = math.max(out[e.id] or 0, e.n)
 			any = true
 		end
 	end
@@ -2692,6 +2731,14 @@ draw = function()
 			for id, n in pairs(items) do rows[#rows + 1] = { kind = "comp", id = id, n = n, send = who, ret = true } end
 		end
 	end
+	-- schon da, muss nur noch geholt werden
+	if #(p.cov or {}) > 0 and showCons then
+		local fold = NS.db.shopFold or {}
+		rows[#rows + 1] = { kind = "head", text = L.SHOP_COV, fold = "cov", n = #p.cov }
+		if not fold.cov then
+			for _, e in ipairs(p.cov) do rows[#rows + 1] = { kind = "cov", e = e } end
+		end
+	end
 	if #ents > 0 or #p.cons > 0 then
 		-- Consumables: was fehlt (Soll aus den Tools), dann die Rezepte
 		if #p.cons > 0 and showCons then
@@ -2900,6 +2947,36 @@ draw = function()
 					GameTooltip:AddLine(L.SHOP_COMP_SEND_TIP:format(nameOf(d.send), bagsN), 0.85, 0.6, 1, true)
 					if sent > 0 then GameTooltip:AddLine(L.SHOP_COMP_SENT_TIP:format(sent), 0.3, 0.9, 0.3, true) end
 				end
+				GameTooltip:Show()
+			end)
+		elseif d.kind == "cov" then
+			-- fertiges Consumable in der Post oder bei einem Twink
+			local e = d.e
+			r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", e.id) or 134400)
+			r.text:SetText(e.n .. "x " .. itemName(e.id))
+			r.text:SetTextColor(1, 1, 1)
+			if e.mail then
+				r.sub:SetText(L.SHOP_COV_MAIL)
+				r.right:SetText(L.SHOP_COV_GET)
+				r.right:SetTextColor(1, 0.7, 0.3)
+			else
+				r.sub:SetText(L.SHOP_COV_AT:format(nameOf(e.who)))
+				local tb = rowToggle(r, "covtw", 110)
+				tb:SetPoint("RIGHT", -4, 0)
+				tb:SetText(e.allow and L.SHOP_COV_ASKED or L.SHOP_COV_ASK)
+				tb:SetActive(e.allow)
+				tb:SetScript("OnClick", function()
+					NS.db.consTw = NS.db.consTw or {}
+					NS.db.consTw[e.id] = not e.allow or nil
+					draw()
+				end)
+				btnTip(tb, L.SHOP_COV_ASK_TIP:format(nameOf(e.who), nameOf(me())))
+				r.rightPad = 118
+			end
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+				pcall(GameTooltip.SetItemByID, GameTooltip, e.id)
+				GameTooltip:AddLine(e.mail and L.SHOP_COV_MAIL_TIP or L.SHOP_COV_ASK_TIP:format(nameOf(e.who), nameOf(me())), 0.6, 0.8, 1, true)
 				GameTooltip:Show()
 			end)
 		elseif d.kind == "cons" then
@@ -3404,7 +3481,7 @@ draw = function()
 				GameTooltip:Show()
 			end)
 		end
-	end, L.SHOP_EMPTY)
+	end, tab == "cons" and L.SHOP_EMPTY_CONS or L.SHOP_EMPTY)
 	if #ents == 0 and #p.cons == 0 then
 		foot:SetText("")
 		foot2:SetText("")
