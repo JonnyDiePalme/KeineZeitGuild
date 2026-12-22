@@ -1277,6 +1277,8 @@ local function showDetail()
 	end
 	dCost:SetText(costLines[1] or "")
 	dCost2:SetText(costLines[2] or "")
+	-- Verlauf vom fertigen Produkt
+	if NS.HistBtn then NS.HistBtn(detail, dCost2, outputID, costLines[2] and outputID) end
 	local shift = #costLines * 16
 	-- Suche: wer es kann steht in der Spalte daneben. Berufe: Liste zum Anfluestern unter den Kosten
 	local ownWho = state.tab ~= "search"
@@ -1329,6 +1331,8 @@ local function showDetail()
 		if m.price then r.price:SetText(NS.Money(m.price * m.need) .. (m.vendor and " |cffd0b070H|r" or "")) end
 		-- Klick auf das H: Haendler zeigen und auf der Karte markieren
 		NS.VendorH(r, r.price, m.id, m.price and m.vendor and true or false)
+		-- Maus auf den Preis: Verlauf der letzten 30 Tage
+		if NS.HistBtn then NS.HistBtn(r, r.price, m.id, m.price and not m.vendor) end
 		r:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			pcall(GameTooltip.SetItemByID, GameTooltip, m.id)

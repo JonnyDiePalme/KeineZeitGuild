@@ -2007,7 +2007,8 @@ local function drawCraft()
 				-- "brauchst 20/20   Taschen 20   Post 20": wie viel gedeckt ist, dann wo es bei dir liegt
 				rows[#rows + 1] = { kind = "mat", id = id, text = P.Name(id), sub = L.CS_MAT_HAVE:format(math.min(t.have, t.need), t.need) ..
 					C.OwnText(t.bank, t.mail, t.bags),
-					right = t.buy > 0 and (C.FromVendor(id) and L.CS_BUY_VENDOR or L.CS_BUY):format(t.buy, p and C.Money(p * t.buy) or L.CS_NO_PRICE) or L.CS_ENOUGH, ok = t.buy == 0 }
+					right = t.buy > 0 and (C.FromVendor(id) and L.CS_BUY_VENDOR or L.CS_BUY):format(t.buy, p and C.Money(p * t.buy) or L.CS_NO_PRICE) or L.CS_ENOUGH, ok = t.buy == 0,
+					hist = t.buy > 0 and p and not C.FromVendor(id) and id or nil }
 				for _, w in ipairs(C.WhereRows(id)) do rows[#rows + 1] = { kind = "where", text = w } end
 			end
 		end
@@ -2027,7 +2028,7 @@ local function drawCraft()
 						C.ExtraText(it) }
 					for _, w in ipairs(C.WhereRows(it.id)) do rows[#rows + 1] = { kind = "where", text = w } end
 					if itOpen then
-						rows[#rows + 1] = { kind = "info", text = L.CS_COST_BUY:format(buy) .. (cheapBuy and ("  " .. L.CS_CHEAPER) or "") }
+						rows[#rows + 1] = { kind = "info", text = L.CS_COST_BUY:format(buy) .. (cheapBuy and ("  " .. L.CS_CHEAPER) or ""), hist = it.price and it.id }
 						rows[#rows + 1] = { kind = "info", text = L.CS_COST_MATS:format(it.matNoPrice and L.CS_NO_PRICE or C.Money(it.matCost or 0)) ..
 							(cheapMats and ("  " .. L.CS_CHEAPER) or "") }
 						for _, m in ipairs(it.rec.mats) do
@@ -2038,7 +2039,7 @@ local function drawCraft()
 					rows[#rows + 1] = { kind = "item", id = it.id, text = pre .. P.Name(it.id), sub = L.CS_MISS_BUY:format(it.miss) ..
 						C.ExtraText(it) }
 					for _, w in ipairs(C.WhereRows(it.id)) do rows[#rows + 1] = { kind = "where", text = w } end
-					if itOpen then rows[#rows + 1] = { kind = "info", text = L.CS_COST_AH:format(buy) } end
+					if itOpen then rows[#rows + 1] = { kind = "info", text = L.CS_COST_AH:format(buy), hist = it.price and it.id } end
 				end
 			end
 		end
@@ -2085,6 +2086,8 @@ local function drawCraft()
 			end)
 		end
 		if not d.sub or d.sub == "" then r.two = false end
+		-- Maus auf den Preis: Verlauf der letzten 30 Tage (aus dem Berufe Teil)
+		if G.HistBtn and d.hist then G.HistBtn(r, d.kind == "mat" and r.right or r.text, d.hist, true) end
 	end, "")
 	drawWho(plan)
 end

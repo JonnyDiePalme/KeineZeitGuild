@@ -657,6 +657,14 @@ local function plan()
 				local mode = NS.db.consMode and NS.db.consMode[it.id]
 				it.canMake = true
 				it.isMake = mode == "make" or (mode ~= "buy" and not it.buyCheaper)
+				-- hat der Hersteller schon Mats dafuer, bleibt es beim Herstellen, auch wenn der Preis kippt
+				if not it.isMake and mode ~= "buy" then
+					local who = NS.db.consGc and NS.db.consGc[it.id]
+					local gv = who and NS.db.shopGiven and NS.db.shopGiven[NS.Short(who)]
+					for _, m in ipairs(gv and rec.mats or {}) do
+						if (gv[m.id] or 0) > 0 then it.isMake = true end
+					end
+				end
 			end
 			if it.isMake then
 				local twSt = 0
@@ -1735,6 +1743,19 @@ do
 		end
 	end)
 end
+-- von Hand eintragen: er hat schon alles, was er fuer mich braucht (zb selbst verschickt)
+function GC.GiveAll(who)
+	local ps = NS.Short(who)
+	if type(ps) ~= "string" or NS.demoWorld or NS.shopFake then return end
+	NS.db.shopGiven = NS.db.shopGiven or {}
+	local g = NS.db.shopGiven[ps] or {}
+	for id, n in pairs((GC.NeedsFor(who))) do g[id] = (g[id] or 0) + n end
+	if next(g) then
+		NS.db.shopGiven[ps] = g
+		print(NS.CHAT_PROF .. L.SHOP_GC_NOTED:format(nameOf(who)))
+	end
+	draw()
+end
 -- kleines Menue: wer aus der Gilde herstellt
 local gcMenu
 function GC.Menu(anchor, names, cur, pick)
@@ -1762,6 +1783,7 @@ function GC.Menu(anchor, names, cur, pick)
 	gcMenu.head:SetText(L.SHOP_GC_HEAD)
 	local items = {}
 	for i = 1, math.min(15, #names) do items[#items + 1] = names[i] end
+	if cur then items[#items + 1] = "*" end
 	items[#items + 1] = false
 	local w = math.max(150, (gcMenu.head:GetStringWidth() or 0) + 16)
 	for i, n in ipairs(items) do
@@ -1779,7 +1801,10 @@ function GC.Menu(anchor, names, cur, pick)
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", 4, -20 - (i - 1) * 16)
 		r:SetPoint("RIGHT", -4, 0)
-		if n then
+		if n == "*" then
+			r.t:SetText(L.SHOP_GC_ALL:format(nameOf(cur)))
+			r.t:SetTextColor(1, 0.82, 0)
+		elseif n then
 			local on = NS.IsOnline and NS.IsOnline(n)
 			local mark = (cur and NS.Short(cur) == NS.Short(n)) and "|cffffd100> |r" or ""
 			r.t:SetText(mark .. nameOf(n))
@@ -1791,6 +1816,7 @@ function GC.Menu(anchor, names, cur, pick)
 		w = math.max(w, (r.t:GetStringWidth() or 0) + 16)
 		r:SetScript("OnClick", function()
 			gcMenu:Hide()
+			if n == "*" then GC.GiveAll(cur) return end
 			pick(n or nil)
 		end)
 		r:Show()
@@ -1873,8 +1899,19 @@ function GC.Tidy(p)
 		local gc = NS.db.matGc and NS.db.matGc[id]
 		if gc and (t.gmk or 0) > 0 then used[NS.Short(gc)] = true end
 	end
+	-- Nicht sofort: auf einem anderen Char, gleich nach dem Einloggen oder wenn ein Preis kippt, fehlt der
+	-- Auftrag nur kurz. Erst wenn er 14 Tage lang nirgends mehr auftaucht, ist es wirklich vorbei
+	NS.db.shopGivenT = NS.db.shopGivenT or {}
+	local seen, now = NS.db.shopGivenT, time()
 	for ps in pairs(g) do
-		if not used[ps] then g[ps] = nil end
+		if used[ps] or not seen[ps] then
+			seen[ps] = now
+		elseif now - seen[ps] > 14 * 86400 then
+			g[ps], seen[ps] = nil, nil
+		end
+	end
+	for ps in pairs(seen) do
+		if not g[ps] then seen[ps] = nil end
 	end
 end
 local MAXATT = ATTACHMENTS_MAX_SEND or 12
@@ -2131,10 +2168,13 @@ function GC.PrepMail(who)
 	if #what > 40 then what = what:sub(1, 37) .. "..." end
 	local subj = L.SHOP_PREP_SUBJ:format(what) .. (pc.total > 1 and (" " .. part .. "/" .. pc.total) or "")
 	-- im Brief steht, was ich von ihm will (zb Elixier des Mungos 17x)
-	local lines = { L.SHOP_PREP_HI:format(nameOf(who)) }
+	-- erste und letzte Zeile aus den Einstellungen, %s wird der Name
+	local o = NS.db.opts
+	local hi = type(o.mailHi) == "string" and o.mailHi ~= "" and o.mailHi or L.SHOP_PREP_HI
+	local lines = { (hi:gsub("%%s", function() return nameOf(who) end)) }
 	for _, w in ipairs(wants) do lines[#lines + 1] = w.name .. " " .. w.n .. "x" end
 	if pc.total > 1 then lines[#lines + 1] = L.SHOP_PREP_PART:format(part, pc.total) end
-	lines[#lines + 1] = L.SHOP_PREP_BYE
+	lines[#lines + 1] = type(o.mailBye) == "string" and o.mailBye ~= "" and o.mailBye or L.SHOP_PREP_BYE
 	sendNow(who, list, nil, nil, { subj = subj, part = part, parts = pc.total, body = table.concat(lines, "\n") })
 end
 gcMailBtn:SetScript("OnClick", function(self)
@@ -3239,6 +3279,7 @@ draw = function()
 					r.price:SetText(NS.Money(t.price * t.buy) .. (t.vendor and " |cffd0b070H|r" or ""))
 					-- Klick auf das H: wo die Haendler sind, wie in den Berufen
 					if t.vendor and NS.VendorH then NS.VendorH(r, r.price, t.id, true, shop) end
+					if NS.HistBtn then NS.HistBtn(r, r.price, t.id, not t.vendor) end
 				end
 			elseif part == "opt" then
 				-- herstellbar, wird aber gekauft (steht unten im Material)

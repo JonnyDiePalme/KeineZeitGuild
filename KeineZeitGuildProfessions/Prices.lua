@@ -539,6 +539,8 @@ do
 		local set, list, i = {}, {}, 1
 		local function add(x) if type(x) == "number" and x > 0 and not set[x] then set[x] = true list[#list + 1] = x end end
 		for _, item in pairs(NS.db.out or {}) do add(item) end
+		-- alle Consumables, auch gekaufte, die keiner herstellt (Essen, Trank aus der Welt)
+		for id in pairs(type(KeineZeitVerbrauch_Daten) == "table" and KeineZeitVerbrauch_Daten.items or {}) do add(id) end
 		local function step()
 			if InCombatLockdown() then C_Timer.After(5, step) return end
 			for _ = 1, 60 do
@@ -610,10 +612,14 @@ do
 						local ts = (ahDay == d and ah) or (age == 0 and nowMin()) or (d * 1440 + 720)
 						local eDay = e and math.floor(e[2] / 1440)
 						if nowMin() - ts > FRESH then
-							-- aelter als 24 Stunden: nicht teilen
+							-- aelter als 24 Stunden: nicht teilen, nur fuer den eigenen Verlauf
+							if NS.HistPut then NS.HistPut(id, d, p, true) end
 						elseif not e or d > eDay or (d == eDay and ahDay == d and ah > e[2] and p ~= e[1]) then
 							if not e then count = countOf() + 1 end
 							g[id] = { p, ts }
+							if NS.HistPut then NS.HistPut(id, math.floor(ts / 1440), p) end
+							-- Uhrzeit nur, wenn sie vom AH Besuch stammt
+							if NS.HistScan and ahDay == d then NS.HistScan(id, ts, p, true) end
 							out[#out + 1] = id
 						end
 					end
@@ -624,6 +630,7 @@ do
 		end)
 	end
 	NS.PriceShareCheck = check
+	NS.PriceItems = buildItems
 
 	local pending, answered = {}, {}
 	local function handler(kind, payload, sender)
@@ -640,11 +647,13 @@ do
 					if not e then
 						if countOf() < MAXN then
 							g[id] = { p, d }
+							if NS.HistPut then NS.HistPut(id, math.floor(d / 1440), p) NS.HistScan(id, d, p) end
 							count = count + 1
 							n = n + 1
 						end
 					elseif d > e[2] or (d == e[2] and p ~= e[1]) then
 						g[id] = { p, d }
+						if NS.HistPut then NS.HistPut(id, math.floor(d / 1440), p) NS.HistScan(id, d, p) end
 						n = n + 1
 					end
 				end
@@ -668,6 +677,8 @@ do
 				answered[sender] = GetTime()
 				send(ids, sender)
 			end)
+		elseif NS.HistMsg then
+			NS.HistMsg(kind, payload, sender)
 		end
 	end
 
@@ -684,6 +695,7 @@ do
 	pev:SetScript("OnEvent", function(_, event)
 		if event == "PLAYER_LOGIN" then
 			if NS.NewComm then comm = NS.NewComm(PREFIX, handler) end
+			NS.HistComm, NS.HistOn = comm, on
 			-- alte Preise weg
 			C_Timer.After(20, function()
 				if not NS.db then return end

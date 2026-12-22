@@ -167,6 +167,24 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.8",
+		de = {
+			"AH Preis Verlauf: Maus auf einen Preis zeigt die Linie, 3 bis 30 Tage",
+			"Dazu eine Prognose, wie tief der Preis bald fällt",
+			"Brief an den Hersteller: Anfang und Schluss in den Einstellungen änderbar",
+			"Einkaufszettel: vergisst nicht mehr, was schon beim Hersteller liegt",
+			"Einkaufszettel: von Hand eintragen, dass einer schon alle Mats hat",
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"AH price history: hover a price to see the line, 3 to 30 days",
+			"Plus a forecast of how low the price will drop soon",
+			"Mail to the crafter: first and last line can be changed in the settings",
+			"Shopping list: no longer forgets what the crafter already has",
+			"Shopping list: mark by hand that someone already has all mats",
+			"Small improvements",
+		},
+	},
 	{ "1.6.7",
 		de = {
 			"Einkaufszettel: Rezepte aufklappen zeigt, was sie brauchen",

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.8
+- AH price history: hover a price to see the line, 3 to 30 days
+- Plus a forecast of how low the price will drop soon
+- Mail to the crafter: first and last line can be changed in the settings
+- Shopping list: no longer forgets what the crafter already has
+- Shopping list: mark by hand that someone already has all mats
+- Small improvements
+
 ## 1.6.7
 - Shopping list: open a recipe to see what it needs
 - Shopping list: the arrow at materials shows what they are needed for

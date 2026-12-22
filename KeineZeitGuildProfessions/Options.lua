@@ -126,6 +126,32 @@ wBox:SetScript("OnTextChanged", function(self, user)
 	opts().whisper = t ~= "" and t or nil
 end)
 
+-- Brief an den Hersteller: erste und letzte Zeile, dazwischen steht immer, was er herstellen soll
+local function mailBox(key, opt, std, y)
+	label(left, key, 10, y)
+	local bg, box = NS.EditBox(left, LEFT_W - 20)
+	bg:SetPoint("TOPLEFT", 10, y - 15)
+	if box.SetMaxLetters then box:SetMaxLetters(120) end
+	box:SetScript("OnTextChanged", function(self, user)
+		if not user then return end
+		local t = self:GetText() or ""
+		-- leer oder unveraendert: wieder der normale Text
+		if t == "" or t == L[std] then t = nil end
+		opts()[opt] = t
+	end)
+	box.fill = function()
+		if not box:HasFocus() then box:SetText(opts()[opt] or L[std]) end
+	end
+	return box
+end
+local hiBox = mailBox("OPT_MAIL_HI", "mailHi", "SHOP_PREP_HI", -304)
+local byeBox = mailBox("OPT_MAIL_BYE", "mailBye", "SHOP_PREP_BYE", -347)
+
+-- nur Offiziere: Preis Verlauf fuer die Webseite behalten, bis der Server die Daten hat
+local arch = check(left, "OPT_ARCH", 8, -390, function() return opts().histArchive == true end, function(v) opts().histArchive = v or nil end, "OPT_ARCH_TIP")
+checks[#checks + 1] = arch
+local archText = texts[#texts][1]
+
 ------------------------------------------------------------
 -- rechte Spalte: Daten und eigene Charaktere
 ------------------------------------------------------------
@@ -189,6 +215,15 @@ chanBtn:SetScript("OnEnter", function(self)
 end)
 chanBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 texts[#texts + 1] = { chanBtn, "OPT_CHAN" }
+-- die Knoepfe teilen sich die Breite, damit keiner ueber den Rand geht
+local function fitButtons()
+	local w = right:GetWidth()
+	if type(w) ~= "number" or w < 100 then return end
+	local n = chanBtn:IsShown() and 3 or 2
+	local bw = math.min(150, math.floor((w - 16 - (n - 1) * 6) / n))
+	for _, b in ipairs({ resend, wipeBtn, chanBtn }) do b:SetWidth(bw) end
+end
+right:HookScript("OnSizeChanged", fitButtons)
 
 function NS.WipeData()
 		local db = NS.db
@@ -234,7 +269,12 @@ refresh = function()
 	local pd = db.opts.purgeDays or 90
 	purgeText:SetText(pd == 0 and L.NEVER or (pd .. " " .. L.DAYS))
 	chanBtn:SetShown(NS.CanOfficer and NS.CanOfficer() or false)
+	fitButtons()
+	arch:SetShown(chanBtn:IsShown())
+	archText:SetShown(chanBtn:IsShown())
 	if not wBox:HasFocus() then wBox:SetText(db.opts.whisper or L.WHISPER) end
+	hiBox.fill()
+	byeBox.fill()
 
 	local names = {}
 	for name in pairs(db.myChars) do names[#names + 1] = name end
