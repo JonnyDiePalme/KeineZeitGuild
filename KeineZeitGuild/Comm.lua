@@ -205,10 +205,10 @@ ev:SetScript("OnEvent", function(_, _, prefix, text, chan, sender)
 end)
 
 -- neuer Teil am Austausch: prefix, handler(Art, Inhalt, Absender, Kanal), opts.officer = auch Offizierskanal,
--- opts.whisper = auch direkt an einen Spieler (target bei Send)
+-- opts.whisper = auch direkt an einen Spieler (target bei Send), opts.quiet = zaehlt nicht fuer die Anzeige "Abgleich laeuft"
 function NS.NewComm(prefix, handler, opts)
 	NS.Call("C_ChatInfo.RegisterAddonMessagePrefix", prefix)
-	local c = { prefix = prefix, officer = opts and opts.officer, whisper = opts and opts.whisper, counter = math.random(0, 1000), buf = {}, lastPurge = 0 }
+	local c = { prefix = prefix, officer = opts and opts.officer, whisper = opts and opts.whisper, quiet = opts and opts.quiet, counter = math.random(0, 1000), buf = {}, lastPurge = 0 }
 	comms[prefix] = c
 	-- stale (optional): Funktion, die true gibt, wenn die Nachricht nicht mehr gebraucht wird (vor dem ersten Stueck geprueft)
 	-- key (optional): steckt eine Nachricht mit gleichem key noch ganz in der Schlange, nimmt die neue ihren Platz ein
@@ -255,10 +255,10 @@ function NS.NewComm(prefix, handler, opts)
 			running = true
 			C_Timer.After(0.1, pump)
 		end
-		activity()
+		if not c.quiet then activity() end
 	end
 	function c.Receive(text, sender, chan)
-		activity()
+		if not c.quiet then activity() end
 		local kind, id, i, n, body = text:match("^(%a)(%w+):(%d+):(%d+):(.*)$")
 		if not kind then return end
 		i, n = tonumber(i), tonumber(n)

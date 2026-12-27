@@ -1056,7 +1056,7 @@ lev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 		if P.OnAuras then P.OnAuras() end
 	elseif event == "GET_ITEM_INFO_RECEIVED" then
 		-- Namen nachladen: nur neu zeichnen, wenn die Seite gerade offen ist (der zentrale Weg kommt unten dazu)
-		if P.namesPending or not (T.Page and T.Page:IsVisible()) then return end
+		if P.namesPending or G.bulkItem[a1] or not (T.Page and T.Page:IsVisible()) then return end
 		P.namesPending = true
 		C_Timer.After(0.5, function()
 			P.namesPending = false

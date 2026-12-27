@@ -488,7 +488,7 @@ local function make()
 	f.at = fs("GameFontHighlightSmall", "CENTER")
 	f.at:SetPoint("TOP", p, "BOTTOM", 0, -4)
 	f.l, f.r = {}, {}
-	for i = 1, 5 do
+	for i = 1, 6 do
 		f.l[i] = fs("GameFontDisableSmall")
 		f.l[i]:SetPoint("TOPLEFT", p, "BOTTOMLEFT", 0, -8 - i * 16)
 		f.r[i] = fs("GameFontHighlightSmall", "RIGHT")
@@ -546,6 +546,19 @@ local function seg(n, x1, y1, x2, y2, alpha)
 	s:SetStartPoint("BOTTOMLEFT", p, x1, y1)
 	s:SetEndPoint("BOTTOMLEFT", p, x2, y2)
 	s:Show()
+end
+-- Alter vom letzten Scan in Tagen: der Stand vom Preis (auch aus der Gilde) oder der letzte volle Scan von Auctionator,
+-- wenn das Item an dem Tag dabei war. Bleibt der Preis gleich, waere der Stand vom Preis allein zu alt
+local function scanAge(id, age)
+	local full = type(AUCTIONATOR_SAVEDVARS) == "table" and AUCTIONATOR_SAVEDVARS.TimeOfLastBrowseScan
+	local api = Auctionator and Auctionator.API and Auctionator.API.v1
+	if type(full) ~= "number" or not (api and api.GetAuctionAgeByItemID) then return age end
+	local ok, days = pcall(api.GetAuctionAgeByItemID, "KeineZeitGuildProfessions", id)
+	if ok and type(days) == "number" and today() - math.floor(full / 86400) == days then
+		local a = math.max(0, time() - full) / 86400
+		if not age or a < age then return a end
+	end
+	return age
 end
 fill = function(id)
 	local info = NS.HistInfo(id)
@@ -674,7 +687,9 @@ fill = function(id)
 		lines[#lines + 1] = { L.HIST_WHEN, #when > 0 and ("|cff40ff40" .. table.concat(when, " ") .. "|r") or ("|cff808080" .. L.HIST_NOTYET .. "|r") }
 	end
 	lines[#lines + 1] = { L.HIST_DATA, L.HIST_DAYS:format(info.n, DAYS) .. (info.n < MINDAYS and ("  " .. L.HIST_FEW) or "") }
-	for i = 1, 5 do
+	local sage = scanAge(id, age)
+	lines[#lines + 1] = { L.HIST_SCAN, sage and L.HIST_SCANAGO:format(NS.AgeText(sage)) or L.HIST_NOSCAN }
+	for i = 1, 6 do
 		f.l[i]:SetText(lines[i] and lines[i][1] or "")
 		f.r[i]:SetText(lines[i] and lines[i][2] or "")
 	end

@@ -527,7 +527,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
 		scanSoon(0.5)
 	elseif event == "GET_ITEM_INFO_RECEIVED" then
 		-- Item Namen kommen nach und nach: einmal gesammelt neu zeichnen
-		if not itemTimer then
+		if not itemTimer and not G.bulkItem[a1] then
 			itemTimer = true
 			C_Timer.After(0.5, function()
 				itemTimer = false

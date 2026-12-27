@@ -91,6 +91,8 @@ local function fire()
 		if not skip then pcall(l.fn) end
 	end
 end
+-- Items, die gerade in Massen gelesen werden (Item Daten): dafuer zeichnet kein Teil etwas neu
+NS.bulkItem = {}
 function NS.Changed(kind)
 	NS.version = (NS.version or 0) + 1
 	dirty[kind or "all"] = true
@@ -167,6 +169,16 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.6.10",
+		de = {
+			"AH Preis Verlauf: zeigt unten, wie lange der letzte Scan her ist",
+			"Kleine Verbesserungen",
+		},
+		en = {
+			"AH price history: shows at the bottom how long ago the last scan was",
+			"Small improvements",
+		},
+	},
 	{ "1.6.9",
 		de = {
 			"Einkaufszettel: zeigt Consumables, die schon in der Post oder bei einem Twink liegen",

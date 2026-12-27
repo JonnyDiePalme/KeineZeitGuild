@@ -1962,7 +1962,7 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		later("gbank", 1.5, NS.ScanGuildBank)
 	elseif event == "GET_ITEM_INFO_RECEIVED" then
 		-- Itemnamen kommen verzoegert, Fenster dann einmal neu zeichnen
-		if NS.MainShown and NS.MainShown() then NS.Changed() end
+		if not KeineZeitGuild.bulkItem[arg] and NS.MainShown and NS.MainShown() then NS.Changed() end
 	end
 end)
 -- auch fuer Namen, die ueber den neuen Weg nachgeladen werden

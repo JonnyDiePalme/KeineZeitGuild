@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.10
+- AH price history: shows at the bottom how long ago the last scan was
+- Small improvements
+
 ## 1.6.9
 - Shopping list: shows consumables that are already in your mail or with an alt
 - "Take from mail" gets them too, and you can have an alt send them

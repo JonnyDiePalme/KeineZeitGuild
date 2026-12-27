@@ -919,7 +919,7 @@ ev:SetScript("OnEvent", function(_, event, a, b)
 		end
 	end
 	-- Namen nachgeladen (sonst steht "Item 8846"): nur neu zeichnen, wenn Liste oder Seite offen ist
-	if event == "GET_ITEM_INFO_RECEIVED" and not ((C.Shop and C.Shop:IsShown()) or (C.page and C.page:IsVisible())) then return end
+	if event == "GET_ITEM_INFO_RECEIVED" and (G.bulkItem[a] or not ((C.Shop and C.Shop:IsShown()) or (C.page and C.page:IsVisible()))) then return end
 	if bankOpen and (event == "BAG_UPDATE_DELAYED" or event == "PLAYERBANKSLOTS_CHANGED") then rememberBank() end
 	redraw()
 end)

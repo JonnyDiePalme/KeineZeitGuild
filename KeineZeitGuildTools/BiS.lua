@@ -1210,17 +1210,22 @@ end
 ------------------------------------------------------------
 -- Drop: Pluendermeister oeffnet die Beute, Gargul startet einen Wurf, Gruppen Loot Wurf
 ------------------------------------------------------------
-local recent = {}
+local recent, rolled = {}, {}
 local function itemFromLink(link)
 	if type(link) ~= "string" or secret(link) then return nil end
 	return tonumber(link:match("item:(%d+)"))
 end
 -- lead: ich verteile gerade (Pluendermeister oder habe den Wurf in Gargul gestartet)
-function B.OnDrops(ids, lead)
+-- roll: es wird gewuerfelt. Das zeigt den Hinweis jedes Mal, auch kurz nach dem Drop oder beim zweiten Wurf.
+-- Nur dieselbe Meldung doppelt (wenige Sekunden) zaehlt einmal. Beute oeffnen zeigt ein Item hoechstens alle 2 Minuten
+function B.OnDrops(ids, lead, roll)
 	local fresh = {}
 	local t = GetTime()
 	for _, id in ipairs(ids) do
-		if id and (not recent[id] or t - recent[id] > 120) then
+		local seen, wait = recent, 120
+		if roll then seen, wait = rolled, roll == "rw" and 10 or 3 end
+		if id and (not seen[id] or t - seen[id] > wait) then
+			seen[id] = t
 			recent[id] = t
 			fresh[#fresh + 1] = id
 		end
@@ -1261,6 +1266,33 @@ local function onLootOpened()
 	end
 	B.OnDrops(ids, iAmLooter())
 end
+-- Schlachtzugswarnung mit Item Link: jemand verteilt von Hand. Steht der Name von einem aus dem Raid dabei,
+-- ist es schon vergeben ("Nikesel bekommt [Item]", auch die Meldung von Gargul), dann kommt kein Hinweis
+local function named(msg)
+	-- Links weg, damit Itemnamen nicht als Spieler zaehlen
+	local text = " " .. msg:gsub("|H.-|h.-|h", " ") .. " "
+	for i = 1, G.Call("GetNumGroupMembers") or 0 do
+		local n = G.Call("GetUnitName", "raid" .. i, true) or G.Call("UnitName", "raid" .. i)
+		local first = type(n) == "string" and not secret(n) and n:match("^([^%s%-]+)")
+		if first and #first > 2 then
+			local a, b = text:find(first, 1, true)
+			while a do
+				-- nur als ganzes Wort
+				if not text:sub(a - 1, a - 1):find("[%w\128-\255]") and not text:sub(b + 1, b + 1):find("[%w\128-\255]") then return true end
+				a, b = text:find(first, b + 1, true)
+			end
+		end
+	end
+	return false
+end
+function B.OnWarning(msg, sender)
+	if type(msg) ~= "string" or secret(msg) then return end
+	local ids = {}
+	for id in msg:gmatch("item:(%d+)") do ids[#ids + 1] = tonumber(id) end
+	if #ids == 0 or named(msg) then return end
+	local mine = type(sender) == "string" and not secret(sender) and G.Short(sender) == G.Short(G.Me())
+	B.OnDrops(ids, mine, "rw")
+end
 local function hookGargul()
 	local GL = _G.Gargul
 	if B.gargul or type(GL) ~= "table" or not GL.Events or type(GL.Events.register) ~= "function" then return end
@@ -1271,7 +1303,7 @@ local function hookGargul()
 		local id = cur and (tonumber(cur.itemID) or itemFromLink(cur.itemLink))
 		local ok, mine = false, false
 		if ro and type(ro.startedByMe) == "function" then ok, mine = pcall(ro.startedByMe, ro) end
-		if id then pcall(B.OnDrops, { id }, ok and mine and true or false) end
+		if id then pcall(B.OnDrops, { id }, ok and mine and true or false, true) end
 	end)
 end
 
@@ -1309,13 +1341,14 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("LOOT_OPENED")
 ev:RegisterEvent("START_LOOT_ROLL")
+ev:RegisterEvent("CHAT_MSG_RAID_WARNING")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_INVENTORY_CHANGED", "player")
 ev:RegisterEvent("BANKFRAME_OPENED")
 ev:RegisterEvent("BANKFRAME_CLOSED")
 ev:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
-ev:SetScript("OnEvent", function(_, event, a1)
+ev:SetScript("OnEvent", function(_, event, a1, a2)
 	if event == "PLAYER_LOGIN" then
 		comm = G.NewComm(PREFIX, handler, { officer = true, whisper = true })
 		local o = B.Own()
@@ -1340,9 +1373,11 @@ ev:SetScript("OnEvent", function(_, event, a1)
 		loop()
 	elseif event == "LOOT_OPENED" then
 		pcall(onLootOpened)
+	elseif event == "CHAT_MSG_RAID_WARNING" then
+		pcall(B.OnWarning, a1, a2)
 	elseif event == "START_LOOT_ROLL" then
 		local id = itemFromLink(G.Call("GetLootRollItemLink", a1))
-		if id then pcall(B.OnDrops, { id }) end
+		if id then pcall(B.OnDrops, { id }, false, true) end
 	elseif event == "BANKFRAME_OPENED" or event == "PLAYERBANKSLOTS_CHANGED" then
 		B.bankOpen = true
 		pcall(B.ScanBank)

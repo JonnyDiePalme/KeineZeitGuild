@@ -3666,7 +3666,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 		return
 	end
 	-- Bestand oder Namen geaendert: gebuendelt neu zeichnen
-	if not shop:IsShown() or pending then return end
+	if not shop:IsShown() or pending or (event == "GET_ITEM_INFO_RECEIVED" and KeineZeitGuild.bulkItem[a1]) then return end
 	pending = true
 	C_Timer.After(0.5, function()
 		pending = nil
