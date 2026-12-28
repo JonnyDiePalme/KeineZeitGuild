@@ -146,9 +146,19 @@ if G.OnGuildKey then
 	G.OnGuildKey(function(name, key)
 		local d = KeineZeitGuildToolsDB
 		if not d then return false end
-		local a = d.bis or {}
-		for _, t in ipairs({ a.g, a.rank, a.gearRank, d.rcheck and d.rcheck.rank, d.lootlog and d.lootlog.rank }) do
+		local a, log = d.bis or {}, d.lootlog
+		-- pro Spieler gilt die neuere Liste, bei den Raengen bleibt die Einstellung vom neuen Schluessel
+		G.MoveKey(a.g, name, key, function(new, old)
+			for n, r in pairs(old) do
+				if not new[n] or B.Ver(r) > B.Ver(new[n]) then new[n] = r end
+			end
+			return new
+		end)
+		for _, t in ipairs({ a.rank or {}, a.gearRank or {}, d.rcheck and d.rcheck.rank or {}, log and log.rank or {} }) do
 			G.MoveKey(t, name, key)
+		end
+		for _, v in pairs(log and log.e or {}) do
+			if v.g and v.g ~= key and (v.g == name or G.SameGuild(v.g, key)) then v.g = key end
 		end
 		return true
 	end)
@@ -475,13 +485,30 @@ local function copyList(l)
 end
 B.CopyList = copyList
 
--- ein Datensatz: name~class~u~msName~osName~ms~os~have~hist~ohneAddon~Vorschlag
+-- ab 1.7.0: was aus Vorschlaegen wurde. "p" und die Zeit vom noch offenen (0 = keiner), dann pro erledigtem Zeit und + oder -
+local function encAnswer(r)
+	local t = { "p" .. to36(r.open) }
+	for k, v in pairs(r.done or {}) do t[#t + 1] = to36(k) .. v end
+	return table.concat(t, ".")
+end
+local function decAnswer(r, text)
+	local open, rest = (text or ""):match("^p(%w+)(.*)$")
+	if not open then return end
+	r.open, r.done = from36(open), {}
+	local n = 0
+	for t, v in rest:gmatch("%.(%w+)([+-])") do
+		n = n + 1
+		if n <= 10 then r.done[from36(t)] = v end
+	end
+end
+
+-- ein Datensatz: name~class~u~msName~osName~ms~os~have~hist~ohneAddon~Vorschlag~Verzauberungen~Antworten
 local function encRecord(name, r)
 	local pend = ""
 	if r.pend then pend = r.pend.l .. ";" .. clean(r.pend.by or "") .. ";" .. to36(r.pend.t or 0) .. ";" .. encList(r.pend.list) end
 	return table.concat({ name, r.class or "", to36(r.u or 0), clean(r.msName or ""), clean(r.osName or ""),
 		encList(r.ms), encList(r.os), encHave(r.have), encHist(r.hist or {}), r.noAddon and "1" or "0", pend,
-		r.ie and ("i" .. encIE(r.ie)) or "" }, "~")
+		r.ie and ("i" .. encIE(r.ie)) or "", r.open and encAnswer(r) or "" }, "~")
 end
 local function decRecord(text)
 	local f = {}
@@ -493,6 +520,7 @@ local function decRecord(text)
 		ms = decList(f[6]), os = decList(f[7]), have = decHave(f[8]), hist = decHist(f[9]), noAddon = f[10] == "1" }
 	-- ab 1.4.0: Verzauberungen auf den angezogenen Items ("e" davor, damit auch "keine" ankommt)
 	if f[12] and f[12]:sub(1, 1) == "i" then r.ie = decIE(f[12]:sub(2)) end
+	decAnswer(r, f[13])
 	if f[11] and f[11] ~= "" then
 		local l, by, t, list = f[11]:match("^([mo]);([^;]*);(%w+);(.*)$")
 		if l then r.pend = { l = l, by = clean(by), t = from36(t), list = decList(list) } end
@@ -515,7 +543,8 @@ function B.OwnRecord()
 	local msI = o.msSpec or 1
 	return { class = class, u = math.max(o.ms.t or 0, o.os.t or 0, o.u or 0),
 		msName = B.ListLabel("ms") or specName(msI) or "", osName = B.ListLabel("os") or specName(msI == 1 and 2 or 1) or "",
-		ms = o.ms, os = o.os, have = ownHave(), hist = o.hist, ie = ownIE() }
+		ms = o.ms, os = o.os, have = ownHave(), hist = o.hist, ie = ownIE(),
+		open = o.pending and o.pending.t or 0, done = o.done }
 end
 
 ------------------------------------------------------------
@@ -541,7 +570,7 @@ function B.SendOwn(delay)
 		if not rec or not B.Guild() then return end
 		local o = B.Own()
 		-- nichts eingetragen: nichts schicken
-		if not next(o.ms.s) and not next(o.os.s) then return end
+		if not next(o.ms.s) and not next(o.os.s) and not o.done then return end
 		local text = encRecord(me(), rec)
 		if B.IsOfficer() then
 			B.Store(me(), rec, true)
@@ -590,7 +619,9 @@ function B.Store(name, rec, fromPlayer)
 	if old then
 		if fromPlayer then
 			if (rec.u or 0) <= (old.u or 0) then return false end
-			if old.pend and (rec.u or 0) <= (old.pend.t or 0) then rec.pend = old.pend end
+			-- ab 1.7.0 sagt der Spieler selbst, ob der Vorschlag bei ihm noch offen ist
+			local p = old.pend
+			if p and not (rec.done and rec.done[p.t]) and ((rec.u or 0) <= (p.t or 0) or rec.open == p.t) then rec.pend = p end
 		elseif ver(rec) < ver(old) or (ver(rec) == ver(old) and (rec.u or 0) <= (old.u or 0)) then
 			-- gleicher Vorschlag, aber neuere eigene Liste des Spielers: die nehmen (sonst blieb sie aus)
 			return false
@@ -599,6 +630,7 @@ function B.Store(name, rec, fromPlayer)
 	rec.hist = rec.hist or {}
 	prune(rec.hist)
 	players[name] = rec
+	if B.WebLater then B.WebLater() end
 	G.Changed()
 	return true
 end
@@ -653,9 +685,41 @@ local function handler(kind, payload, sender, chan)
 		local o = B.Own()
 		-- schon entschieden (zb ueber einen anderen Char auf dem gleichen Konto): nicht nochmal
 		if (o.pendDone or 0) >= from36(t) then return end
-		o.pending = { l = l, by = sender, t = from36(t), list = decList(list) }
+		-- der gleiche nochmal: was hier schon teilweise entschieden ist, bleibt
+		if not (o.pending and o.pending.t == from36(t)) then
+			o.pending = { l = l, by = sender, t = from36(t), list = decList(list) }
+			B.WebMark(o)
+		end
+		B.PendChat(o.pending)
 		G.Changed()
-		print("|cffffd100Keine Zeit:|r " .. L.BIS_PEND_CHAT:format(sender))
+	elseif kind == "V" then
+		-- gehoert zu einem Vorschlag (P): er kommt von der Webseite, von wem, und zu welchem Stand der Liste
+		if chan ~= "WHISPER" then return end
+		local sr = B.RankOf(sender)
+		if sr == nil or sr > B.Threshold() then return end
+		local t, basis, von = payload:match("^(%w+);(%w+);(.*)$")
+		if not t then return end
+		local o = B.Own()
+		o.webMeta = { t = from36(t), basis = from36(basis), von = clean(von) }
+		B.WebMark(o)
+	elseif kind == "Z" then
+		-- Vorschlag von der Webseite zurueckgezogen
+		local sr = B.RankOf(sender)
+		if sr == nil or sr > B.Threshold() then return end
+		local t, name = payload:match("^(%w+);(.*)$")
+		t = from36(t)
+		if t == 0 then return end
+		if chan == "WHISPER" then
+			B.DropPending(t)
+		elseif chan == "OFFICER" and B.IsOfficer() then
+			local r = B.Players()[name]
+			if r and r.pend and r.pend.t == t then
+				r.pend = nil
+				-- gab es nur wegen dem Vorschlag
+				if (r.u or 0) == 0 and not next(r.ms.s) and not next(r.os.s) then B.Players()[name] = nil end
+				G.Changed()
+			end
+		end
 	elseif kind == "R" then
 		local n = tonumber(payload)
 		local a, g = adb(), B.Guild()
@@ -689,7 +753,41 @@ function B.SendProposal(name)
 	if not r or not r.pend then return end
 	local full, online = rosterName(name)
 	if full and online then
+		if r.pend.web then send("V", to36(r.pend.t) .. ";" .. to36(r.pend.basis or 0) .. ";" .. clean(r.pend.von or ""), "WHISPER", full) end
 		send("P", r.pend.l .. ";" .. to36(r.pend.t) .. ";" .. encList(r.pend.list), "WHISPER", full)
+		return true
+	end
+end
+-- der eigene offene Vorschlag kommt von der Webseite: Absender und ob die Liste seither auch hier geaendert wurde
+function B.WebMark(o)
+	local p, m = o.pending, o.webMeta
+	if not p or not m or p.t ~= m.t or p.web then return end
+	p.web, p.von, p.basis = true, m.von, m.basis
+	p.by = B.WebBy(m.von)
+	p.both = (o[p.l == "m" and "ms" or "os"].t or 0) > (m.basis or 0) or nil
+end
+function B.WebBy(von)
+	if not von or von == "" or von == "Webseite" then return L.BIS_WEB end
+	return von .. " (" .. L.BIS_WEB .. ")"
+end
+local told = {}
+function B.PendChat(p)
+	if told[p.t] then return end
+	told[p.t] = true
+	-- kurz warten, dann ist auch da, ob er von der Webseite kommt
+	C_Timer.After(3, function()
+		print("|cffffd100Keine Zeit:|r " .. (p.web and L.BIS_WEB_CHAT or L.BIS_PEND_CHAT):format(p.by or "?") .. (p.both and " " .. L.BIS_WEB_BOTH or ""))
+	end)
+end
+-- zurueckgezogen: weg damit, ohne Antwort
+function B.DropPending(t)
+	local o = B.Own()
+	if not o then return end
+	o.pendDone = math.max(o.pendDone or 0, t)
+	if o.pending and o.pending.t == t then
+		o.pending = nil
+		print("|cffffd100Keine Zeit:|r " .. L.BIS_WEB_GONE)
+		G.Changed()
 	end
 end
 
@@ -760,11 +858,21 @@ function B.SetOwnSlot(key, slot, id, ench)
 	B.SetOwnList(key, l)
 end
 -- Vorschlag erledigt: merken, damit er nicht wiederkommt, und die Kopie bei den Gildenlisten auf diesem Konto loeschen
-local function pendingDone(o, p)
+local function pendingDone(o, p, yes)
 	o.pending = nil
 	o.pendDone = math.max(o.pendDone or 0, p.t or 0)
+	-- Antwort fuer die Offiziere und die Webseite: + auch, wenn nur ein Teil angenommen wurde. Die letzten sechs bleiben
+	local new, ts = { [p.t or 0] = (yes or p.took) and "+" or "-" }, {}
+	for t, v in pairs(o.done or {}) do if t ~= p.t then new[t] = v end end
+	for t in pairs(new) do ts[#ts + 1] = t end
+	table.sort(ts, function(a, b) return a > b end)
+	for i = 7, #ts do new[ts[i]] = nil end
+	o.done = new
 	local r = B.Players()[me()]
-	if r and r.pend and (r.pend.t or 0) <= (p.t or 0) then r.pend = nil end
+	if r then
+		if r.pend and (r.pend.t or 0) <= (p.t or 0) then r.pend = nil end
+		r.open, r.done = 0, new
+	end
 end
 -- Vorschlag, den ein Offizier mit einem anderen Char auf diesem Konto gemacht hat: liegt schon hier,
 -- kommt aber nie per Fluestern an (beide Chars koennen nicht gleichzeitig online sein)
@@ -776,12 +884,17 @@ function B.PickLocalProposal()
 	if (o.pendDone or 0) >= (p.t or 0) then return end
 	if o.pending and (o.pending.t or 0) >= (p.t or 0) then return end
 	o.pending = { l = p.l, by = p.by, t = p.t, list = copyList(p.list) }
+	if p.web then
+		o.webMeta = { t = p.t, basis = p.basis, von = p.von }
+		B.WebMark(o)
+	end
+	return true
 end
 function B.AcceptPending(yes)
 	local o = B.Own()
 	local p = o and o.pending
 	if not p then return end
-	pendingDone(o, p)
+	pendingDone(o, p, yes)
 	if yes then
 		B.SetOwnList(p.l == "m" and "ms" or "os", copyList(p.list), p.by)
 	else
@@ -800,6 +913,7 @@ function B.AcceptPendingSlot(slot, yes)
 		local l = copyList(o[key])
 		l.s[slot] = p.list.s[slot]
 		l.e[slot] = p.list.s[slot] and p.list.e[slot] or nil
+		p.took = true
 		B.SetOwnList(key, l, p.by)
 	end
 	-- dieser Platz ist entschieden: im Vorschlag gleich wie die eigene Liste
@@ -831,6 +945,7 @@ function B.AcceptPendingPart(slot, part, yes)
 			l.s[slot] = p.list.s[slot]
 			if not l.s[slot] then l.e[slot] = nil end
 		end
+		p.took = true
 		B.SetOwnList(key, l, p.by)
 	end
 	-- dieser Teil ist entschieden: im Vorschlag gleich wie die eigene Liste
@@ -1402,3 +1517,5 @@ end)
 
 -- zum Testen von Hand und im Test Addon
 B._handler = handler
+-- fuer die Vorschlaege von der Webseite (BiSWeb.lua)
+B.Send, B.NewList, B.RosterName, B.TYPE = send, newList, rosterName, TYPE

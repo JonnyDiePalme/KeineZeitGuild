@@ -26,6 +26,8 @@ local function logDB(g)
 	local db = KeineZeitGuildbankDB
 	g = g or GB.Guild() or "?"
 	db.logs = db.logs or {}
+	-- in der Einfuehrung nichts anlegen, die Gilde ist erfunden
+	if G.demoWorld then return db.logs[g] or {} end
 	db.logs[g] = db.logs[g] or {}
 	return db.logs[g]
 end
@@ -45,7 +47,8 @@ end
 -- Eintraege aelter als 90 Tage werden zu Tagessummen (rein und raus), damit die Datei klein bleibt
 local KEEP_DAYS = 90
 local IN_K = { deposit = true }
-local OUT_K = { withdraw = true, repair = true, withdrawForTab = true, buyTab = true }
+-- withdrawForTab fehlt mit Absicht: ein gekauftes Fach steht im Protokoll zweimal, buyTab reicht
+local OUT_K = { withdraw = true, repair = true, buyTab = true }
 local function prune(tl)
 	local limit = G.Now() - KEEP_DAYS * 86400
 	while tl.first <= tl.seq do
@@ -182,6 +185,44 @@ local function mergeIn(key, window)
 end
 GB.MergeIn = mergeIn
 
+-- Zwei Protokolle vom selben Fach (alter und neuer Gilden Schluessel) zu einem: nach Zeit sortiert, Gleiches nur einmal.
+-- Was in einem schon zu Tagessummen zusammengefasst ist, kommt aus dem anderen nicht nochmal dazu
+function GB.JoinLogs(a, b)
+	if b.seq < b.first then return a end
+	if a.seq < a.first and not a.old then return b end
+	if b.old and not a.old then a, b = b, a end
+	local list, known, from = {}, {}, a.old and a.e[a.first] and a.e[a.first].t or 0
+	for i = a.first, a.seq do
+		local e = a.e[i]
+		if e then
+			list[#list + 1] = { e, #list }
+			local s = sig(e)
+			known[s] = known[s] or {}
+			table.insert(known[s], e.t or 0)
+		end
+	end
+	for i = b.first, b.seq do
+		local e = b.e[i]
+		local hit = not e or e.k == "gap" or (e.t or 0) < from
+		for k, t in ipairs(not hit and known[sig(e)] or {}) do
+			if math.abs(t - (e.t or 0)) <= 7200 then
+				table.remove(known[sig(e)], k)
+				hit = true
+				break
+			end
+		end
+		if not hit then list[#list + 1] = { e, #list } end
+	end
+	table.sort(list, function(x, y)
+		if (x[1].t or 0) ~= (y[1].t or 0) then return (x[1].t or 0) < (y[1].t or 0) end
+		return x[2] < y[2]
+	end)
+	GB.logVersion = (GB.logVersion or 0) + 1
+	local out = { first = 1, seq = #list, e = {}, old = a.old }
+	for i, x in ipairs(list) do out.e[i] = x[1] end
+	return out
+end
+
 local heardLog = {}   -- pro Fach: neueste Zeit, die schon jemand geschickt hat
 local lastBroad = {}  -- pro Fach: Zeit des aeltesten Eintrags, der zuletzt an alle ging (von mir oder jemand anderem), und wann
 local function lastT(tl) local e = tl.e[tl.seq] return e and e.t or 0 end
@@ -287,10 +328,11 @@ function GB.ReadLog()
 		if num(n) and n > 0 then
 			local w = {}
 			for i = 1, n do
-				local typ, name, link, count, _, _, y, m, d, h = G.Call("GetGuildBankTransaction", t, i)
+				local typ, name, link, count, _, to, y, m, d, h = G.Call("GetGuildBankTransaction", t, i)
 				if str(typ) then
 					local id = str(link) and tonumber(link:match("item:(%d+)")) or nil
-					w[#w + 1] = { k = typ, n = str(name) and name or "?", i = id, c = num(count) and count or 1, t = now - ago(y, m, d, h) }
+					w[#w + 1] = { k = typ, n = str(name) and name or "?", i = id, c = num(count) and count or 1, t = now - ago(y, m, d, h),
+						x = typ == "move" and num(to) and to or nil }   -- x: in welches Fach verschoben (geht nicht an die Gilde)
 				end
 			end
 			local from, to = merge(t, w)
@@ -474,6 +516,17 @@ function GB.MigrateLog()
 		end
 		db.log = nil
 	end
+end
+-- Tagessummen aus den letzten 90 Tagen stammen aus der Zeit vor 1.6.2: das Protokoll war mit doppelten Eintraegen
+-- uebergelaufen (KEEP). Die Summen stimmen nicht und lassen sich nicht trennen, darum einmal weg
+function GB.CleanOld()
+	local limit = date("%Y-%m-%d", G.Now() - KEEP_DAYS * 86400)
+	for _, lg in pairs(KeineZeitGuildbankDB.logs or {}) do
+		for _, tl in pairs(lg) do
+			for day in pairs(tl.old or {}) do if day >= limit then tl.old[day] = nil end end
+		end
+	end
+	GB.logVersion = (GB.logVersion or 0) + 1
 end
 
 local ev = CreateFrame("Frame")

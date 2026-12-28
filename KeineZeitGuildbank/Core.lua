@@ -47,10 +47,22 @@ GB.Wire = wire
 G.OnGuildKey(function(name, key)
 	local db = KeineZeitGuildbankDB
 	if not db then return false end
-	if db.banks and db.banks[name] and not db.banks[key] then
-		db.banks[name].guild = key
+	local function newer(field)
+		return function(a, b) return (b[field] or 0) > (a[field] or 0) and b or a end
 	end
-	for _, t in ipairs({ db.banks, db.offTabs, db.logs, db.marks, db.worthDays }) do G.MoveKey(t, name, key) end
+	local function both(a, b)
+		for k, v in pairs(b) do if a[k] == nil then a[k] = v end end
+		return a
+	end
+	G.MoveKey(db.banks, name, key, newer("updated"))
+	if db.banks and db.banks[key] then db.banks[key].guild = key end
+	G.MoveKey(db.offTabs, name, key, newer("ts"))
+	G.MoveKey(db.logs, name, key, function(a, b)
+		for tab, tl in pairs(b) do a[tab] = a[tab] and GB.JoinLogs(a[tab], tl) or tl end
+		return a
+	end)
+	G.MoveKey(db.marks, name, key, both)
+	G.MoveKey(db.worthDays, name, key, both)
 	return true
 end)
 -- pro Gilde ein eigener Bestand. Angezeigt wird die Gilde, die oben im Fenster gewaehlt ist
@@ -498,6 +510,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
 				end,
 				-- 4 (1.6.2): Verlauf aufraeumen, beim Abgleich kamen Fenster mehrfach dazu
 				function() if GB.MigrateLog then GB.MigrateLog() end end,
+				-- 5 (1.7.0): falsche Tagessummen aus der Zeit davor weg
+				function() GB.CleanOld() end,
 			}
 			db.schema = db.schema or 0
 			for v = db.schema + 1, #MIGRATIONS do

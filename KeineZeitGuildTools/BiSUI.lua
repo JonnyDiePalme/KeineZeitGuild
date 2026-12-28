@@ -275,7 +275,8 @@ local function makeDoll(parent)
 		d.slots[s] = b
 	end
 	d.model = CreateFrame("DressUpModel", nil, mid)
-	d.model:SetPoint("TOPLEFT", 4, -4)
+	-- oben Platz fuer den Namen
+	d.model:SetPoint("TOPLEFT", 4, -34)
 	d.model:SetPoint("BOTTOMRIGHT", -4, 4)
 	d.crest = mid:CreateTexture(nil, "ARTWORK")
 	d.crest:SetSize(96, 96)
@@ -423,6 +424,8 @@ local function makeDoll(parent)
 			if d.modelKey ~= key then
 				d.modelKey = key
 				pcall(d.model.SetUnit, d.model, unit)
+				-- etwas weiter weg, damit auch grosse Chars und Schultern ganz drauf sind
+				pcall(d.model.SetCamDistanceScale, d.model, 1.25)
 				pcall(d.model.Undress, d.model)
 				for _, s in ipairs(B.ALL) do
 					local id = list.s[s]
@@ -1274,7 +1277,7 @@ local function drawGear()
 	gMain:SetPoint("TOPLEFT", 0, p and -60 or -28)
 	gMain:SetPoint("BOTTOMRIGHT")
 	if p then
-		gBan.t:SetText(L.BIS_PEND_BANNER:format(p.by or "?", p.l == "m" and "MS" or "OS"))
+		gBan.t:SetText((p.web and L.BIS_WEB_BANNER or L.BIS_PEND_BANNER):format(p.by or "?", p.l == "m" and "MS" or "OS") .. (p.both and " |cffff8080" .. L.BIS_WEB_BOTH .. "|r" or ""))
 		gYes:SetText(L.BIS_ACCEPT)
 		gNo:SetText(L.BIS_REJECT)
 	end
@@ -1421,6 +1424,15 @@ local lFoot = lMain:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 lFoot:SetPoint("BOTTOMLEFT", 10, 8)
 lFoot:SetPoint("RIGHT", -10, 0)
 lFoot:SetJustifyH("LEFT")
+-- Vorschlag von der Webseite fuer einen Gildie ohne Addon
+local lYes = G.MakeButton(lMain, 86, 20)
+lYes:SetPoint("BOTTOMLEFT", 8, 6)
+lYes:Hide()
+lYes:SetScript("OnClick", function() if lstate.view then B.Web.Decide(lstate.view, true) end end)
+local lNo = G.MakeButton(lMain, 86, 20)
+lNo:SetPoint("LEFT", lYes, "RIGHT", 4, 0)
+lNo:Hide()
+lNo:SetScript("OnClick", function() if lstate.view then B.Web.Decide(lstate.view, false) end end)
 
 local function colText(r, i, text, color)
 	r.xb = r.xb or {}
@@ -1449,6 +1461,9 @@ local function drawOverview()
 	searchHint:SetText(L.BIS_SEARCH)
 	searchHint:SetShown((search:GetText() or "") == "" and not search:HasFocus())
 	lDoll:Hide()
+	lYes:Hide()
+	lNo:Hide()
+	lFoot:SetPoint("BOTTOMLEFT", 10, 8)
 	lVz:Hide()
 	lVzPre:Hide()
 	listArea:Show()
@@ -1503,7 +1518,7 @@ local function drawOverview()
 		local week = changesWeek(r.hist)
 		local chg = fmtAgo(r.u)
 		local col
-		if r.pend then
+		if r.pend or r.wp then
 			chg, col = L.BIS_WAITS_S, ORANGE
 		elseif week >= 3 and not r.noAddon then
 			chg, col = chg .. " (" .. week .. "x)", ORANGE
@@ -1517,7 +1532,7 @@ local function drawOverview()
 		row:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:AddLine(d.name, 1, 0.82, 0)
-			if r.pend then GameTooltip:AddLine(L.BIS_WAITS, ORANGE[1], ORANGE[2], ORANGE[3]) end
+			if r.pend or r.wp then GameTooltip:AddLine(r.wp and L.BIS_WEB_YOU or L.BIS_WAITS, ORANGE[1], ORANGE[2], ORANGE[3]) end
 			if r.noAddon then GameTooltip:AddLine(L.BIS_NOADDON, 0.7, 0.7, 0.7) end
 			if week >= 3 and not r.noAddon then GameTooltip:AddLine(L.BIS_WEEK:format(week), ORANGE[1], ORANGE[2], ORANGE[3]) end
 			GameTooltip:AddLine(L.BIS_ROW_TIP, 0.8, 0.8, 0.8, true)
@@ -1564,10 +1579,13 @@ local function drawPlayer()
 	lHist:SetText(L.BIS_HIST)
 	if GetTime() - delAsk > 4 then lDel:SetText(L.BIS_DELETE) end
 	local key = lstate.key
-	local pend = r.pend and ((r.pend.l == "m") == (key == "ms")) and r.pend.list or nil
+	-- wp: von der Webseite fuer einen Gildie ohne Addon, darueber entscheidet Sascha hier
+	local wp = r.wp
+	local p = r.pend or wp
+	local pend = p and ((p.l == "m") == (key == "ms")) and p.list or nil
 	local function have(id) if r.noAddon then return nil end return r.have and r.have[id] or false end
 	-- Offizier aendert: von seinem Vorschlag aus weiter, sonst von der Liste des Spielers
-	local function base() return B.CopyList(pend or r[key]) end
+	local function base() return B.CopyList(not wp and pend or r[key]) end
 	local RCk = T.RaidCheck
 	local enchOn = r.ie and function(id, e) return r.ie[id] and r.ie[id][e] or false end or nil
 	local check = lstate.vz and RCk and RCk.ListMarks and RCk.ListMarks(name, r.class, r[key], have, enchOn) or nil
@@ -1600,7 +1618,14 @@ local function drawPlayer()
 		lVzPre:SetText(RCk.PresetLabel(name, r.class))
 		lVzPre:SetScript("OnClick", function() RCk.ChoosePreset(name, r.class, G.Refresh) end)
 	end
-	if r.pend then
+	lYes:SetShown(wp ~= nil)
+	lNo:SetShown(wp ~= nil)
+	lFoot:SetPoint("BOTTOMLEFT", wp and 190 or 10, 8)
+	if wp then
+		lYes:SetText(L.BIS_ACCEPT)
+		lNo:SetText(L.BIS_REJECT)
+		lFoot:SetText(L.BIS_WEB_INFO:format(wp.by or "?", wp.l == "m" and "MS" or "OS") .. (wp.both and " |cffff8080" .. L.BIS_WEB_BOTH2 .. "|r" or ""))
+	elseif r.pend then
 		lFoot:SetText(L.BIS_PEND_INFO:format(r.pend.by or "?", date("%d.%m. %H:%M", r.pend.t or 0)))
 	elseif r.noAddon then
 		lFoot:SetText(L.BIS_NOADDON_INFO)

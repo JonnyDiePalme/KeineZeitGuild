@@ -601,6 +601,7 @@ do
 					local id = list[i]
 					if not id then
 						checking = false
+						NS.db.ahChecked = ah
 						if #out > 0 then send(out, "") end
 						return
 					end
@@ -621,6 +622,9 @@ do
 							-- Uhrzeit nur, wenn sie vom AH Besuch stammt
 							if NS.HistScan and ahDay == d then NS.HistScan(id, ts, p, true) end
 							out[#out + 1] = id
+						elseif ahDay == d and ah > e[2] and NS.HistArchive and NS.HistArchive() then
+							-- Preis gleich wie der aus der Gilde: nichts zu teilen, aber fuers Archiv ist es ein eigener Scan
+							NS.HistScan(id, ts, p, true)
 						end
 					end
 				end

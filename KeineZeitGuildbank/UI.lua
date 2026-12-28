@@ -228,40 +228,45 @@ statL:Hide()
 statR:Hide()
 local listSum = G.MakeList(statR, 22)
 local rangeBtns = {}
-for i, n in ipairs({ 14, 30, 90 }) do
-	local b = G.MakeButton(statL, 70, 20)
-	b:SetPoint("TOPRIGHT", -8 - (3 - i) * 74, -6)
+local RANGES = { 7, 14, 30, 90, "all" }
+for _, n in ipairs(RANGES) do
+	local b = G.MakeButton(statL, 66, 20)
 	b:SetScript("OnClick", function()
 		state.statRange, state.statDay = n, nil
 		G.Refresh()
 	end)
 	rangeBtns[n] = b
 end
-local function makeChart(title)
+-- Kurve im Look vom AH Verlauf: Linie, drei Hilfslinien mit Zahl rechts, Punkt am Ende
+local function makeChart()
 	local c = CreateFrame("Frame", nil, statL)
 	c.title = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	c.title:SetPoint("TOPLEFT", 0, 0)
-	c.legend = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	c.legend:SetPoint("TOPLEFT", c.title, "BOTTOMLEFT", 0, -3)
-	c.legend:SetPoint("RIGHT", c, "RIGHT", 0, 0)
-	c.legend:SetJustifyH("LEFT")
-	c.legend:SetWordWrap(false)
-	c.area = CreateFrame("Frame", nil, c)
-	c.area:SetPoint("TOPLEFT", 54, -36)
-	c.area:SetPoint("BOTTOMRIGHT", -4, 16)
+	c.now = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	c.now:SetPoint("TOPRIGHT", -66, 0)
+	c.area = CreateFrame("Button", nil, c)
+	c.area:SetPoint("TOPLEFT", 0, -24)
+	c.area:SetPoint("BOTTOMRIGHT", -66, 18)
 	local bg = c.area:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
 	bg:SetColorTexture(1, 1, 1, 0.03)
-	c.base = c.area:CreateTexture(nil, "ARTWORK")
-	c.base:SetColorTexture(1, 1, 1, 0.35)
-	c.base:SetHeight(1)
-	c.top = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	c.top:SetPoint("TOPRIGHT", c.area, "TOPLEFT", -4, 0)
-	c.bot = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	c.bot:SetPoint("BOTTOMRIGHT", c.area, "BOTTOMLEFT", -4, 0)
-	c.inL = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	c.outL = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	c.tex, c.slots, c.dates = {}, {}, {}
+	c.none = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	c.none:SetPoint("CENTER", c.area, "CENTER", 0, 0)
+	c.grid, c.labels, c.segs, c.dates = {}, {}, {}, {}
+	for i = 1, 3 do
+		local g = c.area:CreateTexture(nil, "BACKGROUND", nil, 1)
+		g:SetHeight(1)
+		g:SetColorTexture(1, 1, 1, i == 2 and 0.35 or 0.12)
+		c.grid[i] = g
+		c.labels[i] = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	end
+	-- gelber Strich: Tag unter der Maus oder angeklickter Tag
+	c.mark = c.area:CreateTexture(nil, "ARTWORK")
+	c.mark:SetWidth(1)
+	c.mark:SetColorTexture(1, 0.82, 0, 0.6)
+	c.dot = c.area:CreateTexture(nil, "OVERLAY")
+	c.dot:SetSize(6, 6)
+	c.dot:SetColorTexture(1, 1, 1, 1)
 	return c
 end
 local chartGold, chartItems = makeChart(), makeChart()
@@ -571,7 +576,13 @@ local function drawItems(b)
 				order[#order + 1] = gname
 			end
 			local gr = groups[gname]
-			gr[#gr + 1] = { id = id, count = c, name = name, link = link, quality = quality, icon = icon, vlink = vlink, where = where[id] }
+			-- sonst steht die Unterart als zweite Ebene darunter
+			local sname
+			if f.class == nil then
+				sname = subName(classID, subID)
+				if sname == gname then sname = L.GB_OTHER end
+			end
+			gr[#gr + 1] = { sub = sname, id = id, count = c, name = name, link = link, quality = quality, icon = icon, vlink = vlink, where = where[id] }
 			shown = shown + 1
 		end
 	end
@@ -588,9 +599,32 @@ local function drawItems(b)
 			table.sort(gr, function(a, c) return a.name < c.name end)
 		end
 		local closed = state.collapsed[gname] and not state.filter
-		rows[#rows + 1] = { group = gname, count = #gr, closed = closed }
+		rows[#rows + 1] = { group = gname, key = gname, count = #gr, closed = closed }
 		if not closed then
-			for _, e in ipairs(gr) do rows[#rows + 1] = e end
+			local subs, names = {}, {}
+			for _, e in ipairs(gr) do
+				local n = e.sub or ""
+				if not subs[n] then subs[n], names[#names + 1] = {}, n end
+				subs[n][#subs[n] + 1] = e
+			end
+			-- Sonstiges zuletzt. Nur eine Unterart braucht keine eigene Ueberschrift
+			table.sort(names, function(a, c)
+				if (a == L.GB_OTHER) ~= (c == L.GB_OTHER) then return c == L.GB_OTHER end
+				return a < c
+			end)
+			for _, n in ipairs(names) do
+				local key, zu = gname .. "/" .. n, false
+				if #names > 1 then
+					zu = state.collapsed[key] and not state.filter
+					rows[#rows + 1] = { group = n, key = key, lower = true, count = #subs[n], closed = zu }
+				end
+				if not zu then
+					for _, e in ipairs(subs[n]) do
+						e.deep = #names > 1
+						rows[#rows + 1] = e
+					end
+				end
+			end
 		end
 	end
 	headItems:SetText(L.GB_ITEMS .. " (" .. shown .. ")")
@@ -598,19 +632,22 @@ local function drawItems(b)
 		local d = rows[i]
 		if d.group then
 			r.hasIcon = false
+			-- Unterart eingerueckt und blasser
+			local gr, gg, gb = 1, 0.82, 0
+			if d.lower then r.indent, gr, gg, gb = 12, 0.85, 0.77, 0.54 end
 			r.text:SetText((d.closed and "+ " or "- ") .. d.group)
-			r.text:SetTextColor(1, 0.82, 0)
+			r.text:SetTextColor(gr, gg, gb)
 			r.right:SetText(d.count)
-			r.right:SetTextColor(1, 0.82, 0)
-			r.sel:SetColorTexture(1, 0.82, 0, 0.10)
+			r.right:SetTextColor(gr, gg, gb)
+			r.sel:SetColorTexture(1, 0.82, 0, d.lower and 0.04 or 0.10)
 			r.sel:Show()
 			r:SetScript("OnClick", function()
-				state.collapsed[d.group] = not d.closed
+				state.collapsed[d.key] = not d.closed
 				G.Refresh()
 			end)
 			return
 		end
-		r.indent = 12
+		r.indent = d.deep and 24 or 12
 		r.icon:SetTexture(d.icon)
 		-- bei allen Faechern klein dahinter, in welchem Fach es liegt
 		local wtxt = ""
@@ -688,6 +725,11 @@ end
 -- Zeichnen: Verlauf
 ------------------------------------------------------------
 local KIND = { deposit = "in", withdraw = "out", repair = "out", withdrawForTab = "out", buyTab = "out", move = "move" }
+-- was wirklich rein oder raus ging. Ein gekauftes Fach steht im Protokoll zweimal (withdrawForTab und buyTab), das zweite reicht
+local function flow(e)
+	local dir = e.k ~= "withdrawForTab" and KIND[e.k] or nil
+	return (dir == "in" or dir == "out") and dir or nil
+end
 local function viewGuild() return (G.ViewGuild and G.ViewGuild()) or GB.Guild() end
 -- alle Eintraege aus allen Faechern und dem Gold der angeschauten Gilde, neueste zuerst
 -- Ergebnis merken, neu nur wenn sich der Verlauf geaendert hat
@@ -804,8 +846,8 @@ GB.DrawDetail = drawDetail
 local function playerStats(entries)
 	local p = {}
 	for _, d in ipairs(entries) do
-		local e, dir = d.e, KIND[d.e.k]
-		if dir == "in" or dir == "out" then
+		local e, dir = d.e, flow(d.e)
+		if dir then
 			local name = e.n or "?"
 			p[name] = p[name] or { name = name, inItems = 0, inGold = 0, outItems = 0, outGold = 0 }
 			local field = (dir == "in" and "in" or "out") .. (d.gold and "Gold" or "Items")
@@ -834,6 +876,18 @@ local function catOf(id)
 	local classID = select(5, GB.ItemInfo(id))
 	return CAT_OF[classID] or "misc"
 end
+-- Tage aelter als 90 Tage gibt es nur noch als Summe pro Fach (siehe prune in Log.lua), ohne Name und Item
+local function oldDays()
+	local out, g = {}, viewGuild()
+	for _, k in ipairs(GB.LogKeys and GB.LogKeys(g) or {}) do
+		for day, x in pairs(GB.TabLog(k, g).old or {}) do
+			local d = out[day] or { gIn = 0, gOut = 0, iIn = 0, iOut = 0 }
+			if k == "g" then d.gIn, d.gOut = d.gIn + (x.i or 0), d.gOut + (x.o or 0) else d.iIn, d.iOut = d.iIn + (x.i or 0), d.iOut + (x.o or 0) end
+			out[day] = d
+		end
+	end
+	return out
+end
 -- Tage zusammenrechnen, neuester zuerst
 local dayCache, dayKey
 local function dayStats(entries)
@@ -842,8 +896,8 @@ local function dayStats(entries)
 	local days, list, cats = {}, {}, {}
 	for _, c in ipairs(CATS) do cats[c] = { key = c, inN = 0, outN = 0 } end
 	for _, d in ipairs(entries) do
-		local e, dir = d.e, KIND[d.e.k]
-		if dir == "in" or dir == "out" then
+		local e, dir = d.e, flow(d.e)
+		if dir then
 			local key = date("%Y-%m-%d", e.t or 0)
 			local day = days[key]
 			if not day then
@@ -865,6 +919,15 @@ local function dayStats(entries)
 				end
 			end
 		end
+	end
+	for key, o in pairs(oldDays()) do
+		local day = days[key]
+		if not day then
+			local y, m, d = key:match("^(%d+)-(%d+)-(%d+)$")
+			day = { key = key, t = time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 }), gIn = 0, gOut = 0, iIn = 0, iOut = 0, cat = {} }
+			list[#list + 1] = day
+		end
+		for _, f in ipairs({ "gIn", "gOut", "iIn", "iOut" }) do day[f] = day[f] + o[f] end
 	end
 	table.sort(list, function(a, b) return a.key > b.key end)
 	-- nur merken, wenn alle Items schon bekannt sind (sonst landen sie falsch bei Sonstiges)
@@ -895,11 +958,6 @@ local function hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] *
 local function swatch(c)
 	return ("|TInterface\\Buttons\\WHITE8X8:10:10:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
 end
-local function shortGold(c)
-	c = math.floor((c or 0) / 10000)
-	if c >= 1000 then return string.format("%.1fk", c / 1000) .. "g" end
-	return c .. "g"
-end
 local function dayName(t) return (L.GB_WD[tonumber(date("%w", t)) + 1] or "") .. " " .. date("%d.%m.", t) end
 -- die letzten n Tage, auch leere, aeltester links
 local function rangeDays(n, byKey)
@@ -914,166 +972,194 @@ local function rangeDays(n, byKey)
 	end
 	return out
 end
-local function texOf(c, i)
-	local t = c.tex[i]
-	if not t then
-		t = c.area:CreateTexture(nil, "ARTWORK")
-		c.tex[i] = t
-	end
-	t:Show()
-	return t
-end
-local function slotOf(c, i)
-	local b = c.slots[i]
-	if not b then
-		b = CreateFrame("Button", nil, c.area)
-		b.hl = b:CreateTexture(nil, "BACKGROUND")
-		b.hl:SetAllPoints()
-		b:SetScript("OnLeave", function(self)
-			GameTooltip:Hide()
-			self.hl:SetShown(self.sel == true)
-		end)
-		c.slots[i] = b
-	end
-	b:Show()
-	return b
-end
--- ein Diagramm: oben rein, unten raus, pro Tag ein Balken
--- parts(day) gibt eine Liste { farbe, rein, raus } zurueck
-local function drawChart(c, days, parts, fmt, tip)
-	local w, h = c.area:GetWidth() or 0, c.area:GetHeight() or 0
-	if w < 20 or h < 20 then return end
-	local n = #days
-	local maxV = 0
-	local all = {}
-	for i, d in ipairs(days) do
-		local p, a, b = parts(d), 0, 0
-		for _, x in ipairs(p) do a, b = a + x[2], b + x[3] end
-		all[i] = p
-		maxV = math.max(maxV, a, b)
-	end
-	local half = h / 2
-	c.base:ClearAllPoints()
-	c.base:SetPoint("LEFT", c.area, "TOPLEFT", 0, -half)
-	c.base:SetPoint("RIGHT", c.area, "TOPRIGHT", 0, -half)
-	c.top:SetText(maxV > 0 and ("+" .. fmt(maxV)) or "")
-	c.bot:SetText(maxV > 0 and ("-" .. fmt(maxV)) or "")
-	c.inL:ClearAllPoints()
-	c.inL:SetPoint("RIGHT", c.area, "TOPLEFT", -4, -half / 2)
-	c.inL:SetText("|cff40ff40" .. L.GB_IN .. "|r")
-	c.outL:ClearAllPoints()
-	c.outL:SetPoint("RIGHT", c.area, "TOPLEFT", -4, -half * 1.5)
-	c.outL:SetText("|cffff5a5a" .. L.GB_OUT .. "|r")
-	local scale = maxV > 0 and (half - 3) / maxV or 0
-	local slotW = w / n
-	local barW = math.max(2, math.floor(slotW * 0.7))
-	local ti, step = 0, math.max(1, math.ceil(n / 8))
-	for _, t in ipairs(c.tex) do t:Hide() end
-	for _, f in ipairs(c.dates) do f:Hide() end
-	for i = n + 1, #c.slots do c.slots[i]:Hide() end
-	for i, d in ipairs(days) do
-		local x = (i - 1) * slotW
-		local up, down = 0, 0
-		for _, part in ipairs(all[i]) do
-			local col, a, b = part[1], part[2] * scale, part[3] * scale
-			if a > 0 then
-				ti = ti + 1
-				local t = texOf(c, ti)
-				t:SetColorTexture(col[1], col[2], col[3], 0.9)
-				t:ClearAllPoints()
-				t:SetPoint("BOTTOMLEFT", c.area, "TOPLEFT", x + (slotW - barW) / 2, -half + up)
-				t:SetSize(barW, math.max(1, a))
-				up = up + a
-			end
-			if b > 0 then
-				ti = ti + 1
-				local t = texOf(c, ti)
-				t:SetColorTexture(col[1] * 0.75, col[2] * 0.75, col[3] * 0.75, 0.9)
-				t:ClearAllPoints()
-				t:SetPoint("TOPLEFT", c.area, "TOPLEFT", x + (slotW - barW) / 2, -half - down)
-				t:SetSize(barW, math.max(1, b))
-				down = down + b
+-- Stand am Ende von jedem Tag, vom heutigen Bestand rueckwaerts gerechnet. gold oder Items, sc = nur diese Art.
+-- Ergebnis: Wert pro Tag (nil vor dem ersten bekannten Tag) und die Tage, an denen vermutlich etwas fehlt
+local function curve(days, gold, sc)
+	local g, b = viewGuild(), GB.Bank()
+	local cur = b and (gold and b.money or not gold and 0) or nil
+	if type(cur) ~= "number" or not GB.LogKeys then return {}, {} end
+	if not gold then
+		for _, tab in pairs(b.tabs or {}) do
+			for id, c in pairs(tab.items or {}) do
+				if not sc or catOf(id) == sc then cur = cur + c end
 			end
 		end
-		local s = slotOf(c, i)
-		s:ClearAllPoints()
-		s:SetPoint("TOPLEFT", c.area, "TOPLEFT", x, 0)
-		s:SetSize(slotW, h)
-		s.sel = state.statDay == d.key
-		s.hl:SetColorTexture(1, 1, 1, s.sel and 0.14 or 0.07)
-		s.hl:SetShown(s.sel)
-		s:SetScript("OnEnter", function(self)
-			self.hl:Show()
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:AddLine(dayName(d.t) .. date("%Y", d.t), 1, 0.82, 0)
-			tip(d)
-			GameTooltip:AddLine(L.GB_ST_CLICKDAY, 0.5, 0.8, 1)
-			GameTooltip:Show()
-		end)
-		s:SetScript("OnClick", function()
-			state.statDay = state.statDay ~= d.key and d.key or nil
-			G.Refresh()
-		end)
-		if (n - i) % step == 0 then
-			local f = c.dates[i]
-			if not f then
-				f = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-				c.dates[i] = f
+	end
+	local function dayOf(t) return date("%Y-%m-%d", t or 0) end
+	local net, rough, first, full, floor = {}, {}, nil, nil, nil
+	for _, k in ipairs(GB.LogKeys(g)) do
+		if (k == "g") == gold then
+			local tl, start, last = GB.TabLog(k, g), nil, nil
+			for day, x in pairs(tl.old or {}) do
+				-- die alten Summen kennen keine Art: mit Filter beginnt die Kurve erst danach
+				if sc then floor = (not floor or day > floor) and day or floor
+				else net[day] = (net[day] or 0) + (x.i or 0) - (x.o or 0) end
+				if not start or day < start then start = day end
 			end
-			f:ClearAllPoints()
-			f:SetPoint("TOP", c.area, "BOTTOMLEFT", x + slotW / 2, -2)
-			f:SetText(date("%d.%m.", d.t))
-			f:Show()
+			for sq = tl.first, tl.seq do
+				local e = tl.e[sq]
+				local day = e and dayOf(e.t)
+				if day and (not start or day < start) then start = day end
+				if e and e.k == "gap" then
+					-- hier fehlen Eintraege: vom letzten bekannten Tag bis hier gestrichelt
+					rough[#rough + 1] = { last or day, day }
+				elseif e then
+					local dir = flow(e)
+					if dir and (gold or e.i and (not sc or catOf(e.i) == sc)) then
+						local n = dir == "in" and (e.c or 0) or -(e.c or 0)
+						net[day] = (net[day] or 0) + n
+						-- erst nach dem gespeicherten Bestand passiert
+						if (e.t or 0) > (b.updated or 0) + 3600 then cur = cur + n end
+					end
+					last = day
+				end
+			end
+			if start then
+				first = (not first or start < first) and start or first
+				full = (not full or start > full) and start or full
+			end
 		end
 	end
+	local vals, dash = {}, {}
+	if not first then return vals, dash end
+	for i = #days, 1, -1 do
+		local key = days[i].key
+		-- weiter zurueck gibt es keine Daten, oder die Rechnung geht nicht auf
+		if key < first or cur < 0 or floor and key <= floor then break end
+		vals[i] = cur
+		dash[i] = key <= full and full ~= first
+		for _, r in ipairs(rough) do if key >= r[1] and key <= r[2] then dash[i] = true end end
+		cur = cur - (net[key] or 0)
+	end
+	return vals, dash
 end
--- Linie fuer den Wert der Bank ueber die Zeit, mit eigener Skala (unten tiefster, oben hoechster Wert)
-local WORTH = { 0.45, 0.75, 1 }
-local function drawWorth(c, days, wd)
-	c.wlines = c.wlines or {}
-	for _, l in ipairs(c.wlines) do l:Hide() end
-	if c.wlab then c.wlab:SetText("") end
-	if not wd or not c.area.CreateLine then return false end
-	local w, h = c.area:GetWidth() or 0, c.area:GetHeight() or 0
-	if w < 20 or h < 20 then return false end
-	local pts, lo, hi = {}, nil, nil
-	local slotW = w / #days
-	for i, d in ipairs(days) do
-		local v = wd[d.key]
-		if v then
-			pts[#pts + 1] = { x = (i - 0.5) * slotW, v = v }
-			lo, hi = math.min(lo or v, v), math.max(hi or v, v)
+GB.Curve = curve
+local function goldText(c) return GB.Money(c >= 10000 and c - c % 10000 or c) end
+local function drawChart(c, days, vals, dash, col, fmt, tip)
+	local w, h, n = c.area:GetWidth() or 0, c.area:GetHeight() or 0, #days
+	if w < 20 or h < 20 or n < 2 then return end
+	for _, l in ipairs({ c.segs, c.dates, c.grid, c.labels }) do for _, x in ipairs(l) do x:Hide() end end
+	local all, sel = {}, nil
+	for i = 1, n do
+		if vals[i] then all[#all + 1] = vals[i] end
+		if vals[i] and state.statDay == days[i].key then sel = i end
+	end
+	c.none:SetText(#all == 0 and L.GB_LOG_NONE or "")
+	c.dot:SetShown(#all > 0)
+	c.mark:Hide()
+	c.now:SetText("")
+	for _, e in ipairs({ "OnUpdate", "OnEnter", "OnLeave", "OnClick" }) do c.area:SetScript(e, nil) end
+	c.show, c.pick = nil, nil
+	if #all == 0 then return end
+	table.sort(all)
+	local lo, mid, hi = all[1], all[math.floor((#all + 1) / 2)], all[#all]
+	local function X(i) return (i - 1) / (n - 1) * w end
+	local function Y(v) return hi > lo and 5 + (v - lo) / (hi - lo) * (h - 10) or h / 2 end
+	for i, v in ipairs({ hi, mid, lo }) do
+		local g, t, y = c.grid[i], c.labels[i], Y(v)
+		-- in der Mitte nur mit genug Platz, bei nur einem Wert reicht eine Linie
+		if i == 2 and (hi == lo or Y(hi) - y >= 14 and y - Y(lo) >= 14) or i ~= 2 and hi > lo then
+			g:ClearAllPoints()
+			g:SetPoint("BOTTOMLEFT", c.area, "BOTTOMLEFT", 0, y)
+			g:SetWidth(w)
+			g:Show()
+			t:ClearAllPoints()
+			t:SetPoint("LEFT", c.area, "BOTTOMLEFT", w + 6, y)
+			t:SetText(fmt(v))
+			t:Show()
 		end
 	end
-	if #pts < 2 then return false end
-	local span = (hi - lo) > 0 and (hi - lo) or 1
-	local function y(v) return 4 + (v - lo) / span * (h - 8) end
-	for i = 2, #pts do
-		local l = c.wlines[i - 1]
+	local k = 0
+	local function seg(x1, y1, x2, y2, alpha)
+		k = k + 1
+		local l = c.segs[k]
 		if not l then
-			l = c.area:CreateLine(nil, "OVERLAY")
+			l = c.area:CreateLine(nil, "ARTWORK")
 			l:SetThickness(2)
-			c.wlines[i - 1] = l
+			c.segs[k] = l
 		end
-		l:SetColorTexture(WORTH[1], WORTH[2], WORTH[3], 0.9)
-		l:SetStartPoint("BOTTOMLEFT", c.area, pts[i - 1].x, y(pts[i - 1].v))
-		l:SetEndPoint("BOTTOMLEFT", c.area, pts[i].x, y(pts[i].v))
+		l:SetColorTexture(col[1], col[2], col[3], alpha)
+		l:SetStartPoint("BOTTOMLEFT", c.area, x1, y1)
+		l:SetEndPoint("BOTTOMLEFT", c.area, x2, y2)
 		l:Show()
 	end
-	if not c.wlab then
-		c.wlab = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-		c.wlab:SetPoint("BOTTOMRIGHT", c.area, "TOPRIGHT", 0, 2)
+	for i = 2, n do
+		if vals[i - 1] and vals[i] then
+			local x1, y1, x2, y2 = X(i - 1), Y(vals[i - 1]), X(i), Y(vals[i])
+			if dash[i - 1] or dash[i] then
+				-- hier fehlt vermutlich etwas: gestrichelt wie im AH Verlauf
+				local m = math.max(1, math.floor(math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) / 8))
+				for j = 0, m - 1 do
+					local a, b = (j + 0.25) / m, (j + 0.75) / m
+					seg(x1 + (x2 - x1) * a, y1 + (y2 - y1) * a, x1 + (x2 - x1) * b, y1 + (y2 - y1) * b, 0.6)
+				end
+			else
+				seg(x1, y1, x2, y2, 1)
+			end
+		end
 	end
-	c.wlab:SetText(hex(WORTH) .. L.GB_ST_WORTHLINE:format(shortGold(lo), shortGold(hi)) .. "|r")
-	return true
+	-- Punkt, Strich und Zahl oben rechts: Tag unter der Maus, sonst der angeklickte, sonst heute
+	c.show = function(i)
+		local at = i or sel or n
+		c.dot:ClearAllPoints()
+		c.dot:SetPoint("CENTER", c.area, "BOTTOMLEFT", X(at), Y(vals[at]))
+		c.mark:SetShown(at ~= n or sel == n or i == n)
+		c.mark:ClearAllPoints()
+		c.mark:SetPoint("BOTTOM", c.area, "BOTTOMLEFT", X(at), 0)
+		c.mark:SetHeight(h)
+		c.now:SetText("|cff888888" .. (at == n and L.GB_TODAY or dayName(days[at].t)) .. "|r  " .. fmt(vals[at]))
+		if not i then return GameTooltip:Hide() end
+		GameTooltip:SetOwner(c.area, "ANCHOR_CURSOR")
+		GameTooltip:AddLine(dayName(days[i].t) .. date("%Y", days[i].t), 1, 0.82, 0)
+		GameTooltip:AddDoubleLine(c.title:GetText() or "", fmt(vals[i]), 1, 1, 1, 1, 1, 1)
+		tip(days[i])
+		if dash[i] then GameTooltip:AddLine(L.GB_GAP, 0.6, 0.6, 0.6, true) end
+		GameTooltip:AddLine(L.GB_ST_CLICKDAY, 0.5, 0.8, 1)
+		GameTooltip:Show()
+	end
+	c.show()
+	local function near()
+		local x = GetCursorPosition() / c.area:GetEffectiveScale() - (c.area:GetLeft() or 0)
+		local i = math.max(1, math.min(n, math.floor(x / w * (n - 1) + 1.5)))
+		while i < n and not vals[i] do i = i + 1 end
+		return i
+	end
+	c.pick = function(i)
+		state.statDay = state.statDay ~= days[i].key and days[i].key or nil
+		G.Refresh()
+	end
+	local function enter()
+		local at
+		c.area:SetScript("OnUpdate", function()
+			local i = near()
+			if i ~= at then at = i c.show(i) end
+		end)
+	end
+	c.area:SetScript("OnEnter", enter)
+	-- nach einem Klick wird neu gezeichnet, die Maus steht aber noch drauf
+	if c.area:IsMouseOver() then enter() end
+	c.area:SetScript("OnLeave", function(self) self:SetScript("OnUpdate", nil) c.show() end)
+	c.area:SetScript("OnClick", function() c.pick(near()) end)
+	for j = 0, 4 do
+		local i = 1 + math.floor((n - 1) * j / 4 + 0.5)
+		local f = c.dates[j + 1]
+		if not f then
+			f = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+			c.dates[j + 1] = f
+		end
+		f:ClearAllPoints()
+		f:SetPoint(j == 0 and "TOPLEFT" or j == 4 and "TOPRIGHT" or "TOP", c.area, "BOTTOMLEFT", X(i), -4)
+		f:SetText(date(n > 300 and "%d.%m.%y" or "%d.%m.", days[i].t))
+		f:Show()
+	end
 end
 -- Zusammenfassung fuer einen Tag oder den ganzen Zeitraum
 local function summary(entries, keys)
 	local r = { gIn = 0, gOut = 0, iIn = 0, iOut = 0, cats = {}, pin = {}, pout = {} }
 	for _, c in ipairs(CATS) do r.cats[c] = { key = c, inN = 0, outN = 0 } end
 	for _, d in ipairs(entries) do
-		local e, dir = d.e, KIND[d.e.k]
-		if (dir == "in" or dir == "out") and keys[date("%Y-%m-%d", e.t or 0)] then
+		local e, dir = d.e, flow(d.e)
+		if dir and keys[date("%Y-%m-%d", e.t or 0)] then
 			local n, who = e.c or 0, e.n or "?"
 			local pl = dir == "in" and r.pin or r.pout
 			pl[who] = pl[who] or { name = who, g = 0, i = 0 }
@@ -1087,6 +1173,9 @@ local function summary(entries, keys)
 			end
 		end
 	end
+	for day, o in pairs(oldDays()) do
+		if keys[day] then for _, f in ipairs({ "gIn", "gOut", "iIn", "iOut" }) do r[f] = r[f] + o[f] end end
+	end
 	return r
 end
 local function topList(t, field)
@@ -1097,47 +1186,48 @@ local function topList(t, field)
 	return out
 end
 local function drawStats(entries)
-	local range = state.statRange or 30
 	local sc = state.statCat
 	local list = dayStats(entries)
 	local byKey = {}
 	for _, d in ipairs(list) do byKey[d.key] = d end
-	local days = rangeDays(range, byKey)
+	-- "Alle" gibt es erst, wenn mehr als 90 Tage da sind
+	local total = list[#list] and math.floor((time() - list[#list].t) / 86400) + 2 or 0
+	local range = state.statRange or 30
+	if range == "all" and total <= 90 then range = 90 end
+	local num = range == "all" and total or range
+	local days = rangeDays(num, byKey)
+	while range == "all" and #days > 2 and days[1].key < list[#list].key do table.remove(days, 1) end
 	local ch = math.max(80, ((statL:GetHeight() or 300) - 54) / 2)
 	chartGold:SetHeight(ch)
 	chartItems:SetHeight(ch)
-	for n, b in pairs(rangeBtns) do
-		b:SetText(L.GB_ST_RANGE:format(n))
+	local x = -8
+	for i = #RANGES, 1, -1 do
+		local n = RANGES[i]
+		local b = rangeBtns[n]
+		b:SetShown(n ~= "all" or total > 90)
+		if n ~= "all" or total > 90 then
+			b:ClearAllPoints()
+			b:SetPoint("TOPRIGHT", x, -6)
+			x = x - 70
+		end
+		b:SetText(n == "all" and L.GB_ST_ALL or L.GB_ST_RANGE:format(n))
 		b:SetActive(n == range)
 	end
-	-- Gold
-	chartGold.title:SetText(L.GB_ST_GOLDCHART)
-	chartGold.legend:SetText(hex(GREEN) .. L.GB_IN .. "|r   " .. hex(RED) .. L.GB_OUT .. "|r")
+	-- Farbe passend zum Aussehen (Classic, ElvUI, OneForAll)
+	local lineCol, markCol = G.LineColor()
+	for _, c in ipairs({ chartGold, chartItems }) do c.mark:SetColorTexture(markCol[1], markCol[2], markCol[3], 0.6) end
 	local wd = GB.WorthDays and GB.WorthDays(viewGuild())
-	drawChart(chartGold, days, function(d) return { { GREEN, d.gIn, 0 }, { RED, 0, d.gOut } } end, shortGold, function(d)
+	chartGold.title:SetText(L.GB_ST_GOLDCHART)
+	local vals, dash = curve(days, true)
+	drawChart(chartGold, days, vals, dash, lineCol, goldText, function(d)
 		GameTooltip:AddDoubleLine(L.GB_IN, GB.Money(d.gIn), 0.25, 0.85, 0.35, 1, 1, 1)
 		GameTooltip:AddDoubleLine(L.GB_OUT, GB.Money(d.gOut), 0.95, 0.3, 0.3, 1, 1, 1)
-		if wd and wd[d.key] then GameTooltip:AddDoubleLine(L.GB_WORTH, GB.Money(wd[d.key]), WORTH[1], WORTH[2], WORTH[3], 1, 1, 1) end
+		if wd and wd[d.key] then GameTooltip:AddDoubleLine(L.GB_WORTH, GB.Money(wd[d.key]), 0.45, 0.75, 1, 1, 1, 1) end
 	end)
-	if drawWorth(chartGold, days, wd) then
-		chartGold.legend:SetText(hex(GREEN) .. L.GB_IN .. "|r   " .. hex(RED) .. L.GB_OUT .. "|r   " .. hex(WORTH) .. L.GB_WORTH .. "|r")
-	end
-	-- Items, nach Art gestapelt
+	-- Items, alle oder nur die rechts angeklickte Art
 	chartItems.title:SetText(sc and (L.GB_ST_ITEMCHART .. ": " .. L["GB_CAT_" .. sc]) or L.GB_ST_ITEMCHART)
-	local leg, seen = {}, {}
-	for _, d in ipairs(days) do for c in pairs(d.cat) do seen[c] = true end end
-	for _, c in ipairs(CATS) do
-		if (not sc and seen[c]) or sc == c then leg[#leg + 1] = swatch(CAT_COL[c]) .. " " .. L["GB_CAT_" .. c] end
-	end
-	chartItems.legend:SetText(table.concat(leg, "  "))
-	drawChart(chartItems, days, function(d)
-		local p = {}
-		for _, c in ipairs(CATS) do
-			local x = d.cat[c]
-			if x and (not sc or sc == c) then p[#p + 1] = { CAT_COL[c], x.inN, x.outN } end
-		end
-		return p
-	end, tostring, function(d)
+	vals, dash = curve(days, false, sc)
+	drawChart(chartItems, days, vals, dash, sc and CAT_COL[sc] or lineCol, tostring, function(d)
 		local any = false
 		for _, c in ipairs(CATS) do
 			local x = d.cat[c]
@@ -1146,6 +1236,10 @@ local function drawStats(entries)
 				local col = CAT_COL[c]
 				GameTooltip:AddDoubleLine(L["GB_CAT_" .. c], "|cff40ff40+" .. x.inN .. "|r  |cffff5a5a-" .. x.outN .. "|r", col[1], col[2], col[3], 1, 1, 1)
 			end
+		end
+		if not any and not sc and d.iIn + d.iOut > 0 then
+			any = true
+			GameTooltip:AddDoubleLine(L.GB_ST_ITEMS, "|cff40ff40+" .. d.iIn .. "|r  |cffff5a5a-" .. d.iOut .. "|r", 1, 1, 1, 1, 1, 1)
 		end
 		if not any then GameTooltip:AddLine(L.GB_ST_NOTHING, 0.6, 0.6, 0.6) end
 	end)
@@ -1161,7 +1255,7 @@ local function drawStats(entries)
 		add({ head = dayName(t) .. date("%Y", t) })
 		add({ text = L.GB_ST_BACKRANGE, link = true, click = function() state.statDay = nil end })
 	else
-		add({ head = L.GB_ST_PERIOD:format(range) })
+		add({ head = range == "all" and L.GB_ST_ALLTIME or L.GB_ST_PERIOD:format(num) })
 	end
 	add({ text = L.GB_ST_GOLD .. " " .. L.GB_IN, right = GB.Money(sm.gIn), col = GREEN })
 	add({ text = L.GB_ST_GOLD .. " " .. L.GB_OUT, right = GB.Money(sm.gOut), col = RED })
@@ -1182,7 +1276,8 @@ local function drawStats(entries)
 	local function people(title, t, rest)
 		local g, it = topList(t, "g"), topList(t, "i")
 		if #g + #it == 0 then return end
-		add({ head = title })
+		-- Namen gibt es nur fuer die letzten 90 Tage
+		add({ head = title, sub = range == "all" and not state.statDay and L.GB_ST_PERIOD:format(90) or nil })
 		for _, p in ipairs(g) do add({ text = p.name, right = GB.Money(p.g), click = function() state.histMode, state.histFilter = "gold", p.name:lower() end }) end
 		for _, p in ipairs(it) do add({ text = p.name, right = p.i .. " " .. L.GB_ST_ITEMS, click = function() state.histMode, state.histFilter = "items", p.name:lower() end }) end
 	end
@@ -1485,7 +1580,7 @@ page:SetScript("OnSizeChanged", function() if page:IsShown() then draw() end end
 function GB.TourParts()
 	return { page = page, listTabs = listTabs, listItems = listItems, searchBox = searchBox, fltBtn = fltBtn, fmenu = fmenu,
 		markBtn = markBtn, logBtns = logBtns, modeBtns = modeBtns, backBtn = backBtn, exportBtn = exportBtn,
-		listLog = listLog, listStats = listStats, rangeBtns = rangeBtns, syncBtn = syncBtn, helpBtn = helpBtn,
+		listLog = listLog, listStats = listStats, rangeBtns = rangeBtns, charts = { chartGold, chartItems }, syncBtn = syncBtn, helpBtn = helpBtn,
 		histBox = histBox, state = state, listFlt = listFlt }
 end
 G.AddModule({

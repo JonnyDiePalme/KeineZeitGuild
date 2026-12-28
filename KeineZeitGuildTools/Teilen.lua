@@ -342,8 +342,8 @@ local function rowsFrom(entries)
 	return rows
 end
 local function setRows(entries)
-	st.rows, st.sel = rowsFrom(entries), {}
-	for _, r in ipairs(st.rows) do st.sel[r.key] = true end
+	st.entries, st.rows, st.sel = entries, rowsFrom(entries), {}
+	for _, r in ipairs(st.rows) do st.sel[r.key] = not r.off or nil end
 end
 local function shown()
 	local o = {}
@@ -377,7 +377,10 @@ draw = function()
 	tabs.export:SetText(L.SH_SHARE)
 	tabs.import:SetText(L.SH_IMPORT)
 	tabs.char:SetText(L.SH_TAB_CHAR)
-	for k, b in pairs(tabs) do b:SetActive(k == m) end
+	for k, b in pairs(tabs) do
+		b:SetActive(k == m)
+		b:SetShown(k ~= "char" or def.fromChar ~= nil)
+	end
 	pasteBg:SetShown(m == "import")
 	pasteBtn:SetShown(m == "import")
 	if not paste:HasFocus() then pasteBtn:SetText(L.SH_PASTE) end
@@ -412,7 +415,7 @@ draw = function()
 		row.hasIcon = r.icon ~= nil
 		if r.icon then row.icon:SetTexture(r.icon) end
 		local box = st.sel[r.key] and "|TInterface\\Buttons\\UI-CheckBox-Check:16:16|t " or "|TInterface\\Buttons\\UI-CheckBox-Up:16:16|t "
-		row.text:SetText(box .. (r.text or ""))
+		row.text:SetText((r.off and "" or box) .. (r.text or ""))
 		row.text:SetTextColor(1, 1, 1)
 		row.right:SetText((r.right or "") .. (r.group and ("  |cff808080" .. r.group .. "|r") or ""))
 		row.right:SetTextColor(0.85, 0.85, 0.85)
@@ -423,7 +426,7 @@ draw = function()
 			row.sub:SetText(d == "same" and L.SH_SAME or ("|cffff9933" .. L.SH_MINE:format(d) .. "|r"))
 		end
 		row:SetScript("OnClick", function()
-			st.sel[r.key] = not st.sel[r.key] or nil
+			st.sel[r.key] = not r.off and not st.sel[r.key] or nil
 			draw()
 		end)
 		row:SetScript("OnEnter", function(self)
@@ -439,7 +442,7 @@ draw = function()
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	end)
-	if not imp and not out:HasFocus() then out:SetText(def.tag .. "1:" .. (ser(chosen()) or "{}")) end
+	if not imp and not out:HasFocus() then out:SetText(def.tag .. "1:" .. (ser(def.pack and def.pack(chosen()) or chosen()) or "{}")) end
 end
 Share.Refresh = function() draw() end
 search:HookScript("OnTextChanged", function(self)
@@ -448,7 +451,7 @@ search:HookScript("OnTextChanged", function(self)
 	draw()
 end)
 local function setAll(on)
-	for _, r in ipairs(shown()) do st.sel[r.key] = on or nil end
+	for _, r in ipairs(shown()) do st.sel[r.key] = on and not r.off or nil end
 	draw()
 end
 allOn:SetScript("OnClick", function() setAll(true) end)
@@ -473,6 +476,8 @@ paste:HookScript("OnTextChanged", function(self)
 	local text = (self:GetText() or ""):gsub("%s+$", ""):gsub("^%s+", "")
 	local body = text:match("^" .. def.tag .. "1:(.*)$")
 	local data = body and deser(body)
+	-- eigene Pruefung vom Tool: gibt die Eintraege zurueck oder nil, wenn etwas nicht stimmt
+	if def.open and data ~= nil then data = def.open(data) end
 	st.bad = text ~= "" and type(data) ~= "table"
 	setRows(type(data) == "table" and data or {})
 	draw()
@@ -495,8 +500,10 @@ local function take(over)
 	for _, r in ipairs(st.rows) do
 		if st.sel[r.key] and (over or not diffOf(r)) then list2[#list2 + 1] = r.entry end
 	end
-	local ok, n = pcall(def.apply, list2, over)
-	print(G.CHAT_BASE .. L.SH_DONE:format(ok and n or 0))
+	local ok, n, msg = pcall(def.apply, list2, over)
+	print(G.CHAT_BASE .. (ok and msg or L.SH_DONE:format(ok and n or 0)))
+	-- false: noch nicht moeglich, Fenster offen lassen
+	if ok and n == false then return end
 	win:Hide()
 	G.Changed()
 end
@@ -517,7 +524,18 @@ takeBtn:SetScript("OnClick", function()
 end)
 G.OnChange(function() if win:IsShown() then draw() end end)
 
--- d: { tag, name(), entries(), rowOf(e), diff(e), apply(list, over), fromChar(data) }
+-- nachgeladene Item Namen in die Liste holen, die Haken bleiben
+if G.OnItemNames then
+	G.OnItemNames(function()
+		if not win:IsShown() or not def then return end
+		local sel = st.sel
+		setRows(st.entries)
+		st.sel = sel
+		draw()
+	end)
+end
+
+-- d: { tag, name(), entries(), rowOf(e), diff(e), apply(list, over), fromChar(data) }, dazu wenn der Text anders aufgebaut ist: open(data), pack(list)
 function Share.Open(d, mode)
 	def = d
 	st.mode, st.f, st.search, st.bad, st.char = mode, "all", nil, nil, nil
@@ -538,6 +556,8 @@ function Share.Open(d, mode)
 	if mode == "import" then paste:SetFocus() end
 end
 function Share.Hide() win:Hide() end
+-- Teile vom Fenster fuer den Test Harness
+Share.Parts = { win = win, paste = paste, out = out, take = takeBtn, count = count, rows = function() return st.rows, st.sel end }
 for k, b in pairs(tabs) do
 	b:SetScript("OnClick", function() if def then Share.Open(def, k) end end)
 end

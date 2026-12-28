@@ -1026,7 +1026,7 @@ local function drawPlaner()
 	raidHead:SetText(L.CP_RAID_TIP)
 	raidNote:SetText(L.CP_RAID_OTHER)
 	for _, c in ipairs(raidChecks) do
-		local n = G.Call("GetSpellInfo", c.rb.spell)
+		local n = G.Call("C_Spell.GetSpellName", c.rb.spell) or G.Call("GetSpellInfo", c.rb.spell)
 		c.text:SetText(type(n) == "string" and n or c.rb.name)
 		c:SetChecked(not cp.raidOff[c.rb.key])
 	end

@@ -2,6 +2,8 @@
 
 **The guild addon of Keine Zeit for WoW Forever.** One window, several parts: professions, members, guild bank and tools. Runs on its own or inside OneForAll.
 
+> Idea and concept by me, code written with the help of AI.
+
 New here? Every part has a tour: the arrow button below the **?** at the top right shows everything step by step with made up demo data.
 
 ## Parts
@@ -15,6 +17,8 @@ New here? Every part has a tour: the arrow button below the **?** at the top rig
 - **Materials and cost**: what you need, what you have in bags, bank and guild bank, with auction house prices from Auctionator, Auctioneer or TSM
 - **Specializations**: weaponsmith and its masters, armorsmith, dragonscale, elemental, tribal, gnomish and goblin engineering, with their recipes
 - **Shopping list**: one list for all your chars. Adds up materials, works out whether buying or crafting is cheaper, takes what is missing from bank and mail, buys at the vendor, sends parts to the alt who crafts them and the result back, and makes an Auctionator list
+- **Plan your shopping**: shows the cheapest way and the best day to buy, with one Auctionator list per day. Lists from our website can be imported
+- **AH price history**: 3 to 30 days with a forecast, the same for the whole guild
 - **Trainers**: recipes from a trainer show which trainer teaches them and where, one click marks him on the map. Learned as soon as someone in the guild opens the trainer window
 - **Cooldowns**: who has a profession cooldown ready, with reminders
 - **Members**: all guild members with their professions, alts listed under their main
@@ -22,7 +26,7 @@ New here? Every part has a tour: the arrow button below the **?** at the top rig
 - **Sync**: data is shared through the guild channel by itself, also for players who are offline
 
 ## Guild bank
-- Stock, gold and history with charts for everyone with the addon, anywhere
+- Stock with subcategories, gold and history with curves for everyone with the addon, anywhere
 - Officers can keep tabs for officers only
 - Mark items, they glow at the guild bank. Item tooltips show how many are in the guild bank
 
@@ -31,7 +35,7 @@ Each tool can be switched on and off on its own.
 - **Raid Consumables**: plan flasks, elixirs, food, scrolls and weapon buffs per spec with the stacking rules of WowSims Forever. On screen box with time left, click uses the item. Sets can be exchanged with WowSims (JSON export and import)
 - **Consumables**: supply per spec, what you carry, what is missing. Crafting view with mats, costs and crafters, shopping list window, mats into the trade window with one click, list to Auctionator Counts your alts (bags, bank, mail), alternatives per entry (only the cheapest is bought) and vendor prices.
 - **Raid buffs**: missing buffs before the pull (click asks in raid chat), debuffs on the boss in combat
-- **Loot Rules**: need, greed or pass automatically per item, sell at the next vendor or delete with a button, groups, keep amounts, share lists as text, own list per char
+- **Loot Rules**: need, greed or pass automatically per item, sell at the next vendor or delete with a button, groups, conditions for whole kinds of items, keep amounts, share lists as text, own list per char
 - **Ready check**: a small window shows what you are still missing and what runs out soon
 - **Import Export**: share settings of Consumables, Raid Consumables and Raid buffs, or take them from another char
 - **Backups**: your tools settings are saved once a day for 30 days and can be restored per tool

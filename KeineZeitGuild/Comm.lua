@@ -27,6 +27,8 @@ NS.from36 = function(s) return tonumber(s or "", 36) or 0 end
 local queue, running, fails = {}, false, 0
 -- Anzeige "Abgleich laeuft": etwas in der Schlange oder gerade etwas angekommen
 local lastAct = -100
+-- wie viele Stuecke noch warten
+function NS.CommQueue() return #queue end
 function NS.CommBusy() return #queue > 0 or GetTime() - lastAct < 2 end
 local busyShown = false
 local function busyCheck()

@@ -369,12 +369,31 @@ function NS.ShopDemoRecipe()
 	return best
 end
 
+-- Einkauf planen (Planen.lua): week = rechnen mit dem Preis, der in den naechsten Tagen wohl kommt,
+-- guild = jemand aus der Gilde darf herstellen. Ab 0.5 Prozent guenstiger, wie auf der Webseite. nil = wie immer
+local planOpt
+local function planPrice(id)
+	local p, _, _, vend = NS.Price(id)
+	if p and not vend and planOpt and planOpt.week then
+		local h = NS.HistInfo(id)
+		if h and h.goal then return math.min(p, h.goal) end
+	end
+	return p
+end
+local function guildOption(id)
+	if not (planOpt and planOpt.guild) then return nil end
+	local rid, line, n = NS.RecipeFor(id)
+	if not rid or (n or 0) == 0 or NS.IsBoP(rid) then return nil end
+	local mats, _, qMin = NS.RecipeMats(rid)
+	if #mats == 0 then return nil end
+	return { rid = rid, line = line, yield = math.max(1, tonumber(qMin) or 1), mats = mats }
+end
 local function unitCost(id, depth, seen)
 	local hit = costCache[id]
 	if hit ~= nil then return hit or nil end
-	local best = NS.Price(id)
+	local best = planPrice(id)
 	if depth < MAXDEPTH and not seen[id] then
-		local opt = makeOption(id)
+		local opt = makeOption(id) or guildOption(id)
 		if opt then
 			seen[id] = true
 			local sum, ok = 0, true
@@ -384,11 +403,26 @@ local function unitCost(id, depth, seen)
 				sum = sum + c * m.count
 			end
 			seen[id] = nil
-			if ok and (not best or sum / opt.yield < best) then best = sum / opt.yield end
+			if ok and (not best or sum / opt.yield < best * (planOpt and 0.995 or 1)) then best = sum / opt.yield end
 		end
 	end
 	costCache[id] = best or false
 	return best
+end
+
+-- lohnt es sich, diese Menge von der Gilde herstellen zu lassen (nur beim Planen)
+local function guildCheaper(id, n, depth, seen)
+	local o = guildOption(id)
+	if not o then return false end
+	local sum = 0
+	seen[id] = true
+	for _, m in ipairs(o.mats) do
+		local c = unitCost(m.id, depth + 1, seen)
+		sum = c and sum and sum + c * m.count * math.ceil(n / o.yield) or nil
+	end
+	seen[id] = nil
+	local p = planPrice(id)
+	return sum ~= nil and (not p or sum < p * n * 0.995)
 end
 
 -- nur ein Teil (fuer Auctionator): "rec" nur Rezepte, "cons" nur Consumables, nil alles
@@ -500,7 +534,8 @@ local function plan()
 		t.opt = opt or t.opt
 		-- kann es kein eigener Char, aber jemand aus der Gilde: nur wenn selbst gewaehlt "herstellen lassen".
 		-- Dann kommen seine Zutaten auf den Zettel, was ich ihm gebe, merkt sich der Zettel (wie bei Consumables)
-		if not opt and depth < MAXDEPTH and not seen[id] and NS.db.matMake and NS.db.matMake[id] then
+		if not opt and depth < MAXDEPTH and not seen[id]
+			and ((not planOpt and NS.db.matMake and NS.db.matMake[id]) or (planOpt and guildCheaper(id, missing, depth, seen))) then
 			local rid = NS.RecipeFor and NS.RecipeFor(id)
 			local gm, _, qMin
 			if rid then gm, _, qMin = NS.RecipeMats(rid) end
@@ -527,7 +562,8 @@ local function plan()
 		end
 		local make = false
 		if opt then
-			local mode = modes[id]
+			-- beim Planen zaehlt nur der Preis, nicht was auf dem Zettel fest gewaehlt ist
+			local mode = not planOpt and modes[id]
 			if mode == "make" then
 				make = true
 			elseif mode ~= "buy" then
@@ -556,8 +592,8 @@ local function plan()
 						mk = mk + c * rest
 					end
 				end
-				local price = t.price
-				if ok then make = not price or mk < price * missing else make = not price end
+				local price = planPrice(id)
+				if ok then make = not price or mk < price * missing * (planOpt and 0.995 or 1) else make = not price end
 				t.costMake, t.costBuy = ok and mk or nil, price and price * missing or nil
 			end
 		end
@@ -631,8 +667,21 @@ local function plan()
 			noTw = #ownMakers(x.e.rid, line) > 0
 		end
 		curFor = "r" .. x.e.rid
-		for _, m in ipairs(mats or {}) do
-			if crafts > 0 then add(m.id, m.count * crafts, 1, {}, noTw, "rec") end
+		-- beim Planen darf auch das fertige Item gekauft werden, ausser ein Hersteller hat schon Mats dafuer.
+		-- Der Bestand ist oben schon abgezogen, darum gilt er hier als verbraucht
+		local given = curGc and NS.db.shopGiven and next(NS.db.shopGiven[curGc] or {}) ~= nil
+		if planOpt and outId and crafts > 0 and not given and planPrice(outId) then
+			local t = mat(outId, 0)
+			used[outId] = math.max(used[outId] or 0, t.bags + t.bank + t.mail)
+			add(outId, crafts * math.max(1, tonumber(qMin) or 1), 0, {}, noTw or "self", "rec")
+		else
+			if planOpt and crafts > 0 then
+				out.crafts = out.crafts or {}
+				table.insert(out.crafts, { rid = x.e.rid, id = outId, n = crafts * math.max(1, tonumber(qMin) or 1) })
+			end
+			for _, m in ipairs(mats or {}) do
+				if crafts > 0 then add(m.id, m.count * crafts, 1, {}, noTw, "rec") end
+			end
 		end
 	end
 	pullOff, curGc, curFor = false, nil, nil
@@ -657,6 +706,8 @@ local function plan()
 				local mode = NS.db.consMode and NS.db.consMode[it.id]
 				it.canMake = true
 				it.isMake = mode == "make" or (mode ~= "buy" and not it.buyCheaper)
+				-- beim Planen entscheidet add() wie bei jedem Material, was guenstiger ist
+				if planOpt then it.isMake = false end
 				-- hat der Hersteller schon Mats dafuer, bleibt es beim Herstellen, auch wenn der Preis kippt
 				if not it.isMake and mode ~= "buy" then
 					local who = NS.db.consGc and NS.db.consGc[it.id]
@@ -717,7 +768,7 @@ local function plan()
 		end
 	end
 	-- was die Twinks mir schicken sollen, fuer sie gemerkt (dort steht dann "An <mich>")
-	if NS.db and not NS.shopFake and not planOnly then
+	if NS.db and not NS.shopFake and not planOnly and not planOpt then
 		-- einmalig: alte Eintraege weg, die Twinks fuer fremde Bestellungen gemerkt hatten. Jeder Char rechnet sie neu
 		if not NS.db.pullFix1 then NS.db.shopPull, NS.db.pullFix1 = nil, true end
 		NS.db.shopPull = NS.db.shopPull or {}
@@ -762,12 +813,83 @@ local function plan()
 	return out
 end
 
+-- fuer Planen.lua: der ganze Zettel, gerechnet mit opt, dazu eine Funktion fuer den Preis pro Stueck auf dem besten Weg
+function NS.ShopCalc(opt)
+	planOpt = opt
+	local ok, p = pcall(plan)
+	local cost = {}
+	if ok then
+		for _, x in ipairs(entries()) do
+			for _, m in ipairs(NS.RecipeMats(x.e.rid) or {}) do cost[m.id] = unitCost(m.id, 1, {}) end
+		end
+		for _, it in ipairs(p.cons or {}) do cost[it.id] = unitCost(it.id, 1, {}) end
+		-- zum Anzeigen: was es fertig und was es hergestellt pro Stueck kosten wuerde
+		for id, t in pairs(p.mats) do
+			t.planBuy = planPrice(id)
+			local o = makeOption(id) or guildOption(id)
+			local sum = o and not t.vendor and 0 or nil
+			for _, m in ipairs(sum and o.mats or {}) do
+				local c = sum and unitCost(m.id, 1, { [id] = true })
+				sum = c and sum + c * m.count or nil
+			end
+			t.planMake = sum and sum / o.yield
+		end
+	end
+	planOpt = nil
+	makeCache, costCache = {}, {}
+	if not ok then
+		NS.SetError("Planen: " .. tostring(p))
+		return nil
+	end
+	return p, cost, entries()
+end
+
 ------------------------------------------------------------
 -- An Auctionator: was noch fehlt, ohne Haendler Ware
 ------------------------------------------------------------
-local function toAuctionator(sel)
+local CALLER = "KeineZeitGuildProfessions"
+function NS.AuctApi()
 	local api = Auctionator and Auctionator.API and Auctionator.API.v1
-	if not (api and api.CreateShoppingList and api.ConvertToSearchString) then
+	return api and api.CreateShoppingList and api.ConvertToSearchString and api or nil
+end
+-- Suchtext fuer ein Item, max = hoechster Preis pro Stueck in Kupfer. nil, solange der Name noch nicht geladen ist
+function NS.AuctTerm(id, n, max)
+	local name = NS.ItemName(id, "")
+	if name == "" then return nil end
+	-- ein Hauch mehr, sonst faellt beim Umrechnen in Gold genau der Hoechstpreis selbst manchmal raus
+	local ok, s = pcall(NS.AuctApi().ConvertToSearchString, CALLER, { searchString = name, isExact = true, quantity = n, maxPrice = max and max + 0.01 or nil })
+	return ok and type(s) == "string" and s or nil
+end
+-- Listen pro Tag: { { name, terms }, ... }. Ersetzt nur Listen, die wir selbst angelegt haben (db.auctLists)
+function NS.AuctLists(lists)
+	local api, LM = NS.AuctApi(), Auctionator.Shopping and Auctionator.Shopping.ListManager
+	local mine, new = NS.db.auctLists or {}, {}
+	local function exists(name) return (pcall(api.GetShoppingListItems, CALLER, name)) end
+	for _, l in ipairs(lists) do
+		-- heisst eine fremde Liste schon so, bekommt unsere eine Nummer
+		local name, i = l.name, 1
+		while i < 50 and not mine[name] and exists(name) do
+			i = i + 1
+			name = l.name .. " " .. i
+		end
+		l.name, new[name] = name, true
+	end
+	for name in pairs(mine) do
+		if not new[name] and exists(name) then
+			-- Loeschen gibt es nicht in der offiziellen API, sonst wenigstens leeren
+			if not (LM and LM.Delete and pcall(LM.Delete, LM, name)) then pcall(api.CreateShoppingList, CALLER, name, {}) end
+		end
+	end
+	NS.db.auctLists = new
+	for _, l in ipairs(lists) do
+		local ok, err = pcall(api.CreateShoppingList, CALLER, l.name, l.terms)
+		if not ok then return false, tostring(err) end
+	end
+	return true
+end
+local function toAuctionator(sel)
+	local api = NS.AuctApi()
+	if not api then
 		print(NS.CHAT_PROF .. L.SHOP_NO_AUCT)
 		return
 	end
@@ -776,22 +898,23 @@ local function toAuctionator(sel)
 	local okP, p = pcall(plan)
 	planOnly = nil
 	if not okP then return end
-	local terms = {}
+	local terms, miss = {}, 0
 	for _, id in ipairs(p.order) do
 		local t = p.mats[id]
 		if t.buy > 0 and not t.vendor then
-			local name = NS.ItemName(id, false)
-			if name then
-				local ok, s = pcall(api.ConvertToSearchString, "KeineZeitGuildProfessions", { searchString = name, isExact = true, quantity = t.buy })
-				if ok and type(s) == "string" then terms[#terms + 1] = s end
-			end
+			local s = NS.AuctTerm(id, t.buy)
+			if s then terms[#terms + 1] = s else miss = miss + 1 end
 		end
+	end
+	if miss > 0 then
+		print(NS.CHAT_PROF .. L.SHOP_AUCT_WAIT:format(miss))
+		return
 	end
 	if #terms == 0 then
 		print(NS.CHAT_PROF .. L.SHOP_NOTHING)
 		return
 	end
-	local ok, err = pcall(api.CreateShoppingList, "KeineZeitGuildProfessions", L.SHOP_LIST_NAME, terms)
+	local ok, err = pcall(api.CreateShoppingList, CALLER, L.SHOP_LIST_NAME, terms)
 	print(NS.CHAT_PROF .. (ok and L.SHOP_AUCT_DONE:format(#terms) or (L.SHOP_NO_AUCT .. " " .. tostring(err))))
 end
 
@@ -836,11 +959,12 @@ auct:SetPoint("RIGHT", close, "LEFT", -4, 0)
 -- Klick: Liste so wie der Reiter: Alles, nur Rezepte oder nur Consumables
 auct:SetScript("OnClick", function()
 	local tab = NS.db and NS.db.shopTab
+	if tab == "plan" then NS.Planen.Auct() return end
 	toAuctionator({ rec = tab ~= "cons", cons = tab ~= "rec" })
 end)
 auct:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_TOP")
-	GameTooltip:AddLine(L.SHOP_AUCT_TIP, 1, 1, 1, true)
+	GameTooltip:AddLine(NS.db and NS.db.shopTab == "plan" and L.PLAN_AUCT_TIP or L.SHOP_AUCT_TIP, 1, 1, 1, true)
 	GameTooltip:Show()
 end)
 auct:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -852,7 +976,7 @@ grip:SetScript("OnMouseDown", function() shop:StartSizing("BOTTOMRIGHT") end)
 grip:SetScript("OnMouseUp", savePos)
 -- Reiter: Alles, Rezepte, Consumables. Sie zeigen nur einen Teil, gerechnet wird immer alles zusammen
 local tabBtns = {}
-for i, key in ipairs({ "all", "rec", "cons" }) do
+for i, key in ipairs({ "all", "rec", "cons", "plan" }) do
 	local b = NS.MakeToggle(shop, 96, 18)
 	b:SetPoint("TOPLEFT", 8 + (i - 1) * 100, -28)
 	b.key = key
@@ -1996,7 +2120,7 @@ local function sendNow(who, list, ret, after, prep)
 		return stop()
 	end
 	if not ClickSendMailItemButton then
-		print(NS.CHAT_PROF .. "ClickSendMailItemButton fehlt im Spiel, Anhängen geht so nicht.")
+		print(NS.CHAT_PROF .. L.SHOP_SEND_NOAPI)
 		return stop()
 	end
 	-- normales Briefkasten Fenster: auf Senden wechseln, dort landen die Anhaenge
@@ -2343,7 +2467,7 @@ local function sendClick(who, ret, mailDone)
 	local list, dbg = allWants(who)
 	if #list == 0 then
 		-- mit Angaben, was gesucht wurde (hilft beim Testen)
-		print(NS.CHAT_PROF .. L.SHOP_SEND_NONE .. " |cff808080(" .. tostring(who) .. ": " .. (dbg ~= "" and dbg or "nichts gesucht") .. ")|r")
+		print(NS.CHAT_PROF .. L.SHOP_SEND_NONE .. " |cff808080(" .. tostring(who) .. ": " .. (dbg ~= "" and dbg or L.SHOP_SEND_NOWANT) .. ")|r")
 		return
 	end
 	local n = math.min(#list, MAXATT)
@@ -2699,8 +2823,17 @@ draw = function()
 	local ents = entries()
 	local p = plan()
 	local tab = NS.db and NS.db.shopTab or "all"
-	local TAB_TEXT = { all = L.SHOP_TAB_ALL, rec = L.SHOP_TAB_REC, cons = L.SHOP_TAB_CONS }
-	for _, b in ipairs(tabBtns) do
+	local TAB_TEXT = { all = L.SHOP_TAB_ALL, rec = L.SHOP_TAB_REC, cons = L.SHOP_TAB_CONS, plan = L.SHOP_TAB_PLAN }
+	-- Reiter schmaler, wenn das Fenster klein ist
+	local tabW = math.min(96, math.floor(((shop:GetWidth() or 380) - 28) / 4))
+	local onPlan = tab == "plan"
+	NS.Planen.Show(onPlan)
+	area:SetPoint("TOPLEFT", 2, onPlan and -74 or -50)
+	if onPlan then clearBtn:Hide() end
+	foot:SetPoint("RIGHT", onPlan and NS.Planen.Parts.copy or clearBtn, "LEFT", -6, 0)
+	for i, b in ipairs(tabBtns) do
+		b:SetWidth(tabW)
+		b:SetPoint("TOPLEFT", 8 + (i - 1) * (tabW + 4), -28)
 		b:SetText(TAB_TEXT[b.key])
 		b:SetActive(tab == b.key)
 	end
@@ -2857,6 +2990,7 @@ draw = function()
 			end
 		end
 	end
+	if onPlan then rows = NS.Planen.Rows() end
 	-- Gegebenes vergessen, wenn er fuer mich nichts mehr herstellt
 	GC.Tidy(p)
 	-- Geschicktes vergessen, sobald kein Rezept auf dem Zettel diesen Twink mehr braucht
@@ -3103,6 +3237,12 @@ draw = function()
 				r.text:SetText(d.text)
 			end
 			r.text:SetTextColor(1, 0.82, 0)
+			if d.right then
+				r.right:SetText(d.right)
+				r.right:SetTextColor(1, 1, 1)
+			end
+		elseif d.kind == "plan" then
+			NS.Planen.Fill(r, d)
 		elseif d.kind == "rec" then
 			local e = d.x.e
 			local name, icon, link, quality = NS.RecipeInfo(e.rid)
@@ -3481,8 +3621,11 @@ draw = function()
 				GameTooltip:Show()
 			end)
 		end
-	end, tab == "cons" and L.SHOP_EMPTY_CONS or L.SHOP_EMPTY)
-	if #ents == 0 and #p.cons == 0 then
+	end, tab == "cons" and L.SHOP_EMPTY_CONS or onPlan and #ents > 0 and L.SHOP_ALL or L.SHOP_EMPTY)
+	if onPlan then
+		foot:SetText(rows.foot or "")
+		foot2:SetText(rows.foot2 or "")
+	elseif #ents == 0 and #p.cons == 0 then
 		foot:SetText("")
 		foot2:SetText("")
 	else

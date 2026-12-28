@@ -727,10 +727,18 @@ local function deleteAll(list)
 	return true
 end
 
-local function delYes()
-	local o = LR.Opt()
-	o.confirmed = true
-	deleteAll(LR.Pending())
+-- shown: was in der Frage stand. Was waehrend der Frage dazukam, bleibt liegen und kommt mit der naechsten
+local function delYes(shown)
+	local left, list = {}, {}
+	for _, p in ipairs(shown) do left[p[3]] = (left[p[3]] or 0) + 1 end
+	for _, p in ipairs(LR.Pending()) do
+		if (left[p[3]] or 0) > 0 then
+			left[p[3]] = left[p[3]] - 1
+			list[#list + 1] = p
+		end
+	end
+	LR.Opt().confirmed = true
+	deleteAll(list)
 	G.Changed()
 end
 function LR.DeleteNow()
@@ -745,11 +753,11 @@ function LR.DeleteNow()
 		end
 	end
 	if #lines > 0 then
-		G.Ask(L.LR_CONFIRM_EXP:format(table.concat(lines, "\n"), #list), delYes)
+		G.Ask(L.LR_CONFIRM_EXP:format(table.concat(lines, "\n"), #list), function() delYes(list) end)
 		return
 	end
 	if not LR.Opt().confirmed then
-		G.Ask(L.LR_CONFIRM_DEL:format(#list), delYes)
+		G.Ask(L.LR_CONFIRM_DEL:format(#list), function() delYes(list) end)
 		return
 	end
 	deleteAll(list)

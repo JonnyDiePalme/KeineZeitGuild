@@ -116,6 +116,7 @@ local function store(e, live)
 		to = (not de) and short(e.awardedTo) or (old and old.to or nil), by = short(e.awardedBy),
 		os = e.OS and true or nil, de = de or nil, c = e.winnerClass,
 		n = old and old.n or (live and night()) or nil,
+		g = old and old.g or (not old and G.CurGuild()) or nil,   -- in welcher Gilde geholt
 	}
 	if live then noteRoster(d.e[key].n) end
 	return not old
@@ -134,6 +135,31 @@ local function nightOf(v)
 	return found
 end
 LV.NightOf = nightOf
+-- Vergaben ohne Raid (zb aus Gargul ohne Raid geholt): war am gleichen Tag genau ein Raid im Raid Check Verlauf, gehoeren
+-- sie dorthin. Dazu ein Raid Abend fuer Vergaben, deren Abend hier noch fehlt (von anderen Offizieren bekommen)
+function LV.Tidy()
+	local d = db()
+	if not d or G.demoWorld then return end
+	local has, log = {}, {}
+	for k in pairs(d.n) do has[k:sub(1, 10)] = true end
+	local rc = KeineZeitGuildToolsDB.rcheck
+	for k, lg in pairs(type(rc) == "table" and type(rc.rlog) == "table" and rc.rlog or {}) do
+		local day, zone = k:match("^(%d%d%d%d%-%d%d%-%d%d)@(.+)$")
+		if day then log[day] = log[day] == nil and { k = day .. "|" .. zone, lg = lg } or false end
+	end
+	for _, v in pairs(d.e) do
+		local day = date("%Y-%m-%d", v.t or 0)
+		local r = log[day]
+		if not v.n and not has[day] and r then v.n = r.k end
+		if v.n and not d.n[v.n] then
+			local m = {}
+			for _, sn in ipairs(r and r.k == v.n and r.lg.s or {}) do
+				for name in pairs(sn.p or {}) do m[short(name)] = true end
+			end
+			d.n[v.n] = { t = v.t, m = m }
+		end
+	end
+end
 local function nightText(k)
 	local y, m, dd, inst = k:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)|(.*)$")
 	if not y then return k end
@@ -157,10 +183,11 @@ function LV.Import(day, inst, since)
 		local t = type(e) == "table" and tonumber(e.timestamp)
 		local hit = t and (not day or date("%Y-%m-%d", t) == day) and (not since or t >= since)
 		if hit then all = all + 1 end
-		if hit and store(e, false) then
-			n = n + 1
+		if hit then
+			if store(e, false) then n = n + 1 end
+			-- der Raid gilt auch fuer Vergaben, die schon da sind, aber noch keinem Raid gehoeren
 			if inst and d then
-				local key = tostring(e.checksum or (e.itemID .. ":" .. tostring(e.awardedTo) .. ":" .. tostring(e.timestamp)))
+				local key = tostring(e.checksum or (tostring(e.itemID) .. ":" .. tostring(e.awardedTo) .. ":" .. tostring(e.timestamp)))
 				local v = d.e[key]
 				if v and not v.n then
 					v.n = date("%Y-%m-%d", t) .. "|" .. inst
@@ -289,7 +316,7 @@ impBtn:SetScript("OnClick", function(self)
 end)
 local expBtn = G.MakeButton(main, 80, 24)
 expBtn:SetPoint("LEFT", impBtn, "RIGHT", 4, 0)
-local searchBg, search = G.EditBox(main, 160, true)
+local searchBg, search = G.EditBox(main, 150, true)
 searchBg:SetPoint("TOPRIGHT", -10, -12)
 search:HookScript("OnTextChanged", function(self)
 	local t = self:GetText() or ""
@@ -331,10 +358,17 @@ foot:SetPoint("RIGHT", -10, 0)
 foot:SetJustifyH("LEFT")
 
 local function itemName(v)
-	local n = G.Call("GetItemInfo", v.i)
-	if type(n) == "string" then return n end
-	if type(v.l) == "string" then return v.l:match("%[(.-)%]") or ("#" .. v.i) end
-	return "#" .. v.i
+	return G.ItemName(v.i, type(v.l) == "string" and v.l:match("%[(.-)%]") or ("#" .. v.i))
+end
+-- Seltenheit: vom Spiel, solange das Item noch nicht geladen ist aus dem Link. nil = unbekannt
+local LINKQ = { ["9d9d9d"] = 0, ffffff = 1, ["1eff00"] = 2, ["0070dd"] = 3, a335ee = 4, ff8000 = 5 }
+local function quality(v)
+	local q = G.Call("C_Item.GetItemQualityByID", v.i)
+	if type(q) ~= "number" then q = select(3, G.Call("GetItemInfo", v.i)) end
+	if type(q) ~= "number" and type(v.l) == "string" then
+		q = tonumber(v.l:match("|cnIQ(%d)")) or LINKQ[(v.l:match("|c%x%x(%x%x%x%x%x%x)") or ""):lower()]
+	end
+	return type(q) == "number" and q or nil
 end
 local function classColor(c)
 	local cc = c and RAID_CLASS_COLORS and RAID_CLASS_COLORS[c]
@@ -351,8 +385,8 @@ local function sorted()
 		-- Seltenheit: unbekannte (noch nicht geladene) Items bleiben drin
 		local okQ = true
 		if minQ then
-			local q = select(3, G.Call("GetItemInfo", v.i))
-			if type(q) == "number" and q < minQ then okQ = false end
+			local q = quality(v)
+			if q and q < minQ then okQ = false end
 		end
 		if state.raid then
 			local nk = nightOf(v) or ""
@@ -444,6 +478,7 @@ end)
 
 local function draw()
 	if not page:IsVisible() then return end
+	LV.Tidy()
 	mAll:SetText(L.LV_ALL)
 	mPl:SetText(L.LV_PLAYERS)
 	mAll:SetActive(state.mode == "all")
@@ -504,10 +539,9 @@ local function draw()
 		local e, v = rows[i], rows[i].v
 		r.hasIcon = true
 		r.icon:SetTexture(G.Call("C_Item.GetItemIconByID", v.i) or 134400)
-		r.text:SetText(itemName(v))
-		local q = select(3, G.Call("GetItemInfo", v.i))
-		local qc = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
-		if qc then r.text:SetTextColor(qc.r, qc.g, qc.b) else r.text:SetTextColor(1, 1, 1) end
+		r.text:SetText(rows[i].name)
+		local qc = T.UI.QUALITY[quality(v) or 1]
+		if qc then r.text:SetTextColor(qc[1], qc[2], qc[3]) else r.text:SetTextColor(1, 1, 1) end
 		local kind = v.de and ("|cff808080" .. L.LV_DE .. "|r") or (v.os and ("|cffffd100" .. L.LV_OS .. "|r") or ("|cff40ff40" .. L.LV_MS .. "|r"))
 		local cr, cg, cb = classColor(v.c)
 		local who = (v.de and not v.to) and "" or (v.to or "?")
@@ -544,11 +578,20 @@ function X.nights()
 	table.sort(keys, function(a, b) return a > b end)
 	return keys
 end
-function X.insts()
+-- all: dazu Raids aus dem Raid Check Verlauf und Onyxia, damit man auch holen kann, was hier noch nie drin war
+function X.insts(all)
 	local seen, out = {}, {}
-	for _, k in ipairs(X.nights()) do
-		local inst = k:match("|(.*)$")
-		if inst and inst ~= "?" and not seen[inst] then seen[inst] = true out[#out + 1] = inst end
+	local function add(inst)
+		if type(inst) == "string" and inst ~= "" and inst ~= "?" and not seen[inst] then seen[inst] = true out[#out + 1] = inst end
+	end
+	for _, k in ipairs(X.nights()) do add(k:match("|(.*)$")) end
+	if all then
+		local rc = KeineZeitGuildToolsDB and KeineZeitGuildToolsDB.rcheck
+		local keys = {}
+		for k in pairs(type(rc) == "table" and type(rc.rlog) == "table" and rc.rlog or {}) do keys[#keys + 1] = k end
+		table.sort(keys, function(a, b) return a > b end)
+		for _, k in ipairs(keys) do add(k:match("@(.+)$")) end
+		add(G.Call("GetRealZoneText", 249))
 	end
 	return out
 end
@@ -585,7 +628,7 @@ function LV.ImportMenu(anchor)
 		end },
 		{ text = L.LV_I_ASK, fn = function()
 			local m = { { head = true, text = L.LV_I_RAID }, { text = L.LV_R_ALL, fn = function() X.pickDay(anchor, "") end } }
-			for _, inst in ipairs(X.insts()) do m[#m + 1] = { text = inst, fn = function() X.pickDay(anchor, inst) end } end
+			for _, inst in ipairs(X.insts(true)) do m[#m + 1] = { text = inst, fn = function() X.pickDay(anchor, inst) end } end
 			T.Share.Menu(m, anchor)
 		end },
 	}, anchor)
@@ -599,7 +642,7 @@ function X.pickRaid(anchor, day)
 	local m = { { head = true, text = L.LV_I_RAID } }
 	local cur = X.zoneNow()
 	if cur then m[#m + 1] = { text = cur, fn = function() go(cur) end } end
-	for _, inst in ipairs(X.insts()) do
+	for _, inst in ipairs(X.insts(true)) do
 		if inst ~= cur then m[#m + 1] = { text = inst, fn = function() go(inst) end } end
 	end
 	m[#m + 1] = { text = L.LV_I_NORAID, fn = function() go(nil) end }
@@ -668,11 +711,12 @@ function X.merge(key, v)
 	if not d or not v.i then return false end
 	local old = d.e[key]
 	if not old then
+		v.g = G.CurGuild()
 		d.e[key] = v
 		return true
 	end
 	if v.ed and (not old.ed or (v.ed.t or 0) > (old.ed.t or 0)) then
-		v.l = old.l
+		v.l, v.g = old.l, old.g
 		d.e[key] = v
 		return true
 	end
@@ -835,12 +879,15 @@ local function onMsg(kind, payload, sender, chan)
 			if not g then
 				g = { 0, 0 }
 				X.got[sender] = g
-				C_Timer.After(5, function()
+				-- eine Meldung am Schluss: erst wenn 10 Sekunden nichts mehr kam
+				local function fin()
+					if GetTime() - g[3] < 10 then C_Timer.After(5, fin) return end
 					X.got[sender] = nil
 					print("|cffffd100Keine Zeit:|r " .. L.LV_I_GOT:format(sender, g[1], g[2]))
-				end)
+				end
+				C_Timer.After(10, fin)
 			end
-			g[1], g[2] = g[1] + all, g[2] + n
+			g[1], g[2], g[3] = g[1] + all, g[2] + n, GetTime()
 			if n > 0 then G.Changed() end
 		end
 	elseif kind == "N" and chan == "WHISPER" then
@@ -861,6 +908,8 @@ local cev = CreateFrame("Frame")
 cev:RegisterEvent("PLAYER_LOGIN")
 cev:SetScript("OnEvent", function()
 	if G.NewComm then lcomm = G.NewComm("KeineZeitLV", onMsg, { whisper = true, officer = true }) end
+	-- auch ohne das Fenster zu oeffnen, damit der Sync die Raids kennt
+	C_Timer.After(20, LV.Tidy)
 end)
 LV.X = X
 end
@@ -868,6 +917,7 @@ LV.draw = draw
 page:SetScript("OnShow", draw)
 T.AddPage("lv", page, draw)
 G.OnChange(function() if page:IsVisible() then draw() end end)
+G.OnItemNames(function() if page:IsVisible() then draw() end end)
 
 T.Register({
 	key = "lv",

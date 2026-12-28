@@ -10,7 +10,7 @@ G.AddTexts({
 	IT_NAME = "Item Daten", IT_DESC = "Liest Item Texte aus dem Spiel für Bot und Webseite, Englisch kommt von Offizieren mit englischem Spiel",
 	IT_ON = "Sammeln: an", IT_OFF = "Sammeln: aus", IT_ON_TIP = "An: liest von selbst, was in deiner Sprache fehlt, und fragt beim Einloggen und alle 4 Stunden nach der anderen Sprache. Nie im Kampf, im Dungeon oder im Raid.",
 	IT_GET = "%s holen", IT_GET_TIP = "Fragt jetzt die Offiziere, die online sind und das Spiel in dieser Sprache haben.",
-	IT_de = "Deutsch", IT_en = "Englisch", IT_HAVE = "%d gelesen, %d fehlen noch", IT_SEEN = "Gesehene Items", IT_LIST = "Liste vom Server", IT_SEENS = "%d, dazu %d, die das Spiel kennt", IT_SWEEP = "sucht alle Items im Spiel, %d%%",
+	IT_de = "Deutsch", IT_en = "Englisch", IT_HAVE = "%d gelesen, %d fehlen noch", IT_OLD = ", %d vor dem Update gelesen", IT_SEEN = "Gesehene Items", IT_LIST = "Liste vom Server", IT_SEENS = "%d, dazu %d, die das Spiel kennt", IT_SWEEP = "sucht alle Items im Spiel, %d%%",
 	IT_NOLIST = "noch keine, gelesen werden die gesehenen Items", IT_NOW = "Gerade", IT_READ = "liest, noch %d", IT_WAIT = "Pause (Kampf oder Instanz)",
 	IT_IDLE = "nichts zu tun", IT_ASK = "fragt die Offiziere ...", IT_RUN = "%s liefert, %d bekommen", IT_NOBODY = "kein Offizier online, der auf %s spielt",
 	IT_DONE = "fertig, %d bekommen", IT_LOST = "%s antwortet nicht mehr, %d bekommen", IT_NOTHING = "auf %s fehlt nichts",
@@ -18,7 +18,7 @@ G.AddTexts({
 	IT_NAME = "Item data", IT_DESC = "Reads item texts from the game for bot and website, the other language comes from officers",
 	IT_ON = "Collect: on", IT_OFF = "Collect: off", IT_ON_TIP = "On: reads what is missing in your language by itself and asks for the other language on login and every 4 hours. Never in combat, dungeons or raids.",
 	IT_GET = "Get %s", IT_GET_TIP = "Asks the officers who are online and play in this language now.",
-	IT_de = "German", IT_en = "English", IT_HAVE = "%d read, %d missing", IT_SEEN = "Seen items", IT_LIST = "List from server", IT_SEENS = "%d, plus %d known to the game", IT_SWEEP = "looking for all items in the game, %d%%",
+	IT_de = "German", IT_en = "English", IT_HAVE = "%d read, %d missing", IT_OLD = ", %d read before the update", IT_SEEN = "Seen items", IT_LIST = "List from server", IT_SEENS = "%d, plus %d known to the game", IT_SWEEP = "looking for all items in the game, %d%%",
 	IT_NOLIST = "none yet, reading the seen items", IT_NOW = "Right now", IT_READ = "reading, %d left", IT_WAIT = "Paused (combat or instance)",
 	IT_IDLE = "nothing to do", IT_ASK = "asking the officers ...", IT_RUN = "%s is sending, got %d", IT_NOBODY = "no officer online who plays in %s",
 	IT_DONE = "done, got %d", IT_LOST = "%s stopped answering, got %d", IT_NOTHING = "nothing missing in %s",
@@ -74,12 +74,43 @@ local function serverList(lang)
 	local o = type(s) == "table" and type(s.offen) == "table" and s.offen[lang]
 	return type(o) == "table" and o or nil
 end
+-- was man auf der Webseite wirklich sieht: Items aus Gildenbank (Bestand, Verlauf) und Loot Verlauf, so wie SyncDaten.lua
+-- sie beim letzten Ausloggen abgelegt hat
+local function shown(d)
+	local out = {}
+	local function add(id) if id then out[tonumber(id)] = true end end
+	for _, f in pairs(type(d.bank) == "table" and d.bank.f or {}) do
+		for id in (f.i or ""):gmatch("(%d+):") do add(id) end
+		for _, l in ipairs(f.l or {}) do add(l:match("^%d+~%d+~%a~%d+~(%d+)~")) end
+	end
+	for _, l in pairs(type(d.loot) == "table" and d.loot.e or {}) do add(l:match("^[^~]*~%d+~(%d+)~")) end
+	return out
+end
+-- Grosses Spiel Update: die ersten drei Teile der Version sind anders (1.60.1 zu 1.60.2). Dann gelten Texte von vorher als
+-- wieder zu lesen, der alte bleibt, bis der neue da ist. Nur ein neuer Build zaehlt nicht. Einmal pro Sitzung nachgesehen
+local old = {}
+local function short(v) return tostring(v):match("^%d+%.%d+%.%d+") end
+local function outdated(lang, have)
+	if not old[lang] then
+		local o, now = {}, short((GetBuildInfo()))
+		for id, rec in pairs(have) do
+			local v = rec:match("^[^~]*~[^~]*~[^~]*~[^~]*~[^~]*~[^~]*~([^~]*)")
+			if now and short(v) ~= now then o[id] = true end
+		end
+		old[lang] = o
+	end
+	return old[lang]
+end
+-- was zu lesen ist: zuerst das von der Webseite, dann was ganz fehlt, dann was von vor dem Update ist. Dazu die Anzahl der alten
 local function want(lang)
-	local d, out = db(), {}
-	if not d then return out end
-	local have, no, now = d.items[lang], d.no[lang], time()
+	local d, out, rest = db(), {}, {}
+	if not d then return out, 0 end
+	local have, no, now, first = d.items[lang], d.no[lang], time(), shown(d)
 	local function add(id)
-		if goodId(id) and not have[id] and now - (no[id] or 0) > RETRY then out[#out + 1] = id end
+		if goodId(id) and not have[id] and now - (no[id] or 0) > RETRY then
+			local t = first[id] and out or rest
+			t[#t + 1] = id
+		end
 	end
 	local list = serverList(lang)
 	if list then
@@ -87,7 +118,17 @@ local function want(lang)
 	else
 		for id, how in pairs(d.seen) do if how == true then add(id) end end
 	end
-	return out
+	local again, n = {}, 0
+	for id in pairs(outdated(lang, have)) do
+		if goodId(id) and now - (no[id] or 0) > RETRY then
+			local t = first[id] and out or again
+			t[#t + 1], n = id, n + 1
+		end
+	end
+	for _, t in ipairs({ rest, again }) do
+		for _, id in ipairs(t) do out[#out + 1] = id end
+	end
+	return out, n
 end
 
 ------------------------------------------------------------
@@ -164,6 +205,7 @@ local function store(lang, id, name, lines)
 	d.items[lang][id] = table.concat({ name, q or 0, il or 0, st or 1, sp or 0, ic or 0,
 		tostring(v) .. "." .. tostring(b), time(), lines }, "~")
 	d.no[lang][id] = nil
+	if old[lang] then old[lang][id] = nil end
 	return true
 end
 
@@ -280,7 +322,10 @@ local function sweepStep()
 	if not quietTime() then return end
 	local f = C_Item.GetItemInfoInstant
 	for id = w.pos + 1, math.min(w.pos + STEP, SWEEP) do
-		if not d.seen[id] and goodId(id) and f(id) then d.seen[id] = 2 end
+		if not d.seen[id] and goodId(id) then
+			local ok, known = pcall(f, id)
+			if ok and known then d.seen[id] = 2 end
+		end
 	end
 	w.pos = w.pos + STEP
 end
@@ -494,8 +539,10 @@ local function draw()
 		rows[i][1]:SetText(a)
 		rows[i][2]:SetText(b)
 	end
-	line(1, L.IT_de, L.IT_HAVE:format(count(d.items.de), #want("de")))
-	line(2, L.IT_en, L.IT_HAVE:format(count(d.items.en), #want("en")))
+	for i, lang in ipairs({ "de", "en" }) do
+		local ids, n = want(lang)
+		line(i, L["IT_" .. lang], L.IT_HAVE:format(count(d.items[lang]), #ids - n) .. (n > 0 and L.IT_OLD:format(n) or ""))
+	end
 	local seen, known = 0, 0
 	for _, how in pairs(d.seen) do
 		if how == true then seen = seen + 1 else known = known + 1 end

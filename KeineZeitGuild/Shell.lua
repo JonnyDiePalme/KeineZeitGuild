@@ -26,6 +26,7 @@ local LOOK = {
 		detail = { bg = { 0.09, 0.09, 0.10, 1 }, edge = { 0.35, 0.35, 0.35, 1 } },
 		menu = { bg = { 0.08, 0.08, 0.08, 1 }, edge = { 0.35, 0.65, 1, 1 } },
 		sel = { 0.77, 0.12, 0.23, 0.35 },
+		line = { 0.35, 0.65, 1 }, mark = { 1, 0.82, 0 },
 	},
 	classic = {
 		win = { bg = { 0.11, 0.09, 0.07, 0.98 }, edge = { 0.85, 0.72, 0.45, 1 } },
@@ -34,6 +35,7 @@ local LOOK = {
 		detail = { bg = { 0.13, 0.10, 0.07, 1 }, edge = { 0.70, 0.62, 0.45, 1 } },
 		menu = { bg = { 0.10, 0.08, 0.05, 1 }, edge = { 1, 0.82, 0, 1 } },
 		sel = { 1, 0.82, 0, 0.22 },
+		line = { 1, 0.82, 0 }, mark = { 1, 1, 1 },
 	},
 	-- nachgebaut nach OneForAll: fast schwarz, braun goldene Linien, goldene Schrift
 	ofa = {
@@ -43,6 +45,7 @@ local LOOK = {
 		detail = { bg = { 0.060, 0.062, 0.074, 0.97 }, edge = { 0.55, 0.42, 0.20, 0.95 } },
 		menu = { bg = { 0.06, 0.05, 0.04, 0.98 }, edge = { 0.80, 0.60, 0.24, 0.95 } },
 		sel = { 0.90, 0.66, 0.22, 0.20 },
+		line = { 0.96, 0.78, 0.34 }, mark = { 1, 1, 1 },
 		btn = { bg = { 0.075, 0.065, 0.050, 0.98 }, edge = { 0.72, 0.50, 0.16, 0.72 }, text = { 0.96, 0.78, 0.34 },
 			dim = { 0.72, 0.60, 0.36 }, onBg = { 0.22, 0.155, 0.055, 0.98 }, onEdge = { 1, 0.80, 0.34, 1 }, onText = { 1, 0.93, 0.66 } },
 	},
@@ -68,6 +71,12 @@ end
 local function selColor()
 	local c = LOOK[NS.Theme()].sel
 	return c[1], c[2], c[3], c[4]
+end
+
+-- Farben fuer Kurven: die Linie und der Strich unter der Maus
+function NS.LineColor()
+	local l = LOOK[NS.Theme()]
+	return l.line, l.mark
 end
 
 local styled = {}

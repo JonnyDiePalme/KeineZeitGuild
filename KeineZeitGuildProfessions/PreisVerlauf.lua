@@ -74,10 +74,13 @@ end
 
 ------------------------------------------------------------
 -- Einzelne Scans mit Uhrzeit: db.gscan[Item] = "Minute:Preis;Minute:Preis:Menge;..." (Basis 36, aeltester zuerst)
--- 0 bis 7 Tage: jede Aenderung. 7 bis 14: tiefster pro 4 Stunden. 14 bis 30: tiefster pro 8 Stunden (Nacht, Tag, Abend).
+-- 0 bis 3 Tage: jede Aenderung. 3 bis 7: tiefster pro 2 Stunden. 7 bis 14: pro 4 Stunden. 14 bis 30: pro 8 Stunden (Nacht, Tag, Abend).
+-- Eigene Scans, die der Server noch nicht hat, bleiben mit Archiv bis 7 Tage genau.
 -- Danach weg, ausser das Archiv fuer die Webseite ist an (opts.histArchive, nur Offiziere sehen den Haken)
+-- Mit Archiv hat jeder eigene Scan ein drittes Feld, die Menge oder 0. Daran erkennt man ihn. Zum Server gehen beide,
+-- eigene und Preise aus der Gilde getrennt
 ------------------------------------------------------------
-local FINE, MID = 7, 14
+local FINE, HALF, MID = 3, 7, 14
 local MAXLEN = 6000 -- Zeichen pro Item, Schutz gegen Unsinn (ohne Archiv sind es im Normalfall unter 1500)
 -- Minuten zwischen Weltzeit und Uhrzeit hier
 local function zone()
@@ -105,9 +108,11 @@ function NS.HistScan(id, min, price, own)
 	NS.db.gscan = NS.db.gscan or {}
 	local s = NS.db.gscan[id]
 	if s then
-		local a, b = s:match("(%w+):(%w+)[^;]*$")
+		local a, b, c = s:match("(%w+):(%w+):?(%w*)[^;]*$")
 		local t, p = tonumber(a or "", 36), tonumber(b or "", 36)
-		if t and (min <= t or (p == price and math.floor(t / 1440) == math.floor(min / 1440))) then return end
+		-- gleicher Preis am gleichen Tag: nichts Neues. Fuers Archiv zaehlt der eigene Scan trotzdem, wenn der letzte von anderen war
+		local mine = own and NS.HistArchive() and c == ""
+		if t and (min <= t or (p == price and math.floor(t / 1440) == math.floor(min / 1440) and not mine)) then return end
 		if #s > MAXLEN and not NS.HistArchive() then return end
 	elseif not (NS.db.ghist and NS.db.ghist[id]) then
 		return -- die Obergrenze fuer Items gilt auch hier
@@ -118,19 +123,31 @@ function NS.HistScan(id, min, price, own)
 		local ok, h = false, nil
 		if type(db) == "table" and type(db.GetPriceHistory) == "function" then ok, h = pcall(db.GetPriceHistory, db, tostring(id)) end
 		local q = ok and type(h) == "table" and type(h[1]) == "table" and h[1].available
-		if type(q) == "number" and q > 0 then e = e .. ":" .. NS.to36(math.floor(q)) end
+		e = e .. ":" .. NS.to36(type(q) == "number" and q > 0 and math.floor(q) or 0)
 	end
 	NS.db.gscan[id] = s and (s .. ";" .. e) or e
 end
--- ausduennen, gibt den neuen Text (nil = nichts mehr da)
-function NS.HistThin(id, now, off, keep)
+-- bis zu dieser Minute hat der Server die eigenen Scans und die Preise der Gilde bestaetigt (schreibt das Sync Programm ins Zusatz Addon)
+local function confirmed()
+	local s = KeineZeitGuildDatenServer
+	local a = type(s) == "table" and type(s.ahpreise) == "table" and s.ahpreise or {}
+	return type(a.bis) == "number" and a.bis or 0, type(a.gilde_bis) == "number" and a.gilde_bis or 0
+end
+-- ausduennen, gibt den neuen Text (nil = nichts mehr da). Mit Archiv (keep) bleiben eigene Scans, bis der Server sie hat (bis),
+-- und Preise der Gilde auch (gbis)
+function NS.HistThin(id, now, off, keep, bis, gbis)
 	local list, out, at = NS.HistScans(id), {}, {}
 	for _, e in ipairs(list) do
 		local days = (now - e[1]) / 1440
 		local block
-		if days > DAYS and not keep then block = false
+		if days > DAYS and (not keep or e[1] <= ((e[3] and bis or not e[3] and gbis) or 0)) then block = false
+		-- steht der Tag schon im gemeinsamen Verlauf, braucht es den eigenen Scan nur fuers Archiv
+		elseif days > FINE and not keep and NS.GV and NS.GV.Covers(id, e[1]) then block = false
 		elseif days > MID then block = "c" .. math.floor((e[1] + off) / 480)
-		elseif days > FINE then block = "b" .. math.floor((e[1] + off) / 240) end
+		elseif days > HALF then block = "b" .. math.floor((e[1] + off) / 240)
+		elseif days > FINE and not (keep and e[3] and e[1] > (bis or 0)) then block = "a" .. math.floor((e[1] + off) / 120) end
+		-- eigene und fremde Werte nie mischen, sonst gilt ein fremder Preis als eigener Scan
+		if block and keep and e[3] then block = block .. "o" end
 		if block == nil then
 			out[#out + 1] = e
 		elseif block then
@@ -140,37 +157,83 @@ function NS.HistThin(id, now, off, keep)
 				at[block] = #out
 			else
 				local o = out[i]
-				local q = math.max(o[3] or 0, e[3] or 0)
+				local q = (o[3] or e[3]) and math.max(o[3] or 0, e[3] or 0) or nil
 				if e[2] < o[2] then o = e end
-				out[i] = { o[1], o[2], q > 0 and q or nil }
+				out[i] = { o[1], o[2], q }
 			end
 		end
 	end
 	if #out == 0 then return nil end
+	table.sort(out, function(x, y) return x[1] < y[1] end)
 	local t = {}
 	for i, e in ipairs(out) do t[i] = NS.to36(e[1]) .. ":" .. NS.to36(e[2]) .. (e[3] and (":" .. NS.to36(e[3])) or "") end
 	return table.concat(t, ";")
 end
-local function thinAll()
-	local g = NS.db.gscan
-	if not g then return end
-	local ids, now, off, keep, i = {}, math.floor(time() / 60), zone(), NS.HistArchive(), 1
-	for id, s in pairs(g) do
-		-- alles noch frisch: nichts zu tun
-		local first = type(s) == "string" and tonumber(s:match("^(%w+):") or "", 36)
-		if not first or now - first > FINE * 1440 then ids[#ids + 1] = id end
-	end
+-- alle Items einer Tabelle nach und nach durchgehen, damit es nicht ruckelt: fn(Item, Wert).
+-- Pro Bild hoechstens per Items und nach 4 Millisekunden ist Schluss
+local function portions(t, per, fn, done)
+	local ids, i = {}, 1
+	for id in pairs(t) do ids[#ids + 1] = id end
 	local function step()
 		if InCombatLockdown() then C_Timer.After(5, step) return end
-		for _ = 1, 40 do
+		local from = debugprofilestop and debugprofilestop() or 0
+		for _ = 1, per do
+			if debugprofilestop and debugprofilestop() - from > 4 then break end
 			local id = ids[i]
-			if not id then return end
+			if not id then
+				if done then done() end
+				return
+			end
 			i = i + 1
-			g[id] = type(g[id]) == "string" and NS.HistThin(id, now, off, keep) or nil
+			if t[id] ~= nil then fn(id, t[id]) end
 		end
 		C_Timer.After(0.05, step)
 	end
 	step()
+end
+local function thinAll(done)
+	local g = NS.db.gscan
+	if not g then return done() end
+	local now, off, keep = math.floor(time() / 60), zone(), NS.HistArchive()
+	local bis, gbis = confirmed()
+	portions(g, 8, function(id, s)
+		-- alles noch frisch: nichts zu tun
+		local first = type(s) == "string" and tonumber(s:match("^(%w+):") or "", 36)
+		if not first or now - first > FINE * 1440 then
+			g[id] = type(s) == "string" and NS.HistThin(id, now, off, keep, bis, gbis) or nil
+		end
+	end, done)
+end
+
+-- Beim Ausloggen: eigene Scans, die der Server noch nicht hat, ins Zusatz Addon legen. Von dort holt sie das Sync Programm.
+-- von = bis hierhin war beim Schreiben schon bestaetigt, bis = bis hierhin ist es vollstaendig
+-- gilde = Preise aus der Gilde, ab gvon. Die kommen oft verspaetet an, darum immer sieben Tage doppelt
+function NS.HistExport()
+	if NS.demoWorld or not NS.db or NS.Call("C_AddOns.IsAddOnLoaded", "KeineZeitGuildDaten") ~= true then return end
+	if type(KeineZeitGuildDatenDB) ~= "table" then KeineZeitGuildDatenDB = {} end
+	local d = KeineZeitGuildDatenDB
+	if not NS.HistArchive() then d.ah = nil return end
+	local von, gbis = confirmed()
+	local gvon, bis, items, gilde = math.max(0, gbis - 7 * 1440), math.floor(time() / 60) - 1, {}, {}
+	-- Preise vom letzten AH Besuch noch nicht alle eingetragen: dann ist es nur bis davor vollstaendig
+	local ah = NS.db.lastAH
+	if type(ah) == "number" and NS.db.ahChecked ~= ah then bis = math.min(bis, ah - 1) end
+	for id, s in pairs(NS.db.gscan or {}) do
+		local out, og = {}, {}
+		for a, b, c in ((type(s) == "string" and s or "") .. ";"):gmatch("(%w+):(%w+):?(%w*);") do
+			local t = tonumber(a, 36)
+			if t and t <= bis then
+				if c == "" then
+					if t > gvon then og[#og + 1] = a .. ":" .. b end
+				elseif t > von then
+					out[#out + 1] = a .. ":" .. b .. ":" .. c
+				end
+			end
+		end
+		if #out > 0 then items[id] = table.concat(out, ";") end
+		if #og > 0 then gilde[id] = table.concat(og, ";") end
+	end
+	d.ah = { v = 1, von = von, bis = bis, items = items, gvon = gvon, gilde = gilde }
 end
 
 -- guenstigste Tageszeit (Mitte vom Block zu drei Stunden) oder nil.
@@ -201,25 +264,39 @@ function NS.HistBestHour(id, med, scans)
 	return at * 3 + 1
 end
 
+-- Tagespreise der letzten 30 Tage, 30 = heute. Fertige Tage aus dem gemeinsamen Verlauf (Gemeinsam.lua) gehen vor,
+-- nachgelieferte fuellen nur Luecken. nil = gar nichts da
+local function daysOf(id)
+	local t, days = today(), {}
+	local last, v = parse(store()[id])
+	for i = 0, last and DAYS - 1 or -1 do
+		local pos = DAYS - (t - (last - i))
+		if v[i] and pos >= 1 and pos <= DAYS then days[pos] = v[i] end
+	end
+	for d, x in pairs(NS.GV and NS.GV.Days(id) or {}) do
+		local pos = DAYS - (t - d)
+		if pos >= 1 and pos <= DAYS and (x[2] or not days[pos]) then days[pos] = x[1] end
+	end
+	return next(days) and days or nil
+end
+
 -- Auswertung: days[1..30] (30 = heute, nil = kein Scan), n, Mittel (Median), tiefster und hoechster Preis, Wochentag
 function NS.HistInfo(id)
 	if not NS.db or not id then return nil end
-	local last, v = parse(store()[id])
-	if not last then return nil end
-	local t, days, sorted = today(), {}, {}
+	local days, sorted = daysOf(id), {}
+	if not days then return nil end
+	local t = today()
 	local lo, loAt, hi
-	for i = 0, DAYS - 1 do
-		local p, pos = v[i], DAYS - (t - (last - i))
-		if p and pos >= 1 and pos <= DAYS then
-			days[pos] = p
+	-- von neu nach alt: bei gleichem Preis zaehlt der neuere Tag
+	for pos = DAYS, 1, -1 do
+		local p = days[pos]
+		if p then
 			sorted[#sorted + 1] = p
-			-- von neu nach alt: bei gleichem Preis zaehlt der neuere Tag
 			if not lo or p < lo then lo, loAt = p, DAYS - pos end
 			if not hi or p > hi then hi = p end
 		end
 	end
 	local n = #sorted
-	if n == 0 then return nil end
 	table.sort(sorted)
 	local med = (n % 2 == 1) and sorted[(n + 1) / 2] or (sorted[n / 2] + sorted[n / 2 + 1]) / 2
 	local r = { days = days, n = n, med = med, lo = lo, loAt = loAt, hi = hi, first = t - DAYS }
@@ -257,9 +334,52 @@ function NS.HistInfo(id)
 			end
 		end
 	end
-	r.scans = NS.HistScans(id)
-	r.hour = NS.HistBestHour(id, med, r.scans)
+	-- fuer die Linie die eigenen genauen Scans, fuer die Uhrzeit bei allen die gleichen
+	r.scans = NS.GV and NS.GV.Scans(id, true) or NS.HistScans(id)
+	r.hour = NS.HistBestHour(id, med, NS.GV and NS.GV.Scans(id) or r.scans)
 	return r
+end
+-- guenstigster Wochentag vom ganzen Auktionshaus (0 = Sonntag), nil ohne klares Muster. Ein Tag gegen die Tage
+-- rundherum wie oben, davon der Schnitt ueber bis zu 120 Items mit genug Verlauf. Einmal pro Tag gerechnet
+local wkDay, wkBest
+function NS.HistWeekday()
+	local t = today()
+	if wkDay == t then return wkBest end
+	-- immer die gleichen Items, damit bei allen das Gleiche herauskommt. Hoechstens 240 anschauen, das dauert sonst
+	local ids, sum, cnt, seen = {}, {}, {}, 0
+	for id in pairs(store()) do ids[#ids + 1] = id end
+	table.sort(ids)
+	for k = 1, math.min(240, #ids) do
+		local v, n = daysOf(ids[k]) or {}, 0
+		for _ in pairs(v) do n = n + 1 end
+		if n >= MINWEEK then
+			seen = seen + 1
+			for i, p in pairs(v) do
+				local w = {}
+				for x = i - 3, i + 3 do if v[x] then w[#w + 1] = v[x] end end
+				if #w >= 4 then
+					table.sort(w)
+					local q = math.max(0.5, math.min(2, p / w[math.floor((#w + 1) / 2)]))
+					local d = t - DAYS + i
+					sum[d], cnt[d] = (sum[d] or 0) + q - 1, (cnt[d] or 0) + 1
+				end
+			end
+			if seen >= 120 then break end
+		end
+	end
+	local by, best = {}, nil
+	for d, s in pairs(sum) do
+		local wd = (d + 4) % 7
+		by[wd] = by[wd] or { 0, 0 }
+		by[wd][1], by[wd][2] = by[wd][1] + s / cnt[d], by[wd][2] + 1
+	end
+	wkDay, wkBest = t, nil
+	for wd = 0, 6 do
+		local b = by[wd]
+		local a = b and b[2] >= 3 and b[1] / b[2]
+		if a and a <= -0.015 and (not best or a < best) then best, wkBest = a, wd end
+	end
+	return wkBest
 end
 -- "low", "high" oder nil. Nur mit genug Tagen und einem Preis, der hoechstens 2 Tage alt ist
 function NS.HistVerdict(info, price, age)
@@ -275,19 +395,22 @@ end
 ------------------------------------------------------------
 local pending, answered = {}, {}
 local function busy() return InCombatLockdown() or (NS.InInstance and NS.InInstance()) end
-local function counts()
+-- Anzahl Werte pro Tag, fn(Liste). In Portionen gezaehlt, und weil beim Einloggen jeder Gildie fragt, gilt es 10 Minuten
+local cntT, cntDay, cnt
+local function counts(fn)
 	local t, c = today(), {}
+	if cnt and cntDay == t and GetTime() - cntT < 600 then return fn({ unpack(cnt) }) end
 	for i = 1, BACK do c[i] = 0 end
-	for _, s in pairs(store()) do
+	portions(store(), 40, function(_, s)
 		local last, v = parse(s)
-		if last then
-			for i = 1, BACK do
-				local k = last - (t - i)
-				if k >= 0 and v[k] then c[i] = c[i] + 1 end
-			end
+		for i = 1, last and BACK or 0 do
+			local k = last - (t - i)
+			if k >= 0 and v[k] then c[i] = c[i] + 1 end
 		end
-	end
-	return c
+	end, function()
+		cntT, cntDay, cnt = GetTime(), t, c
+		fn({ unpack(c) })
+	end)
 end
 local function answer(to, want)
 	local t, left = today(), MAXSEND
@@ -319,17 +442,19 @@ function NS.HistMsg(kind, payload, sender)
 		for x in b:gmatch("%w+") do theirs[#theirs + 1] = tonumber(x, 36) end
 		if #theirs ~= BACK then return end
 		-- nur Tage, von denen man deutlich mehr hat
-		for i, n in ipairs(counts()) do
-			if n > theirs[i] * 1.15 + 10 then want[#want + 1] = i end
-		end
-		if #want == 0 then return end
-		pending[sender] = true
-		C_Timer.After(2 + math.random() * 12, function()
-			if not pending[sender] then return end
-			pending[sender] = nil
-			if busy() then return end
-			answered[sender] = GetTime()
-			answer(sender, want)
+		counts(function(mine)
+			for i, n in ipairs(mine) do
+				if n > theirs[i] * 1.15 + 10 then want[#want + 1] = i end
+			end
+			if #want == 0 then return end
+			pending[sender] = true
+			C_Timer.After(2 + math.random() * 12, function()
+				if not pending[sender] then return end
+				pending[sender] = nil
+				if busy() then return end
+				answered[sender] = GetTime()
+				answer(sender, want)
+			end)
 		end)
 	elseif kind == "D" then
 		local to, d, body = payload:match("^([^~]*)~(%w+)~(.*)$")
@@ -347,9 +472,10 @@ local function ask()
 	if not NS.HistComm or not IsInGuild() or not (NS.HistOn and NS.HistOn()) then return end
 	if busy() then C_Timer.After(120, ask) return end
 	if time() - (NS.db.histAsk or 0) < 72000 then return end
-	local c = counts()
-	for i, n in ipairs(c) do c[i] = NS.to36(n) end
-	NS.HistComm.Send("H", NS.to36(today()) .. "~" .. table.concat(c, ","), "GUILD", true)
+	counts(function(c)
+		for i, n in ipairs(c) do c[i] = NS.to36(n) end
+		NS.HistComm.Send("H", NS.to36(today()) .. "~" .. table.concat(c, ","), "GUILD", true)
+	end)
 end
 
 -- Auctionator merkt sich selbst Tagespreise: leere Tage damit fuellen (nur lesen, in Portionen, einmal pro Sitzung).
@@ -386,22 +512,21 @@ end
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
-ev:SetScript("OnEvent", function()
+ev:RegisterEvent("PLAYER_LOGOUT")
+ev:SetScript("OnEvent", function(_, event)
+	if event == "PLAYER_LOGOUT" then return pcall(NS.HistExport) end
 	C_Timer.After(25, function()
 		if not NS.db then return end
 		local h, t = store(), today()
-		for id, s in pairs(h) do
+		portions(h, 10, function(id, s)
 			local last = parse(s)
-			if not last or last <= t - DAYS or last > t + 1 then
-				h[id] = nil
-			end
-		end
-		count = nil
-		pcall(thinAll)
-		-- der letzte bekannte Stand aus Preise teilen zaehlt auch als Tag
-		for id, e in pairs(NS.db.gprice or {}) do
-			if type(e) == "table" and e[1] and e[2] then NS.HistPut(id, math.floor(e[2] / 1440), e[1], true) end
-		end
+			if not last or last <= t - DAYS or last > t + 1 then h[id], count = nil, nil end
+		end, function()
+			-- der letzte bekannte Stand aus Preise teilen zaehlt auch als Tag
+			portions(NS.db.gprice or {}, 10, function(id, e)
+				if type(e) == "table" and e[1] and e[2] then NS.HistPut(id, math.floor(e[2] / 1440), e[1], true) end
+			end, function() thinAll(function() end) end)
+		end)
 	end)
 	-- zuerst die eigenen alten Tage, dann erst in der Gilde fragen
 	C_Timer.After(45, function() pcall(NS.HistFromAuctionator) end)
@@ -542,7 +667,8 @@ local function seg(n, x1, y1, x2, y2, alpha)
 		p.segs[n] = s
 	end
 	s:SetThickness(2)
-	s:SetColorTexture(0.35, 0.65, 1, alpha)
+	local col = NS.LineColor()
+	s:SetColorTexture(col[1], col[2], col[3], alpha)
 	s:SetStartPoint("BOTTOMLEFT", p, x1, y1)
 	s:SetEndPoint("BOTTOMLEFT", p, x2, y2)
 	s:Show()
@@ -566,6 +692,8 @@ fill = function(id)
 	local price, _, age = NS.Price(id)
 	local days = range()
 	-- Punkte: einzelne Scans mit Uhrzeit, an Tagen ohne solche der Tagespreis (auf die Tagesmitte)
+	local _, mc = NS.LineColor()
+	f.plot.mark:SetColorTexture(mc[1], mc[2], mc[3], 0.6)
 	local now, off = math.floor(time() / 60), zone()
 	local from = now - days * 1440
 	local pts, has = {}, {}
@@ -728,7 +856,6 @@ function NS.HistBtn(r, anchor, id, want)
 		b.line:SetHeight(1)
 		b.line:SetPoint("BOTTOMLEFT", 0, 0)
 		b.line:SetPoint("BOTTOMRIGHT", 0, 0)
-		b.line:SetColorTexture(0.35, 0.65, 1, 0.45)
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:Hide()
 			if f and f:IsShown() and f.pinned then return end
@@ -744,6 +871,8 @@ function NS.HistBtn(r, anchor, id, want)
 		end)
 	end
 	b.id = id
+	local col = NS.LineColor()
+	b.line:SetColorTexture(col[1], col[2], col[3], 0.45)
 	b:ClearAllPoints()
 	b:SetPoint("TOPLEFT", anchor, "TOPLEFT", -2, 1)
 	b:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", 2, -2)

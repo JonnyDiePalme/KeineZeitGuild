@@ -13,7 +13,7 @@ G.AddTexts({
 	RC_ED_COPYROW = "bearbeitet", RC_ED_USE_TIP = "Haken: diese bearbeitete Version gilt. Ohne Haken gilt die von WowSims.",
 	RC_SUM = "Raid: %d von %d Verzauberungen, %d Spieler komplett, %d nicht gescannt",
 	RC_NOGROUP = "Nicht im Schlachtzug: zuletzt gescannte Spieler.",
-	RC_NONE = "Noch niemand gescannt. Im Schlachtzug auf Raid scannen klicken.",
+	RC_NONE = "Noch niemand gescannt. Im Schlachtzug auf Scannen klicken.", RC_BUFF_NONE = "Niemand da. Im Schlachtzug erscheinen hier alle von selbst.",
 	RC_NOTYET = "noch nicht gescannt", RC_AGO = "vor %s", RC_ENCH = "%d/%d",
 	RC_ANY = "Nur prüfen, ob etwas drauf ist", RC_AUTO = "Automatisch (nach Talenten)",
 	RC_FOR_ONE = "Liste nur für %s", RC_FOR_ALL = "Liste für alle %s, %s", RC_TREE = "Baum %d",
@@ -49,7 +49,7 @@ G.AddTexts({
 	RC_C_HAS_FLASK = "Fläschchen drauf", RC_C_ELIXIRS = "%d Elixiere drauf", RC_GROUP_NEED = "Braucht %d (Geber im Raid: %d)",
 	RC_BUFF_NONE = "Noch keine Buffs gewählt. Oben rechts auf Buffs wählen.", RC_BUFF_AGO = "geprüft vor %s",
 	RC_LOG = "Verlauf", RC_LOG_ON = "Aufnahmen: an", RC_LOG_OFF = "Aufnahmen: aus", RC_LOG_RC = "Bereitschaftscheck", RC_LOG_INT = "Alle 10 Min", RC_LOG_EXP = "Export",
-	RC_LOG_TOP = "Aufnahmen von Buffs und Consumables pro Raid", RC_LOG_NONE = "Noch keine Aufnahmen. Oben rechts Aufnahmen an, dann kommen sie im Raid von selbst.",
+	RC_LOG_TOP = "Aufnahmen pro Raid", RC_LOG_NONE = "Noch keine Aufnahmen. Oben rechts Aufnahmen an, dann kommen sie im Raid von selbst.",
 	RC_LOG_COUNT = "%d Aufnahmen, %d Spieler", RC_LOG_W_r = "Bereitschaftscheck", RC_LOG_W_i = "10 Min", RC_LOG_W_c = "nach Kampf",
 	RC_LOG_WS_r = "Bereit", RC_LOG_WS_i = "10 Min", RC_LOG_WS_c = "Kampf", RC_LOG_WS_b = "Pull", RC_LOG_W_b = "Pull Boss",
 	RC_LOG_WIPE = "Wipe", RC_LOG_V_C = "Consumables", RC_LOG_V_B = "Raidbuffs", RC_LOG_NO = "Fehlt: %s",
@@ -87,7 +87,7 @@ G.AddTexts({
 	RC_ED_COPYROW = "edited", RC_ED_USE_TIP = "Check: this edited version applies. Without check the WowSims one applies.",
 	RC_SUM = "Raid: %d of %d enchants, %d players complete, %d not scanned",
 	RC_NOGROUP = "Not in a raid: players scanned last.",
-	RC_NONE = "Nobody scanned yet. Click Scan raid while in a group.",
+	RC_NONE = "Nobody scanned yet. Click Scan while in a raid.", RC_BUFF_NONE = "Nobody here. In a raid everyone shows up here on their own.",
 	RC_NOTYET = "not scanned yet", RC_AGO = "%s ago", RC_ENCH = "%d/%d",
 	RC_ANY = "Only check that something is on", RC_AUTO = "Automatic (by talents)",
 	RC_FOR_ONE = "List only for %s", RC_FOR_ALL = "List for all %s, %s", RC_TREE = "Tree %d",
@@ -123,7 +123,7 @@ G.AddTexts({
 	RC_C_HAS_FLASK = "Flask on", RC_C_ELIXIRS = "%d elixirs on", RC_GROUP_NEED = "Needs %d (givers in raid: %d)",
 	RC_BUFF_NONE = "No buffs picked yet. Click Pick buffs at the top right.", RC_BUFF_AGO = "checked %s ago",
 	RC_LOG = "History", RC_LOG_ON = "Recording: on", RC_LOG_OFF = "Recording: off", RC_LOG_RC = "Ready check", RC_LOG_INT = "Every 10 min", RC_LOG_EXP = "Export",
-	RC_LOG_TOP = "Snapshots of buffs and consumables per raid", RC_LOG_NONE = "No snapshots yet. Turn recording on at the top right, then they come by themselves in raids.",
+	RC_LOG_TOP = "Snapshots per raid", RC_LOG_NONE = "No snapshots yet. Turn recording on at the top right, then they come by themselves in raids.",
 	RC_LOG_COUNT = "%d snapshots, %d players", RC_LOG_W_r = "Ready check", RC_LOG_W_i = "10 min", RC_LOG_W_c = "after combat",
 	RC_LOG_WS_r = "Ready", RC_LOG_WS_i = "10 min", RC_LOG_WS_c = "Combat", RC_LOG_WS_b = "Pull", RC_LOG_W_b = "Boss pull",
 	RC_LOG_WIPE = "Wipe", RC_LOG_V_C = "Consumables", RC_LOG_V_B = "Raid buffs", RC_LOG_NO = "Missing: %s",
@@ -621,7 +621,7 @@ ev:SetScript("OnEvent", function(_, event)
 			if gear and next(gear) then
 				store(cur.name, cls, gear, tree, cur.unit)
 				-- unvollstaendig: beim naechsten Durchgang nochmals betrachten, aber nicht endlos
-				fails[cur.name] = complete and nil or (fails[cur.name] or 0) + 1
+				if complete then fails[cur.name] = nil else fails[cur.name] = (fails[cur.name] or 0) + 1 end
 				force[cur.name] = (not complete and fails[cur.name] < 3) or nil
 			end
 			if ClearInspectPlayer then pcall(ClearInspectPlayer) end
@@ -2843,7 +2843,7 @@ function RC.DrawBuffs(lst, sumText, footText)
 		end
 		r:SetScript("OnClick", nil)
 		r:SetScript("OnEnter", nil)
-	end, L.RC_NONE)
+	end, L.RC_BUFF_NONE)
 end
 end
 ------------------------------------------------------------
@@ -3192,14 +3192,14 @@ local cInt = T.UI.check(main, function(on)
 	local _, d = logs()
 	if d then d.rlogInt = on and true or false end
 end)
+local lOn = G.MakeToggle(main, 130, 20)
+lOn:SetPoint("TOPRIGHT", main, "TOPRIGHT", -12, -42)
 cInt.text:ClearAllPoints()
 cInt.text:SetPoint("RIGHT", lOn, "LEFT", -14, 0)
 cInt:SetPoint("RIGHT", cInt.text, "LEFT", -2, 0)
 cRC.text:ClearAllPoints()
 cRC.text:SetPoint("RIGHT", cInt, "LEFT", -14, 0)
 cRC:SetPoint("RIGHT", cRC.text, "LEFT", -2, 0)
-local lOn = G.MakeToggle(main, 130, 20)
-lOn:SetPoint("TOPRIGHT", main, "TOPRIGHT", -12, -42)
 lOn:SetScript("OnClick", function()
 	local _, d = logs()
 	if not d then return end

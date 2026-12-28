@@ -287,12 +287,9 @@ function C.ScanMerchant()
 	local n = G.Call("GetMerchantNumItems")
 	if not v or type(n) ~= "number" then return end
 	for i = 1, n do
-		local _, _, price, qty, avail, _, _, ext = G.Call("GetMerchantItemInfo", i)
-		local id = G.Call("GetMerchantItemID", i)
-		if type(id) ~= "number" then
-			local link = G.Call("GetMerchantItemLink", i)
-			id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
-		end
+		-- die Funktion steckt in den Berufen, dort auch fuer den neuen Client
+		local id, price, qty, avail, ext
+		if G.MerchantItem then id, price, qty, avail, ext = G.MerchantItem(i) end
 		-- nur normale Ware ohne Begrenzung (keine Abzeichen, keine begrenzten Rezepte)
 		if id and type(price) == "number" and price > 0 and not ext and (avail == -1 or avail == nil) then
 			v[id] = price / math.max(1, type(qty) == "number" and qty or 1)

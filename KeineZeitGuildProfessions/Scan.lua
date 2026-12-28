@@ -925,26 +925,61 @@ NS.AddGuildSource(function()
 	return out
 end)
 -- 1.5.0: Daten unter dem blossen Gildennamen ziehen zum Schluessel mit Realm und Fraktion um
+-- was in a fehlt, aus b nehmen
+local function fill(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then return a end
+	for k, v in pairs(b) do if a[k] == nil then a[k] = v end end
+	return a
+end
+local function newer(field)
+	return function(a, b) return (b[field] or 0) > (a[field] or 0) and b or a end
+end
+local function mergeStore(a, b)
+	a.chars = a.chars or {}
+	for n, c in pairs(b.chars or {}) do
+		local o = a.chars[n]
+		if not o or (c.updated or 0) > (o.updated or 0) then a.chars[n] = c end
+	end
+	a.blizz = fill(a.blizz or {}, b.blizz)
+	return fill(a, b)
+end
 NS.OnGuildKey(function(name, key)
 	local db = NS.db
 	if not db then return false end
 	local realm, fac = key:match("@([^@]*)@([^@]*)$")
-	NS.MoveKey(db.g, name, key)
-	NS.MoveKey(db.chanN, name, key)
-	NS.MoveKey(db.ext, name, key)
+	NS.MoveKey(db.g, name, key, mergeStore)
+	NS.MoveKey(db.chanN, name, key, newer("ts"))
+	NS.MoveKey(db.ext, name, key, newer("t"))
 	for _, my in pairs(db.myChars) do
+		-- Freigabe: war der Char unter einem der Schluessel zurueckgezogen, bleibt er es
+		local hidden = false
+		for g in pairs(my.seenIn or {}) do
+			if NS.SameGuild(g, key) and not (my.guilds and my.guilds[g]) then hidden = true end
+		end
+		for g, on in pairs(my.guilds or {}) do
+			if NS.SameGuild(g, key) and on == false then hidden = true end
+		end
 		NS.MoveKey(my.guilds, name, key)
 		NS.MoveKey(my.links, name, key)
 		NS.MoveKey(my.sent, name, key)
 		NS.MoveKey(my.seenIn, name, key)
+		if hidden then
+			my.seenIn = my.seenIn or {}
+			my.seenIn[key] = true
+			if my.guilds then my.guilds[key] = nil end
+		end
 	end
 	-- eigene Chars: nur wenn Realm und Fraktion passen oder (alte Daten) noch unbekannt sind
 	for n, c in pairs(db.chars) do
-		if db.myChars[n] and c.guild == name and (c.realm == nil or c.realm == realm) and (c.fac == nil or c.fac == fac) then
-			c.guild = key
+		if type(c.guild) == "string" and c.guild ~= key and (NS.SameGuild(c.guild, key)
+			or db.myChars[n] and c.guild == name and (c.fac == nil or c.fac == fac)) then
+			c.guild, c.realm = key, realm
 		end
 	end
-	if type(db.gbank) == "table" and db.gbank.guild == name then db.gbank.guild = key end
+	for _, x in ipairs({ { db.gbank, "guild" }, { db, "gvg" } }) do
+		local v = type(x[1]) == "table" and x[1][x[2]]
+		if type(v) == "string" and (v == name or NS.SameGuild(v, key)) then x[1][x[2]] = key end
+	end
 	return true
 end)
 

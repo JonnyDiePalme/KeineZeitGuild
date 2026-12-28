@@ -12,12 +12,15 @@ function NS.Secret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
 local function pack(...) return { n = select("#", ...), ... } end
 
+-- diese alten Funktionen fehlen auf Forever, gleichwertig sind die in C_Item (gleiche Werte in gleicher Reihenfolge)
+local ALT = { GetItemInfo = true, GetItemCount = true, GetItemSpell = true }
 -- sicherer Aufruf ueber den Pfad, gibt bei Fehler oder fehlender Funktion nichts zurueck
 function NS.Call(path, ...)
 	local f = _G
 	for part in path:gmatch("[^%.]+") do
 		f = type(f) == "table" and f[part] or nil
 	end
+	if type(f) ~= "function" and ALT[path] and type(C_Item) == "table" then f = C_Item[path] end
 	if type(f) ~= "function" then return nil end
 	-- Anzahl mitnehmen: Rueckgaben koennen mittendrin nil sein
 	local r = pack(pcall(f, ...))
@@ -169,6 +172,24 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.7.0",
+		de = {
+			"Einkaufszettel: neuer Reiter Planen, zeigt den günstigsten Weg und den besten Tag zum Kaufen",
+			"Einkaufszettel: Import von der Webseite, mit einer Auctionator Liste pro Tag",
+			"AH Preis Verlauf: die ganze Gilde hat jetzt die gleichen Preise und die gleiche Prognose, dazu feinere Stufen",
+			"Gildenbank: Statistik als Kurve für Gold und Items, Bestand mit Unterkategorien",
+			"Loot Regeln: Bedingungen wirken jetzt",
+			"Kleine Verbesserungen und kleine Fehler behoben",
+		},
+		en = {
+			"Shopping list: new tab Plan, shows the cheapest way and the best day to buy",
+			"Shopping list: import from the website, with one Auctionator list per day",
+			"AH price history: the whole guild now has the same prices and the same forecast, with finer steps",
+			"Guild bank: statistics as a curve for gold and items, stock with subcategories",
+			"Loot Rules: conditions work now",
+			"Small improvements and small bug fixes",
+		},
+	},
 	{ "1.6.10",
 		de = {
 			"AH Preis Verlauf: zeigt unten, wie lange der letzte Scan her ist",
@@ -873,28 +894,11 @@ function NS.CurGuildName()
 	local g = NS.Call("GetGuildInfo", "player")
 	return type(g) == "string" and not NS.Secret(g) and g ~= "" and g or nil
 end
-local realmC, facC
-local function myRealm()
-	if realmC then return realmC end
-	local function ok(v) return type(v) == "string" and not NS.Secret(v) and v ~= "" end
-	local r = NS.Call("GetNormalizedRealmName")
-	if not ok(r) then
-		r = NS.Call("GetRealmName")
-		if ok(r) then r = r:gsub("%s", "") end
-	end
-	if not ok(r) then
-		local _, fr = NS.Call("UnitFullName", "player")
-		r = fr
-	end
-	-- Forever gibt keinen Realm Namen heraus (leerer Text). Dann gilt fest "Forever", aber erst nach dem
-	-- Einloggen, damit ein spaeter doch noch gelieferter Name nicht zu zwei Schluesseln fuer dieselbe Gilde fuehrt
-	if not ok(r) then
-		if not (IsLoggedIn and IsLoggedIn()) then return nil end
-		r = "Forever"
-	end
-	realmC = r
-	return realmC
-end
+-- Forever hat keinen Realm Namen. Bis 1.6.10 stand hier, was UnitFullName statt dem Realm lieferte: der Nachname.
+-- Chars mit verschiedenen Nachnamen hatten so fuer dieselbe Gilde verschiedene Schluessel. Jetzt immer derselbe Text
+local REALM = "Forever"
+local facC
+local function myRealm() return REALM end
 local function myFaction()
 	if facC then return facC end
 	local f = NS.Call("UnitFactionGroup", "player")
@@ -951,12 +955,30 @@ end
 -- mit diesem Namen, in der man sich nach dem Update einloggt)
 NS.keyMoves = {}
 function NS.OnGuildKey(fn) NS.keyMoves[#NS.keyMoves + 1] = fn end
-function NS.MoveKey(t, name, key)
-	if type(t) ~= "table" or name == nil or key == nil or name == key then return false end
-	if t[name] == nil then return false end
-	if t[key] == nil then t[key] = t[name] end
-	t[name] = nil
-	return true
+-- dieselbe Gilde unter einem alten Schluessel (Nachname statt Realm)
+function NS.SameGuild(k, key)
+	if k == key then return true end
+	local n, r, f = partsOf(key)
+	local n2, _, f2 = partsOf(k)
+	return r == REALM and f2 ~= nil and n2 == n and f2 == f
+end
+-- auch die alten Schluessel ziehen um. Gibt es unter dem neuen schon etwas, entscheidet merge(neu, alt), ohne merge bleibt das Neue
+function NS.MoveKey(t, name, key, merge)
+	if type(t) ~= "table" or key == nil then return false end
+	local old = {}
+	for k in pairs(t) do
+		if k ~= key and (k == name or NS.SameGuild(k, key)) then old[#old + 1] = k end
+	end
+	table.sort(old)
+	for _, k in ipairs(old) do
+		if t[key] == nil then
+			t[key] = t[k]
+		elseif merge then
+			t[key] = merge(t[key], t[k])
+		end
+		t[k] = nil
+	end
+	return #old > 0
 end
 local doneMoves, moving = {}, false
 function runMoves(name, key)
@@ -970,7 +992,7 @@ function runMoves(name, key)
 	if not done.base then
 		if NS.gdb then
 			if NS.MoveKey(NS.gdb.guilds, name, key) then any = true end
-			if NS.gdb.view == name then NS.gdb.view = key end
+			if NS.gdb.view and (NS.gdb.view == name or NS.SameGuild(NS.gdb.view, key)) then NS.gdb.view = key end
 			done.base = true
 		else
 			all = false

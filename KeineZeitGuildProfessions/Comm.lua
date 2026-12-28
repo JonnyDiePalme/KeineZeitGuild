@@ -753,8 +753,9 @@ handlers.D = function(payload, sender)
 	-- Zeitstempel aus der Zukunft (falsche Uhr oder Absicht) wuerden echte Daten fuer immer blockieren
 	if c.updated > NS.Now() + 300 then return end
 	local db = NS.db
-	seenData[name] = math.max(seenData[name] or 0, c.updated)
 	if not ready() then return end
+	-- nur bei bekannten Chars merken, sonst waechst die Tabelle mit erfundenen Namen
+	if charFor(name) then seenData[name] = math.max(seenData[name] or 0, c.updated) end
 	-- eigene Chars aendert nur dieser Account selbst. Schickt jemand Neueres fuer einen eigenen Char
 	-- (Fehler oder Faelschung), gleich den echten Stand mit noch neuerem Zeitstempel hinterher
 	if db.myChars[name] then
@@ -801,6 +802,7 @@ handlers.D = function(payload, sender)
 		return
 	end
 	c.lastSeen = NS.Now()
+	seenData[name] = c.updated
 	others[name] = c
 	db.lastSync = NS.Now()
 	NS.Later("outputs", 3, NS.QueueOutputs)
@@ -814,9 +816,11 @@ handlers.U = function(payload)
 	if not NS.ValidName(name) or NS.db.myChars[name] or not ready() then return end
 	local prev, new = from36(f[2]), from36(f[3])
 	if new > NS.Now() + 300 then return end
-	seenData[name] = math.max(seenData[name] or 0, new)
 	local others = NS.Others(NS.CurGuild())
 	local old = others[name]
+	-- unbekannte Namen (nicht gespeichert, nicht in der Gildenliste): nicht merken und nicht danach fragen
+	if not old and next(NS.roster) and not NS.roster[name] then return end
+	if old then seenData[name] = math.max(seenData[name] or 0, new) end
 	if not old or (old.updated or 0) ~= prev then
 		-- anderer Stand als der, auf dem die Aenderung aufbaut: ganzen Datensatz holen
 		if not old or (old.updated or 0) < new then
@@ -827,7 +831,7 @@ handlers.U = function(payload)
 	for part in (f[4] or ""):gmatch("[^;]+") do
 		local line, rank, max, list = part:match("^(%d+)%.(%d+)%.(%d+)%.(.*)$")
 		line = tonumber(line)
-		if line then
+		if line and NS.VALID_LINE[line] then
 			old.profs = old.profs or {}
 			local p = old.profs[line] or { recipes = {} }
 			p.rank, p.max = tonumber(rank), tonumber(max)
@@ -835,7 +839,7 @@ handlers.U = function(payload)
 			for _, id in ipairs(p.recipes) do have[id] = true end
 			for d in list:gmatch("[^,]+") do
 				local id = from36(d)
-				if id > 0 and not have[id] then
+				if id > 0 and not have[id] and #p.recipes < 800 then
 					have[id] = true
 					p.recipes[#p.recipes + 1] = id
 				end
@@ -857,7 +861,8 @@ handlers.B = function(payload)
 	local blizz = NS.Blizz(NS.CurGuild())
 	local now, changed = NS.Now(), false
 	for rawName, lines in payload:gmatch("([^;:]+):([%d,]+)") do
-		local name = NS.ValidName(rawName) and rawName or nil
+		-- nur Leute aus der Gildenliste und echte Berufe, das wird gespeichert
+		local name = NS.ValidName(rawName) and (NS.roster[rawName] or not next(NS.roster)) and rawName or nil
 		local b = name and blizz[name]
 		if name then
 		if not b then
@@ -866,7 +871,7 @@ handlers.B = function(payload)
 		end
 		for digits in lines:gmatch("%d+") do
 			local line = tonumber(digits)
-			if not b.profs[line] then
+			if NS.VALID_LINE[line] and not b.profs[line] then
 				b.profs[line] = now
 				changed = true
 			end

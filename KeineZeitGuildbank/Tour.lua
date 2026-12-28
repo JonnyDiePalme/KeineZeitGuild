@@ -350,7 +350,7 @@ local function gildenbank()
 		end
 		if P.modeBtns and P.modeBtns.stats then
 			moveTo(P.modeBtns.stats)
-			say(T("Statistik: wie sich Gold und Items über 14, 30 oder 90 Tage entwickelt haben", "Statistics: how gold and items developed over 14, 30 or 90 days"), 1)
+			say(T("Statistik: wie sich Gold und Items über die Zeit entwickelt haben", "Statistics: how gold and items developed over time"), 1)
 			click(P.modeBtns.stats)
 			wait(3)
 			local r30 = P.rangeBtns and P.rangeBtns[30]

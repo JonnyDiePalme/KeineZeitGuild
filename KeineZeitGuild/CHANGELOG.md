@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+- Shopping list: new tab Plan, shows the cheapest way and the best day to buy
+- Shopping list: import from the website, with one Auctionator list per day
+- AH price history: the whole guild now has the same prices and the same forecast, with finer steps
+- Guild bank: statistics as a curve for gold and items, stock with subcategories
+- Loot Rules: conditions work now
+- Small improvements and small bug fixes
+
 ## 1.6.10
 - AH price history: shows at the bottom how long ago the last scan was
 - Small improvements
