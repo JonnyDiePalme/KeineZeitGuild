@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.1
+- Shopping list: new button Import Export, takes your list to the website, from there into the game or to someone else
+- Shopping list: change the amount of consumables with + and -, right click for 10
+- Shopping list, Plan: mouse over the price shows the curve with the cheapest weekday
+- Consumables: switch Both specs for the shopping list
+- Small improvements and small bug fixes
+
 ## 1.7.0
 - Shopping list: new tab Plan, shows the cheapest way and the best day to buy
 - Shopping list: import from the website, with one Auctionator list per day

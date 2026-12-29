@@ -196,6 +196,8 @@ function P.Fill(r, d)
 		r.sub:SetText(L.PLAN_EACH:format(NS.Money(x.p)) .. (x.goal and x.p <= x.goal and "  |cff40e040" .. L.PLAN_LOW .. "|r" or "") .. cmp)
 		r.right:SetText(NS.Money(x.p * x.n))
 	end
+	-- Maus auf dem Preis zeigt den Verlauf, mit dem Tag aus dem Plan
+	if d.part == "buy" and NS.HistBtn then NS.HistBtn(r, r.right, x.id, x.info ~= nil, true, x.wait and x.day and (dayIn(x.day)) or nil) end
 	r:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 		if x.id then pcall(GameTooltip.SetItemByID, GameTooltip, x.id) else GameTooltip:AddLine(name or "?", 1, 1, 1) end
@@ -233,13 +235,7 @@ local top = {
 	toggle("PLAN_NOW", function() return not week() end, function() NS.db.planNow = true end),
 	toggle("PLAN_GUILD", guild, function() NS.db.planNoGuild = guild() or nil end),
 }
-local imp = tip(NS.MakeButton(shop, 60, 20), "SHOP_IMPORT_TIP")
-imp:SetPoint("BOTTOMRIGHT", -20, 18)
-imp:SetScript("OnClick", function() if NS.EinkaufImport then NS.EinkaufImport() end end)
-local copy = tip(NS.MakeButton(shop, 100, 20), "PLAN_COPY_TIP")
-copy:SetPoint("RIGHT", imp, "LEFT", -4, 0)
-copy:SetScript("OnClick", function() if NS.EinkaufText and #cur > 0 then NS.EinkaufText(cur) end end)
-P.Parts = { top = top, imp = imp, copy = copy, entries = function() return cur end }
+P.Parts = { top = top, entries = function() return cur end }
 
 function P.Show(on)
 	for _, b in ipairs(parts) do b:SetShown(on) end
@@ -251,9 +247,4 @@ function P.Show(on)
 		b:SetText(L[b.key])
 		b:SetActive(b.on())
 	end
-	imp:SetText(L.SHOP_IMPORT)
-	copy:SetText(L.PLAN_COPY)
-	-- Text und Listen kommen aus den Tools. Sind die aus, bleibt nur die Ansicht
-	imp:SetShown(NS.EinkaufImport ~= nil)
-	copy:SetShown(NS.EinkaufText ~= nil)
 end

@@ -227,7 +227,7 @@ local function demoOn()
 		for _, slot in ipairs(p[4]) do
 			if g[slot] then
 				-- abwechselnd fehlt oder falsch
-				g[slot][2] = (slot % 2 == 0) and nil or 1
+				if slot % 2 == 0 then g[slot][2] = nil else g[slot][2] = 1 end
 			end
 		end
 		rp[p[1]] = { c = p[2], t = now - i * 600, tree = p[3], g = g }

@@ -333,6 +333,7 @@ function NS.HistInfo(id)
 				if m <= 0.95 and under >= #q * 0.75 and (not best or m < best) then best, r.wd = m, wd end
 			end
 		end
+		r.wdOff = r.wd and best -- 0.92 = im Schnitt 8% tiefer als die Tage rundherum
 	end
 	-- fuer die Linie die eigenen genauen Scans, fuer die Uhrzeit bei allen die gleichen
 	r.scans = NS.GV and NS.GV.Scans(id, true) or NS.HistScans(id)
@@ -568,7 +569,7 @@ local function make()
 		local b = NS.MakeToggle(f, 64, 18)
 		b:SetPoint("TOPLEFT", 10 + (i - 1) * 68, -28)
 		b:SetScript("OnClick", function()
-			NS.db.histRange = d
+			NS.db.histRange, f.long = d, nil
 			fill(f.id)
 		end)
 		f.rb[d] = b
@@ -578,7 +579,7 @@ local function make()
 	p:SetPoint("TOPLEFT", 10, -TOP)
 	p:EnableMouse(true)
 	f.plot = p
-	p.segs, p.grid, p.labels = {}, {}, {}
+	p.segs, p.grid, p.labels, p.wd = {}, {}, {}, {}
 	for i = 1, 3 do
 		local g = p:CreateTexture(nil, "BACKGROUND")
 		g:SetHeight(1)
@@ -690,7 +691,8 @@ fill = function(id)
 	local info = NS.HistInfo(id)
 	if not info then return false end
 	local price, _, age = NS.Price(id)
-	local days = range()
+	-- vom Einkauf planen her zuerst alle 30 Tage, damit man den guenstigsten Wochentag mehrmals sieht
+	local days = f.long and DAYS or range()
 	-- Punkte: einzelne Scans mit Uhrzeit, an Tagen ohne solche der Tagespreis (auf die Tagesmitte)
 	local _, mc = NS.LineColor()
 	f.plot.mark:SetColorTexture(mc[1], mc[2], mc[3], 0.6)
@@ -784,28 +786,50 @@ fill = function(id)
 	if v == "low" then f.plot.dot:SetColorTexture(0.25, 1, 0.25, 1)
 	elseif v == "high" then f.plot.dot:SetColorTexture(1, 0.5, 0.25, 1)
 	else f.plot.dot:SetColorTexture(1, 1, 1, 1) end
+	-- guenstigster Wochentag: jeder solche Tag im Zeitraum bekommt einen gruenen Punkt, beim tiefsten Preis vom Tag
+	-- (Tage wie in HistInfo gezaehlt). Ohne eigenes Muster der Tag, den der Plan vom ganzen Auktionshaus nimmt
+	local wd = info.wd or f.wday
+	local low, nw = {}, 0
+	for _, e in ipairs(pts) do
+		local d = math.floor(e.t / 1440)
+		if wd and (d + 4) % 7 == wd and (not low[d] or e.p <= low[d].p) then low[d] = e end
+	end
+	for _, e in pairs(low) do
+		nw = nw + 1
+		local m = f.plot.wd[nw]
+		if not m then
+			m = f.plot:CreateTexture(nil, "OVERLAY")
+			m:SetSize(6, 6)
+			m:SetColorTexture(0.25, 1, 0.25, 1)
+			f.plot.wd[nw] = m
+		end
+		m:ClearAllPoints()
+		m:SetPoint("CENTER", f.plot, "BOTTOMLEFT", e.x, Y(e.p))
+	end
+	for i, m in ipairs(f.plot.wd) do m:SetShown(i <= nw) end
 	-- Prognose: erwarteter Preis immer, Tag und Uhrzeit nur, wenn es wirklich ein Muster gibt
 	local goal = info.goal
 	f.hasGoal = goal
 	f.plot.goal:SetShown(goal ~= nil)
-	f.plot.gdot:SetShown(goal ~= nil and info.wd ~= nil)
+	f.plot.gdot:SetShown(goal ~= nil and wd ~= nil)
 	f.next:SetShown(goal ~= nil)
 	f.next:SetText(L.HIST_NEXT:format(AHEAD))
 	local when = {}
 	if goal then
 		f.plot.goal:ClearAllPoints()
 		f.plot.goal:SetPoint("LEFT", f.plot, "BOTTOMLEFT", PAST, Y(goal))
-		if info.wd then
-			local k = (info.wd - (tonumber(date("%w")) or 0)) % 7
+		if wd then
+			local k = (wd - (tonumber(date("%w")) or 0)) % 7
 			-- heute, aber die Zeit ist schon vorbei: naechste Woche
 			if k == 0 and info.hour and (tonumber(date("%H")) or 0) > info.hour + 1 then k = 7 end
 			f.plot.gdot:ClearAllPoints()
 			f.plot.gdot:SetPoint("CENTER", f.plot, "BOTTOMLEFT", PAST + k / AHEAD * (W - PAST), Y(goal))
 			local names = {}
 			for x in L.HIST_WDS:gmatch("[^,]+") do names[#names + 1] = x end
-			when[1] = names[info.wd + 1]
+			when[1] = names[wd + 1]
 		end
 		if info.hour then when[#when + 1] = L.HIST_HOUR:format(info.hour) end
+		if wd then when[#when + 1] = info.wd and L.HIST_OFF:format(math.floor((1 - info.wdOff) * 100 + 0.5)) or L.HIST_ALLAH end
 	end
 	local ago = rAt == 0 and L.HIST_TODAY or rAt == 1 and L.HIST_AGO1 or L.HIST_AGO:format(rAt or 0)
 	local lines = { { L.HIST_MED, NS.Money(info.med) }, { L.HIST_MIN:format(days), rlo and (NS.Money(rlo) .. "  " .. ago) or L.HIST_NOSCAN } }
@@ -826,6 +850,7 @@ fill = function(id)
 end
 local function show(b)
 	if not f then make() end
+	f.long, f.wday = b.long, b.wday
 	if not fill(b.id) then return false end
 	f.wasPin = nil
 	f.btn, f.host, f.gone = b, b:GetParent():GetParent() or b:GetParent(), 0
@@ -836,13 +861,14 @@ local function show(b)
 end
 
 -- unsichtbarer Knopf ueber einem Preis: Maus zeigt den Verlauf, Klick haelt ihn offen.
--- Kommt nur, wenn es Werte gibt und der Preis nicht vom Haendler ist
-function NS.HistBtn(r, anchor, id, want)
+-- Kommt nur, wenn es Werte gibt und der Preis nicht vom Haendler ist. Einkauf planen gibt long mit (gleich 30 Tage zeigen)
+-- und wday, den Wochentag, auf den der Plan das Item legt
+function NS.HistBtn(r, anchor, id, want, long, wday)
 	r.xb = r.xb or {}
 	local b = r.xb.phist
 	if want and id then
 		local price, _, _, vend = NS.Price(id)
-		want = price and not vend and NS.db.ghist and NS.db.ghist[id] ~= nil
+		want = price and not vend and ((NS.db.ghist or {})[id] or (NS.db.gver or {})[id]) ~= nil
 	end
 	if not want then
 		if b then b:Hide() end
@@ -870,7 +896,7 @@ function NS.HistBtn(r, anchor, id, want)
 			if NS.Pin then NS.Pin(f) end
 		end)
 	end
-	b.id = id
+	b.id, b.long, b.wday = id, long, wday
 	local col = NS.LineColor()
 	b.line:SetColorTexture(col[1], col[2], col[3], 0.45)
 	b:ClearAllPoints()

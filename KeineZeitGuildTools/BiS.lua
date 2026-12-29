@@ -1367,8 +1367,9 @@ function B.OnDrops(ids, lead, roll)
 end
 -- bin ich Pluendermeister?
 local function iAmLooter()
-	local method, partyIdx, raidIdx = G.Call("GetLootMethod")
-	if method ~= "master" then return false end
+	-- auf Forever gibt es das alte GetLootMethod nicht, das neue nennt eine Zahl statt "master"
+	local method, partyIdx, raidIdx = G.Call("C_PartyInfo.GetLootMethod")
+	if method ~= (Enum and Enum.LootMethod and Enum.LootMethod.Masterlooter or 2) then return false end
 	if raidIdx then return G.Call("UnitIsUnit", "raid" .. raidIdx, "player") and true or false end
 	return partyIdx == 0
 end

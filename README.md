@@ -17,7 +17,7 @@ New here? Every part has a tour: the arrow button below the **?** at the top rig
 - **Materials and cost**: what you need, what you have in bags, bank and guild bank, with auction house prices from Auctionator, Auctioneer or TSM
 - **Specializations**: weaponsmith and its masters, armorsmith, dragonscale, elemental, tribal, gnomish and goblin engineering, with their recipes
 - **Shopping list**: one list for all your chars. Adds up materials, works out whether buying or crafting is cheaper, takes what is missing from bank and mail, buys at the vendor, sends parts to the alt who crafts them and the result back, and makes an Auctionator list
-- **Plan your shopping**: shows the cheapest way and the best day to buy, with one Auctionator list per day. Lists from our website can be imported
+- **Plan your shopping**: shows the cheapest way and the best day to buy, with one Auctionator list per day. The whole list goes to our website and back as text
 - **AH price history**: 3 to 30 days with a forecast, the same for the whole guild
 - **Trainers**: recipes from a trainer show which trainer teaches them and where, one click marks him on the map. Learned as soon as someone in the guild opens the trainer window
 - **Cooldowns**: who has a profession cooldown ready, with reminders

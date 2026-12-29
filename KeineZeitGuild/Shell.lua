@@ -1396,7 +1396,11 @@ end
 
 NS.OnStart(function()
 	local seen = NS.gdb and NS.gdb.newsSeen
-	if seen and vnum(seen) >= vnum(NS.VERSION) then return end
+	if seen and vnum(seen) >= vnum(NS.VERSION) then
+		-- war kurz eine hoehere Test Version drauf, zaehlt ab jetzt wieder diese, sonst fehlt spaeter "Was ist neu"
+		NS.gdb.newsSeen = NS.VERSION
+		return
+	end
 	-- etwas warten, nicht im Kampf
 	local function show()
 		if InCombatLockdown and InCombatLockdown() then

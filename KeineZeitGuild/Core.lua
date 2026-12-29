@@ -172,6 +172,22 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.7.1",
+		de = {
+			"Einkaufszettel: neuer Knopf Import Export, bringt deine Liste auf die Webseite, von dort ins Spiel oder zu jemand anderem",
+			"Einkaufszettel: Menge bei Consumables mit + und - ändern, Rechtsklick für 10",
+			"Einkaufszettel, Planen: Maus auf dem Preis zeigt die Kurve mit dem günstigsten Wochentag",
+			"Consumables: Schalter Beide Specs für die Einkaufsliste",
+			"Kleine Verbesserungen und kleine Fehler behoben",
+		},
+		en = {
+			"Shopping list: new button Import Export, takes your list to the website, from there into the game or to someone else",
+			"Shopping list: change the amount of consumables with + and -, right click for 10",
+			"Shopping list, Plan: mouse over the price shows the curve with the cheapest weekday",
+			"Consumables: switch Both specs for the shopping list",
+			"Small improvements and small bug fixes",
+		},
+	},
 	{ "1.7.0",
 		de = {
 			"Einkaufszettel: neuer Reiter Planen, zeigt den günstigsten Weg und den besten Tag zum Kaufen",

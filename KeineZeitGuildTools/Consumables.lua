@@ -352,21 +352,79 @@ function C.RecipeRaw(id)
 	return { recipe = rid, line = line, mats = mats, per = math.max(1, qMin or 1), who = who }
 end
 
+-- Einmal mehr als das Soll (+ und - im Einkaufszettel): d.more[Item] = Menge, die man am Ende haben will.
+-- Liegt sie in Taschen und Bank, gilt wieder das Soll. Gibt die Menge zurueck und wie viel davon extra ist
+local function goalOf(d, e, have)
+	local want, m = e.want or 0, d.more and d.more[e.id]
+	if m and (m <= want or have >= m) then d.more[e.id], m = nil, nil end
+	return m or want, m and m - want or 0
+end
+-- n: so viel mehr oder weniger als jetzt, nie unter das Soll
+function C.More(id, n)
+	local d, want = db(), nil
+	for s = 1, d and 2 or 0 do
+		if d.both or s == C.EditSpec() then
+			for _, e in ipairs(C.List(s)) do
+				if e.id == id then want = math.max(want or 0, e.want or 0) end
+			end
+		end
+	end
+	if not want then return end
+	d.more = d.more or {}
+	local m = math.min(want + 9999, (d.more[id] or want) + n)
+	d.more[id] = m > want and m or nil
+	G.Changed()
+end
+-- Was unter dem Soll ist: { main, ids, short = fehlt in Taschen und Bank, miss = davon nirgends da, extra, other, mail, specs }.
+-- Mit d.both aus beiden Specs. Was in beiden steht, braucht man nur einmal: dann zaehlt, wo mehr fehlt, und gekauft wird,
+-- was fuer beide passt
+local function short2(d)
+	local out, first = {}, C.EditSpec()
+	for k = 1, d.both and 2 or 1 do
+		local s = k == 1 and first or 3 - first
+		local before = #out
+		for _, e in ipairs(C.List(s)) do
+			local bags, bank, other, mail = C.HaveAll(e)
+			local want, extra = goalOf(d, e, bags + bank)
+			-- gruen (Taschen und Bank ueber "Gelb unter"): wird nicht nachgekauft. Darunter bis zur vollen Menge
+			local green = want > 0 and extra == 0 and (bags + bank) * 100 / want >= (d.yellow or 70)
+			local x = { main = e.id, ids = C.Ids(e), short = want - bags - bank, extra = extra, other = other, mail = mail, specs = { s } }
+			x.miss = math.max(0, x.short - other - mail)
+			if x.short > 0 and not green then
+				local same, ids
+				for i = 1, k == 2 and before or 0 do
+					local o = out[i]
+					ids = {}
+					if #o.specs == 1 then
+						for _, a in ipairs(o.ids) do for _, b in ipairs(x.ids) do if a == b then ids[#ids + 1] = a end end end
+					end
+					if #ids > 0 then same = o break end
+				end
+				if same then
+					same.ids, same.specs = ids, { 1, 2 }
+					for _, f in ipairs({ "short", "miss", "other", "mail" }) do same[f] = math.max(same[f], x[f]) end
+					same.extra = math.min(same.extra, x.extra)
+				else
+					out[#out + 1] = x
+				end
+			end
+		end
+	end
+	return out
+end
 -- Was fehlt (Soll minus Taschen minus Bank), wie oft herstellen, welche Mats insgesamt
 function C.Plan()
 	local d = db()
 	local out = { items = {}, mats = {}, matOrder = {}, buyAll = 0, buyMats = 0, noPrice = false }
 	C.matIds = {}
-	for _, e in ipairs(d and C.List() or {}) do
-		local bags, bank, other, mail = C.HaveAll(e)
-		local miss = math.max(0, (e.want or 0) - bags - bank - other - mail)
-		-- gruen (Taschen und Bank ueber "Gelb unter"): wird nicht nachgekauft. Darunter bis zur vollen Menge
-		local green = (e.want or 0) > 0 and (bags + bank) * 100 / e.want >= (d.yellow or 70)
-		if miss > 0 and not green then
+	for _, e in ipairs(d and short2(d) or {}) do
+		local miss = e.miss
+		if miss > 0 then
 			-- bei Alternativen kommt der Rest komplett auf die guenstigste
-			local cid = C.Cheapest(e)
+			local cid = C.Cheapest({ id = e.ids[1], alts = { unpack(e.ids, 2) } })
 			local rec = C.Recipe(cid)
-			local it = { id = cid, miss = miss, rec = rec, price = C.Price(cid), other = other, mail = mail, nAlt = e.alts and (#e.alts + 1) or nil }
+			local it = { id = cid, main = e.main, extra = e.extra, specs = d.both and e.specs or nil, miss = miss, rec = rec, price = C.Price(cid),
+				other = e.other, mail = e.mail, nAlt = #e.ids > 1 and #e.ids or nil }
 			if rec and #rec.mats > 0 then
 				it.crafts = math.ceil(miss / rec.per)
 				it.matCost = 0
@@ -414,16 +472,10 @@ function C.ZettelCovered()
 	local out = {}
 	local d = db()
 	if not d or (T.Enabled and not T.Enabled("cs")) then return out end
-	for _, e in ipairs(C.List()) do
-		local want = e.want or 0
-		local bags, bank, other, mail = C.HaveAll(e)
-		local short = want - bags - bank
-		local green = want > 0 and (bags + bank) * 100 / want >= (d.yellow or 70)
-		if short > 0 and not green and other + mail > 0 then
-			out[#out + 1] = { ids = C.Ids(e), short = short, full = short - other - mail <= 0 }
-		end
+	for _, e in ipairs(short2(d)) do
+		if e.other + e.mail > 0 then out[#out + 1] = { ids = e.ids, short = e.short, full = e.miss == 0 } end
 	end
-	return out, #C.List()
+	return out
 end
 
 -- fuer den Einkaufszettel der Berufe: was fehlt (Item, Menge, wird es hergestellt)
@@ -433,7 +485,7 @@ function C.ZettelNeeds()
 	if T.Enabled and not T.Enabled("cs") then return out end
 	for _, it in ipairs(C.Plan().items) do
 		-- rec: Rezept (auch von Gildies, dann mit Handeln), buyCheaper: fertig kaufen ist billiger als die Mats
-		out[#out + 1] = { id = it.id, miss = it.miss, crafts = it.crafts, rec = it.rec, price = it.price,
+		out[#out + 1] = { id = it.id, main = it.main, extra = it.extra, specs = it.specs, miss = it.miss, crafts = it.crafts, rec = it.rec, price = it.price,
 			matCost = it.matCost, buyCheaper = it.buyCheaper }
 	end
 	return out
@@ -1379,7 +1431,7 @@ local shopBtn = G.MakeToggle(top, 100, 22)
 shopBtn:SetPoint("LEFT", craftBtn, "RIGHT", 4, 0)
 shopBtn:SetScript("OnClick", function() if C.ToggleShop then C.ToggleShop() end end)
 -- Spec umschalten: jede Spec hat ihre eigene Liste
-local specBtn = G.MakeToggle(top, 200, 20)
+local specBtn = G.MakeToggle(top, 100, 20)
 G.FitText(specBtn)
 specBtn:SetPoint("TOPLEFT", craftBtn, "BOTTOMLEFT", 0, -3)
 specBtn:SetScript("OnClick", function()
@@ -1393,6 +1445,16 @@ specBtn:SetScript("OnEnter", function(self)
 	GameTooltip:Show()
 end)
 specBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+-- Einkaufsliste mit den Consumables von beiden Specs
+local bothBtn = G.MakeToggle(top, 100, 20)
+G.FitText(bothBtn)
+bothBtn:SetPoint("TOPLEFT", shopBtn, "BOTTOMLEFT", 0, -3)
+bothBtn:SetScript("OnClick", function()
+	db().both = not db().both or nil
+	G.Changed()
+end)
+G.Tip(bothBtn, function() return L.CS_BOTH_TIP end)
+function C.Both() local d = db() return d ~= nil and d.both == true end
 -- An Auctionator gibt es nur beim Herstellen: dann in der zweiten Zeile, wo sonst das Reinzieh Feld ist
 local auctBtn = G.MakeButton(top, 110, 20)
 auctBtn:SetPoint("TOPLEFT", addBtn, "BOTTOMLEFT", 0, -3)
@@ -2117,6 +2179,8 @@ local function draw()
 	local stxt, sfull = P.SpecLabel(es)
 	specBtn:SetText(stxt)
 	specBtn.full = sfull
+	bothBtn:SetText(L.CS_BOTH)
+	bothBtn:SetActive(C.Both())
 	-- Forever kennt GetNumTalentGroups nicht, darum immer zeigen (wie die zwei Sets im Planer)
 	specBtn:Show()
 	-- Knoepfe teilen sich die Breite, damit rechts nichts ueberlappt
@@ -2125,7 +2189,8 @@ local function draw()
 		local bw = math.max(70, math.min(110, math.floor((tw - 8) / 3)))
 		for _, b in ipairs({ addBtn, craftBtn, shopBtn, auctBtn }) do b:SetWidth(bw) end
 		drop:SetWidth(bw)
-		specBtn:SetWidth(bw * 2 + 4)
+		specBtn:SetWidth(bw)
+		bothBtn:SetWidth(bw)
 	end
 	shopBtn:SetActive(C.ShopShown())
 	auctBtn:SetShown(state.craft)
@@ -2174,7 +2239,7 @@ T.Register({
 
 -- fuer die Einfuehrung (Tour.lua)
 function C.TourParts()
-	return { addBtn = addBtn, craftBtn = craftBtn, shopBtn = shopBtn, specBtn = specBtn, auctBtn = auctBtn, drop = drop,
+	return { addBtn = addBtn, craftBtn = craftBtn, shopBtn = shopBtn, specBtn = specBtn, bothBtn = bothBtn, auctBtn = auctBtn, drop = drop,
 		list = list, side = side, cWin = cWin, cMiss = cMiss, winLock = winLock, clearBtn = clearBtn, picker = picker,
 		pickBack = pickBack, search = search, whoList = whoList, state = state }
 end

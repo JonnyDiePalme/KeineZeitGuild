@@ -83,6 +83,11 @@ local function changed()
 	if NS.Refresh then NS.Refresh() end
 end
 
+-- Anzahl vom Rezept auf dem Zettel, nil wenn es nicht drauf ist
+function NS.ShopHas(rid)
+	local e = find(rid)
+	return e and (e.n or 1)
+end
 function NS.ShopAdd(rid, n)
 	if not rid then return end
 	n = math.max(1, math.min(999, n or 1))
@@ -130,6 +135,21 @@ local function setCount(rid, n)
 	if not e then return end
 	if n <= 0 then table.remove(list, i) else e.n = math.min(999, n) end
 	changed()
+end
+function NS.ShopSet(rid, n)
+	if find(rid) then setCount(rid, n) else NS.ShopAdd(rid, n) end
+end
+-- was auf dem Zettel steht, zum Weitergeben: Rezepte und was an Consumables fehlt. tab wie beim Knopf Auctionator
+function NS.ShopExport(tab)
+	local out = {}
+	for _, e in ipairs(tab ~= "cons" and shopList() or {}) do
+		if e.rid <= 2000000 then out[#out + 1] = { r = e.rid, n = e.n or 1 } end
+	end
+	local C = NS.Tools and NS.Tools.Consumables
+	for _, it in ipairs(tab ~= "rec" and C and C.ZettelNeeds and C.ZettelNeeds() or {}) do
+		if it.miss > 0 then out[#out + 1] = { id = it.id, n = it.miss, t = 0, g = L.SHOP_TAB_CONS } end
+	end
+	return out
 end
 local function remove(rid)
 	local _, list, i = find(rid)
@@ -988,7 +1008,7 @@ for i, key in ipairs({ "all", "rec", "cons", "plan" }) do
 end
 local area = CreateFrame("Frame", nil, shop)
 area:SetPoint("TOPLEFT", 2, -50)
-area:SetPoint("BOTTOMRIGHT", -2, 40)
+area:SetPoint("BOTTOMRIGHT", -2, 58)
 local list = NS.MakeList(area, 34, true)
 -- kleinere Schrift fuer die Zutaten unter den Zwischenprodukten
 local tinyFont = CreateFont("KeineZeitShopTinyFont")
@@ -1007,10 +1027,18 @@ clearBtn:SetScript("OnEnter", function(self)
 end)
 clearBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 local foot = shop:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-foot:SetPoint("BOTTOMLEFT", 10, 22)
-foot:SetPoint("RIGHT", clearBtn, "LEFT", -6, 0)
+foot:SetPoint("BOTTOMLEFT", 10, 43)
+foot:SetPoint("RIGHT", -20, 0)
 foot:SetJustifyH("LEFT")
 foot:SetWordWrap(false)
+-- Text von und zur Webseite. Kommt aus den Tools (Einkauf.lua), ohne die gibt es den Knopf nicht
+local swapBtn = NS.MakeButton(shop, 110, 20)
+swapBtn:SetPoint("BOTTOMLEFT", 10, 18)
+swapBtn:SetScript("OnClick", function()
+	local tab = NS.db and NS.db.shopTab
+	NS.EinkaufTausch(tab == "plan" and NS.Planen.Parts.entries() or NS.ShopExport(tab))
+end)
+NS.Tip(swapBtn, function() return L.EK_TIP end)
 local foot2 = shop:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 foot2:SetPoint("BOTTOMLEFT", 10, 6)
 foot2:SetPoint("RIGHT", -20, 0)
@@ -2764,6 +2792,21 @@ local function btnTip(b, text)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
+-- + und - in einer Zeile: Klick 1, Rechtsklick 10. fn bekommt, wie viel mehr
+local function stepButtons(r, right, gap, fn)
+	local last
+	for _, k in ipairs({ "plus", "minus" }) do
+		local b = rowButton(r, k, 20, k == "plus" and "+" or "-")
+		b:ClearAllPoints()
+		b:SetPoint("RIGHT", last or right, "LEFT", last and -2 or gap, 0)
+		b:Enable()
+		b:SetAlpha(1)
+		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		b:SetScript("OnClick", function(_, btn) fn((k == "plus" and 1 or -1) * (btn == "RightButton" and 10 or 1)) end)
+		last = b
+	end
+	return last, r.xb.plus
+end
 draw = function()
 	if not shop:IsShown() then return end
 	title:SetText(L.SHOP_TITLE)
@@ -2772,6 +2815,8 @@ draw = function()
 	auct:SetShown(Auctionator ~= nil and Auctionator.API ~= nil and Auctionator.API.v1 ~= nil)
 	clearBtn:SetText(L.SHOP_CLEAR)
 	clearBtn:SetShown(NS.ShopCount() > 0)
+	swapBtn:SetText(L.SH_BTN or "")
+	swapBtn:SetShown(NS.EinkaufTausch ~= nil)
 	local anchor = auct:IsShown() and auct or close
 	gcMailBtn:SetText(L.SHOP_PREP)
 	gcMailBtn:ClearAllPoints()
@@ -2830,7 +2875,6 @@ draw = function()
 	NS.Planen.Show(onPlan)
 	area:SetPoint("TOPLEFT", 2, onPlan and -74 or -50)
 	if onPlan then clearBtn:Hide() end
-	foot:SetPoint("RIGHT", onPlan and NS.Planen.Parts.copy or clearBtn, "LEFT", -6, 0)
 	for i, b in ipairs(tabBtns) do
 		b:SetWidth(tabW)
 		b:SetPoint("TOPLEFT", 8 + (i - 1) * (tabW + 4), -28)
@@ -2876,7 +2920,7 @@ draw = function()
 		-- Consumables: was fehlt (Soll aus den Tools), dann die Rezepte
 		if #p.cons > 0 and showCons then
 			local fold = NS.db.shopFold or {}
-			rows[#rows + 1] = { kind = "head", text = L.SHOP_CONS, fold = "cons", n = #p.cons }
+			rows[#rows + 1] = { kind = "head", text = L.SHOP_CONS .. (p.cons[1].specs and L.SHOP_CONS_BOTH or ""), fold = "cons", n = #p.cons }
 			if not fold.cons then
 				for _, it in ipairs(p.cons) do rows[#rows + 1] = { kind = "cons", it = it } end
 			end
@@ -3119,13 +3163,15 @@ draw = function()
 			r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", it.id) or 134400)
 			r.text:SetText(itemName(it.id))
 			r.text:SetTextColor(1, 0.82, 0)
-			r.sub:SetText(L.SHOP_CONS_MISS:format(it.miss) .. (it.isMake and ("  |cff66bbff" .. L.SHOP_CONS_MAKEN:format(it.makeN or 0) .. "|r") or ""))
+			r.sub:SetText(L.SHOP_CONS_MISS:format(it.miss) .. (it.isMake and ("  |cff66bbff" .. L.SHOP_CONS_MAKEN:format(it.makeN or 0) .. "|r") or "")
+				.. ((it.extra or 0) > 0 and ("  |cffffb347" .. L.SHOP_CONS_EXTRA:format(it.extra) .. "|r") or ""))
 			local C = NS.Tools and NS.Tools.Consumables
 			local trading = TradeFrame and TradeFrame:IsShown()
 			-- von Twinks holen erlaubt? Standard nein (die brauchen es oft selbst)
 			local allow = NS.db.consTw and NS.db.consTw[it.id]
 			local tb = rowToggle(r, "constw", 70)
 			tb:SetPoint("RIGHT", -4, 0)
+			local leftOf, pad = tb, 78
 			tb:SetText(L.SHOP_CONS_TW)
 			tb:SetActive(allow and true or false)
 			tb:SetScript("OnClick", function()
@@ -3134,8 +3180,6 @@ draw = function()
 				draw()
 			end)
 			btnTip(tb, allow and L.SHOP_CONS_TW_ON or L.SHOP_CONS_TW_OFF)
-			r.rightPad = 78
-			local leftOf = tb
 			-- herstellen lassen oder kaufen (Klick legt fest, Rechtsklick wieder automatisch das Guenstigere)
 			if it.canMake then
 				local mode = NS.db.consMode and NS.db.consMode[it.id]
@@ -3162,23 +3206,40 @@ draw = function()
 					GameTooltip:Show()
 				end)
 				mb:SetScript("OnLeave", function() GameTooltip:Hide() end)
-				leftOf = mb
-				r.rightPad = 156
+				leftOf, pad = mb, pad + 78
 			end
-			if it.isMake then
+			-- im schmalen Fenster steht Handeln nur, solange ein Handel offen ist, sonst bleibt kein Platz fuer den Namen
+			if it.isMake and (trading or NS.demoWorld or (shop:GetWidth() or 380) >= 480) then
 				-- jemand anderes stellt es her: im Handelsfenster die Mats einlegen, + beim Namen waehlt wer
 				local b = rowButton(r, "trade", 84, L.SHOP_CONS_TRADE)
 				b:SetPoint("RIGHT", leftOf, "LEFT", -4, 0)
 				GC.TradeBtn(b, "cons", it.id)
-				r.rightPad = 244
+				leftOf, pad = b, pad + 88
+			end
+			if it.isMake then
 				local names = GC.Clean(it.rec and it.rec.who)
 				local gc = NS.db.consGc and NS.db.consGc[it.id]
 				if #names > 0 or gc then GC.PlusBtn(r, "cons", it.id, names) end
 				if gc then r.sub:SetText(r.sub:GetText() .. "  |cff66bbff" .. L.SHOP_MAKE_BY:format(nameOf(gc)) .. "|r") end
 			end
+			-- diesmal mehr als das Soll. Weniger als das Soll stellt man bei den Consumables ein
+			if it.main and C and C.More then
+				local minus, plus = stepButtons(r, leftOf, -6, function(n) C.More(it.main, n) draw() end)
+				btnTip(plus, L.SHOP_CONS_STEP_TIP)
+				btnTip(minus, L.SHOP_CONS_STEP_TIP)
+				if (it.extra or 0) > 0 then minus:Enable() else minus:Disable() end
+				minus:SetAlpha((it.extra or 0) > 0 and 1 or 0.4)
+				pad = pad + 48
+			end
+			r.rightPad = pad
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 				pcall(GameTooltip.SetItemByID, GameTooltip, it.id)
+				if it.specs and NS.Tools.Planer then
+					local a = {}
+					for i, sp in ipairs(it.specs) do a[i] = select(2, NS.Tools.Planer.SpecLabel(sp)) end
+					GameTooltip:AddLine(L.SHOP_CONS_FOR:format(table.concat(a, ", ")), 1, 0.82, 0, true)
+				end
 				GameTooltip:AddLine(L.SHOP_CONS_TIP, 0.6, 0.8, 1, true)
 				GameTooltip:Show()
 			end)
@@ -3273,12 +3334,10 @@ draw = function()
 			del:SetPoint("RIGHT", -4, 0)
 			del:SetScript("OnClick", function() remove(e.rid) end)
 			btnTip(del, L.SHOP_REMOVE)
-			local plus = rowButton(r, "plus", 20, "+")
-			plus:SetPoint("RIGHT", del, "LEFT", -6, 0)
-			plus:SetScript("OnClick", function() setCount(e.rid, (e.n or 1) + 1) end)
-			local minus = rowButton(r, "minus", 20, "-")
-			minus:SetPoint("RIGHT", plus, "LEFT", -2, 0)
-			minus:SetScript("OnClick", function() setCount(e.rid, (e.n or 1) - 1) end)
+			-- weniger geht mit + und - bis 1, ganz weg nur mit dem x oder einem einzelnen Klick
+			local minus, plus = stepButtons(r, del, -6, function(n) setCount(e.rid, math.max(n == -10 and 1 or 0, (e.n or 1) + n)) end)
+			btnTip(plus, L.SHOP_STEP_TIP)
+			btnTip(minus, L.SHOP_STEP_TIP)
 			r.rightPad = 76
 			-- selbst herstellen, wenn ich das Rezept kann
 			local maker = recMaker(e.rid, line)
@@ -3819,5 +3878,5 @@ end)
 
 -- Teile des Zettels fuer den Rundgang (Test Addon)
 function NS.ShopParts()
-	return { shop = shop, bankBtn = bankBtn, merchBtn = merchBtn, mailBtn = mailBtn, auct = auct, list = list, clearBtn = clearBtn, sendAllBtn = sendAllBtn, foot = foot }
+	return { shop = shop, bankBtn = bankBtn, merchBtn = merchBtn, mailBtn = mailBtn, auct = auct, list = list, clearBtn = clearBtn, swapBtn = swapBtn, sendAllBtn = sendAllBtn, foot = foot }
 end

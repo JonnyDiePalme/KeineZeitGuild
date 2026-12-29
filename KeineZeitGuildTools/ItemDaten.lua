@@ -8,20 +8,22 @@ local T, L = G.Tools, G.L
 
 G.AddTexts({
 	IT_NAME = "Item Daten", IT_DESC = "Liest Item Texte aus dem Spiel für Bot und Webseite, Englisch kommt von Offizieren mit englischem Spiel",
-	IT_ON = "Sammeln: an", IT_OFF = "Sammeln: aus", IT_ON_TIP = "An: liest von selbst, was in deiner Sprache fehlt, und fragt beim Einloggen und alle 4 Stunden nach der anderen Sprache. Nie im Kampf, im Dungeon oder im Raid.",
+	IT_ON = "Sammeln: an", IT_OFF = "Sammeln: aus", IT_ON_TIP = "An: liest von selbst, was in deiner Sprache fehlt, und holt die andere Sprache von selbst, sobald ein passender Offizier online ist. Nie im Kampf, im Dungeon oder im Raid.",
 	IT_GET = "%s holen", IT_GET_TIP = "Fragt jetzt die Offiziere, die online sind und das Spiel in dieser Sprache haben.",
 	IT_de = "Deutsch", IT_en = "Englisch", IT_HAVE = "%d gelesen, %d fehlen noch", IT_OLD = ", %d vor dem Update gelesen", IT_SEEN = "Gesehene Items", IT_LIST = "Liste vom Server", IT_SEENS = "%d, dazu %d, die das Spiel kennt", IT_SWEEP = "sucht alle Items im Spiel, %d%%",
 	IT_NOLIST = "noch keine, gelesen werden die gesehenen Items", IT_NOW = "Gerade", IT_READ = "liest, noch %d", IT_WAIT = "Pause (Kampf oder Instanz)",
 	IT_IDLE = "nichts zu tun", IT_ASK = "fragt die Offiziere ...", IT_RUN = "%s liefert, %d bekommen", IT_NOBODY = "kein Offizier online, der auf %s spielt",
 	IT_DONE = "fertig, %d bekommen", IT_LOST = "%s antwortet nicht mehr, %d bekommen", IT_NOTHING = "auf %s fehlt nichts",
+	IT_BUSY = "%s ist beschäftigt, geht von selbst weiter, %d bekommen", IT_AGAIN = ", versucht es von selbst wieder",
 }, {
 	IT_NAME = "Item data", IT_DESC = "Reads item texts from the game for bot and website, the other language comes from officers",
-	IT_ON = "Collect: on", IT_OFF = "Collect: off", IT_ON_TIP = "On: reads what is missing in your language by itself and asks for the other language on login and every 4 hours. Never in combat, dungeons or raids.",
+	IT_ON = "Collect: on", IT_OFF = "Collect: off", IT_ON_TIP = "On: reads what is missing in your language by itself and gets the other language by itself as soon as a matching officer is online. Never in combat, dungeons or raids.",
 	IT_GET = "Get %s", IT_GET_TIP = "Asks the officers who are online and play in this language now.",
 	IT_de = "German", IT_en = "English", IT_HAVE = "%d read, %d missing", IT_OLD = ", %d read before the update", IT_SEEN = "Seen items", IT_LIST = "List from server", IT_SEENS = "%d, plus %d known to the game", IT_SWEEP = "looking for all items in the game, %d%%",
 	IT_NOLIST = "none yet, reading the seen items", IT_NOW = "Right now", IT_READ = "reading, %d left", IT_WAIT = "Paused (combat or instance)",
 	IT_IDLE = "nothing to do", IT_ASK = "asking the officers ...", IT_RUN = "%s is sending, got %d", IT_NOBODY = "no officer online who plays in %s",
 	IT_DONE = "done, got %d", IT_LOST = "%s stopped answering, got %d", IT_NOTHING = "nothing missing in %s",
+	IT_BUSY = "%s is busy, continues by itself, got %d", IT_AGAIN = ", tries again by itself",
 })
 
 local IT = {}
@@ -106,8 +108,16 @@ local function want(lang)
 	local d, out, rest = db(), {}, {}
 	if not d then return out, 0 end
 	local have, no, now, first = d.items[lang], d.no[lang], time(), shown(d)
+	-- was in der einen Sprache nicht lesbar ist, ist es in der anderen auch nicht. Kennt es das eigene Spiel nicht, braucht
+	-- man die andere Sprache gar nicht zu holen (store wirft es sonst weg)
+	local other, mine = d.no[lang == "de" and "en" or "de"], lang == myLang()
+	local function skip(id)
+		if now - (no[id] or 0) <= RETRY then return true end
+		local o = other[id]
+		return o ~= nil and (not mine or now - o <= RETRY)
+	end
 	local function add(id)
-		if goodId(id) and not have[id] and now - (no[id] or 0) > RETRY then
+		if goodId(id) and not have[id] and not skip(id) then
 			local t = first[id] and out or rest
 			t[#t + 1] = id
 		end
@@ -120,7 +130,7 @@ local function want(lang)
 	end
 	local again, n = {}, 0
 	for id in pairs(outdated(lang, have)) do
-		if goodId(id) and now - (no[id] or 0) > RETRY then
+		if goodId(id) and not skip(id) then
 			local t = first[id] and out or again
 			t[#t + 1], n = id, n + 1
 		end
@@ -342,47 +352,86 @@ end
 ------------------------------------------------------------
 -- Austausch unter Offizieren (Praefix KeineZeitIT, nur gefluestert, beide Seiten muessen Offizier sein)
 -- W: wer spielt in dieser Sprache, H: ich. Q: Sprache ~ IDs, I: ID ~ Name ~ Zeilen, N: nicht lesbar, E: Paket fertig
+-- Ab 1.7.1 dazu Z: das ganze Paket in einem Stueck, vom Spiel gepackt (gut ein Viertel der Menge). Wer das lesen kann, haengt
+-- PACK an seine IDs. Aeltere Versionen ueberspringen diese Nummer und schicken wie bisher I, N und E
 ------------------------------------------------------------
+local PACK = "zzzzzz"
 local comm
 local F, note      -- laufende Abfrage beim Sammler, letzter Hinweis
 local job          -- laufende Antwort beim Helfer
+local nextAuto = 0 -- ab wann es von selbst wieder probiert
+local noPack       -- Entpacken ging einmal nicht: bis zum Ausloggen ohne
+-- eine Addon Nachricht darf kein Nullzeichen haben
+local ESC, UNESC = { ["\0"] = "\1\2", ["\1"] = "\1\3" }, { ["\2"] = "\0", ["\3"] = "\1" }
+local function pack(s)
+	local z = G.Call("C_EncodingUtil.CompressString", s)
+	return type(z) == "string" and (z:gsub("[%z\1]", ESC)) or nil
+end
+local function unpackText(s)
+	if #s > 20000 then return nil end
+	s = G.Call("C_EncodingUtil.DecompressString", (s:gsub("\1([\2\3])", UNESC)))
+	return type(s) == "string" and #s <= BATCH * 12500 and s or nil
+end
 local function roster(short)
 	for i = 1, (G.Call("GetNumGuildMembers") or 0) do
 		local name, _, _, _, _, _, _, _, online = G.Call("GetGuildRosterInfo", i)
 		if type(name) == "string" and not G.Secret(name) and G.Short(name) == short then return name, online end
 	end
 end
-local function finish(text)
-	F, note = nil, text
+-- wait: so viele Sekunden, bis es von selbst wieder probiert
+local function finish(text, wait)
+	local d = db()
+	F, note, nextAuto = nil, text .. (wait and d and d.on and L.IT_AGAIN or ""), GetTime() + (wait or 4 * 3600)
 	if IT.draw then IT.draw() end
 end
-local function askNext()
-	local ids, asked = {}, {}
-	while #ids < BATCH and F.want[F.pos] do
-		local id = F.want[F.pos]
-		F.pos = F.pos + 1
-		ids[#ids + 1], asked[id] = G.to36(id), true
-	end
-	if #ids == 0 then return finish(L.IT_DONE:format(F.got)) end
-	F.asked, F.t = asked, GetTime()
+-- fragt nach allem, was vom Paket noch fehlt
+local function ask()
+	local ids = {}
+	for id in pairs(F.asked) do ids[#ids + 1] = G.to36(id) end
+	if not noPack and C_EncodingUtil and C_EncodingUtil.DecompressString then ids[#ids + 1] = PACK end
+	F.t = GetTime()
 	comm.Send("Q", F.lang .. "~" .. table.concat(ids, ","), "WHISPER", false, F.full)
+end
+local function askNext()
+	local n = 0
+	F.asked, F.busy = {}, 0
+	while n < BATCH and F.want[F.pos] do
+		F.asked[F.want[F.pos]], F.pos, n = true, F.pos + 1, n + 1
+	end
+	if n == 0 then return finish(L.IT_DONE:format(F.got), 300) end
+	ask()
 end
 local function watch()
 	if not F then return end
-	if F.state == "who" and GetTime() - F.t > 20 then
-		return finish(L.IT_NOBODY:format(L["IT_" .. F.lang]))
-	elseif F.state == "run" and GetTime() - F.t > 600 then
-		return finish(L.IT_LOST:format(F.helper, F.got))
+	local idle = GetTime() - F.t
+	if F.state == "who" then
+		if idle > 20 then return finish(L.IT_NOBODY:format(L["IT_" .. F.lang]), 900) end
+	else
+		local _, online = roster(F.helper)
+		if not online then return finish(L.IT_LOST:format(F.helper, F.got), 300) end
+		if not next(F.asked) then
+			-- alles da, nur das Ende vom Paket ist verloren gegangen
+			if idle > 15 then askNext() end
+		elseif idle > 120 then
+			-- der Helfer ist im Kampf oder in einer Instanz, oder etwas ging verloren: nochmal fragen. Arbeitet er noch
+			-- daran, ueberhoert er das. Nach einer halben Stunde sucht es neu, vielleicht liefert dann jemand anderes
+			F.busy = F.busy + 1
+			if F.busy > 15 then return finish(L.IT_LOST:format(F.helper, F.got), 300) end
+			ask()
+			if IT.draw then IT.draw() end
+		end
 	end
-	C_Timer.After(5, watch)
+	if F then C_Timer.After(5, watch) end
 end
 function IT.Fetch()
 	if not db() or not comm or F or not isOfficer() then return end
 	local lang = otherLang()
+	local who = T.BiS.OfficersOnline()
+	if #who == 0 then return finish(L.IT_NOBODY:format(L["IT_" .. lang]), 300) end
 	local ids = want(lang)
 	if #ids == 0 then return finish(L.IT_NOTHING:format(L["IT_" .. lang])) end
-	F = { state = "who", lang = lang, want = ids, pos = 1, got = 0, t = GetTime(), asked = {} }
-	for _, name in ipairs(T.BiS.OfficersOnline()) do comm.Send("W", lang, "WHISPER", true, name) end
+	F = { state = "who", lang = lang, want = ids, pos = 1, got = 0, t = GetTime(), asked = {}, busy = 0 }
+	for _, name in ipairs(who) do comm.Send("W", lang, "WHISPER", true, name) end
 	C_Timer.After(5, watch)
 	if IT.draw then IT.draw() end
 end
@@ -393,6 +442,19 @@ local function serve()
 	if not quietTime() or G.CommBusy() then return end
 	local full, online = roster(job.from)
 	if not online then job = nil return end
+	if job.pack then
+		if job.open > 0 then return end
+		local t = {}
+		for _, m in ipairs(job.out) do t[#t + 1] = m[2] end
+		for _, id in ipairs(job.no) do t[#t + 1] = id end
+		local z = pack(table.concat(t, "\n"))
+		if z and #z <= 20000 then
+			comm.Send("Z", z, "WHISPER", false, full)
+			job = nil
+			return
+		end
+		job.pack = false
+	end
 	local m = table.remove(job.out, 1)
 	if m then
 		comm.Send(m[1], m[2], "WHISPER", false, full)
@@ -400,6 +462,27 @@ local function serve()
 		if #job.no > 0 then comm.Send("N", table.concat(job.no, ","), "WHISPER", false, full) end
 		comm.Send("E", "", "WHISPER", false, full)
 		job = nil
+	end
+end
+-- ein Text vom Helfer: ID ~ Name ~ Zeilen
+local function take(rec)
+	local s, name, lines = rec:match("^(%w+)~([^~]*)~([^~]*)$")
+	local id = s and G.from36(s)
+	if not id or not F.asked[id] then return end
+	F.asked[id] = nil
+	local lang, d = F.lang, db()
+	name, lines = clean(name, 200), checkLines(lines)
+	-- unbrauchbar: erst nach einer Woche wieder, sonst fragt es ewig danach
+	if name == "" or not lines then d.no[lang][id] = time() return end
+	F.got = F.got + 1
+	read(id, function(i, own)
+		if own then store(lang, i, name, lines) else d.no[lang == "de" and "en" or "de"][i] = time() end
+	end, true)
+end
+local function unreadable(list)
+	for s in list:gmatch("%w+") do
+		local id = G.from36(s)
+		if id and F.asked[id] then F.asked[id], db().no[F.lang][id] = nil, time() end
 	end
 end
 local function onMsg(kind, payload, sender, chan)
@@ -413,7 +496,7 @@ local function onMsg(kind, payload, sender, chan)
 	elseif kind == "Q" then
 		local lang, list = payload:match("^(%a%a)~([%w,]+)$")
 		if not lang or lang ~= myLang() or job then return end
-		local j, n = { from = sender, out = {}, no = {}, open = 0 }, 0
+		local j, n = { from = sender, out = {}, no = {}, open = 0, pack = list:sub(-#PACK) == PACK }, 0
 		for s in list:gmatch("%w+") do
 			local id = G.from36(s)
 			if goodId(id) and n < BATCH then
@@ -436,29 +519,30 @@ local function onMsg(kind, payload, sender, chan)
 	elseif kind == "H" then
 		if F.state ~= "who" or payload ~= F.lang then return end
 		F.helper, F.full, F.state = sender, roster(sender), "run"
-		if not F.full then return finish(L.IT_LOST:format(sender, 0)) end
+		if not F.full then return finish(L.IT_LOST:format(sender, 0), 300) end
 		askNext()
 	elseif sender ~= F.helper then
 		return
 	elseif kind == "I" then
-		local s, name, lines = payload:match("^(%w+)~([^~]*)~([^~]*)$")
-		local id = s and G.from36(s)
-		if not id or not F.asked[id] then return end
-		F.asked[id], F.t = nil, GetTime()
-		name, lines = clean(name, 200), checkLines(lines)
-		if name == "" or not lines then return end
-		F.got = F.got + 1
-		local lang = F.lang
-		read(id, function(i, own) if own then store(lang, i, name, lines) end end, true)
+		F.t, F.busy = GetTime(), 0
+		take(payload)
 	elseif kind == "N" then
-		local d = db()
-		for s in payload:gmatch("%w+") do
-			local id = G.from36(s)
-			if F.asked[id] then F.asked[id] = nil d.no[F.lang][id] = time() end
-		end
-		F.t = GetTime()
+		F.t, F.busy = GetTime(), 0
+		unreadable(payload)
 	elseif kind == "E" then
 		askNext()
+	elseif kind == "Z" then
+		-- kommt eine alte Antwort doppelt, ist nichts davon mehr gefragt
+		local text = unpackText(payload)
+		if not text then
+			noPack = true
+			return ask()
+		end
+		local before = next(F.asked)
+		for rec in text:gmatch("[^\n]+") do
+			if rec:find("~", 1, true) then take(rec) else unreadable(rec) end
+		end
+		if before and not next(F.asked) then askNext() end
 	end
 	if IT.draw then IT.draw() end
 end
@@ -520,7 +604,7 @@ local function count(t)
 end
 local function nowText()
 	if F and F.state == "who" then return L.IT_ASK end
-	if F then return L.IT_RUN:format(F.helper, F.got) end
+	if F then return (F.busy > 0 and L.IT_BUSY or L.IT_RUN):format(F.helper, F.got) end
 	if sweeping and quietTime() then return L.IT_SWEEP:format(math.floor(db().sweep.pos * 100 / SWEEP)) end
 	if left() > 0 then return quietTime() and L.IT_READ:format(left()) or L.IT_WAIT end
 	return note or L.IT_IDLE
@@ -565,14 +649,21 @@ getBtn:SetScript("OnClick", function() IT.Fetch() end)
 page:SetScript("OnShow", draw)
 T.AddPage("it", page, draw)
 
--- beim Einloggen (nach dem Trubel) und alle 4 Stunden
+-- beim Einloggen (nach dem Trubel) und alle 4 Stunden. Die andere Sprache dazwischen immer wieder, solange etwas fehlt
 local function round()
 	C_Timer.After(4 * 3600, round)
 	local d = db()
 	if not d or not d.on then return end
 	IT.ReadOwn()
 	IT.Sweep()
-	IT.Fetch()
+end
+local function auto()
+	C_Timer.After(60, auto)
+	local d = db()
+	if not d or not d.on or F or GetTime() < nextAuto or not quietTime() then return end
+	-- zuerst die Gildenliste frisch holen, sonst fluestert es jemanden an, der schon weg ist
+	G.Call("C_GuildInfo.GuildRoster")
+	C_Timer.After(3, IT.Fetch)
 end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
@@ -587,6 +678,7 @@ ev:SetScript("OnEvent", function(_, event)
 	db()
 	for name in pairs(SEE) do pcall(ev.RegisterEvent, ev, name) end
 	C_Timer.After(60, round)
+	C_Timer.After(62, auto)
 end)
 
 T.Register({
