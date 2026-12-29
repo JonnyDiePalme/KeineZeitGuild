@@ -1659,6 +1659,8 @@ function NS.RecipeMats(id)
 		end
 	end
 	local qMin, qMax = sch.quantityMin, sch.quantityMax
+	-- Verzauberung ohne Gegenstand: dort steht im Spiel eine andere Zahl (zb 65), das ist keine Menge
+	if (num(sch.outputItemID) and sch.outputItemID or NS.db.out[id] or 0) == 0 then qMin, qMax = 1, 1 end
 	return out, sch.outputItemID, num(qMin) and qMin or 1, num(qMax) and qMax or (num(qMin) and qMin or 1)
 end
 

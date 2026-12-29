@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.2
+- Shopping list: vendor goods only come from the auction house if there are plenty and they are usually cheaper there
+- Shopping list: goods sold in packs are bought one by one at the vendor if your gold is not enough for a full pack
+- Professions: enchants no longer show a wrong amount
+
 ## 1.7.1
 - Shopping list: new button Import Export, takes your list to the website, from there into the game or to someone else
 - Shopping list: change the amount of consumables with + and -, right click for 10

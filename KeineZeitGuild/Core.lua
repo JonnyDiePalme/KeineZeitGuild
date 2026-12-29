@@ -172,6 +172,18 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.7.2",
+		de = {
+			"Einkaufszettel: Händler Ware kommt nur noch aus dem Auktionshaus, wenn dort viel davon liegt und sie dort meistens günstiger ist",
+			"Einkaufszettel: Ware in Packungen kauft das Addon beim Händler auch einzeln, wenn das Gold nicht für die ganze Packung reicht",
+			"Berufe: Verzauberungen zeigen keine falsche Stückzahl mehr",
+		},
+		en = {
+			"Shopping list: vendor goods only come from the auction house if there are plenty and they are usually cheaper there",
+			"Shopping list: goods sold in packs are bought one by one at the vendor if your gold is not enough for a full pack",
+			"Professions: enchants no longer show a wrong amount",
+		},
+	},
 	{ "1.7.1",
 		de = {
 			"Einkaufszettel: neuer Knopf Import Export, bringt deine Liste auf die Webseite, von dort ins Spiel oder zu jemand anderem",

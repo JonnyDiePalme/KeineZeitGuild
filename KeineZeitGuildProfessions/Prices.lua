@@ -275,6 +275,27 @@ merchEv:RegisterEvent("MERCHANT_SHOW")
 merchEv:RegisterEvent("MERCHANT_UPDATE")
 merchEv:SetScript("OnEvent", function() pcall(scanMerchant) end)
 
+-- Ware, die es auch beim Haendler gibt: lohnt sich das Auktionshaus wirklich? Der Scan kennt nur den tiefsten Preis und die
+-- Menge vom ganzen Item. Oft sind nur ein paar wenige billig, und die sind schnell weg. Darum nur, wenn viel drin ist (eigener
+-- Scan, hoechstens einen Tag alt) und der uebliche Preis der letzten 14 Tage auch unter dem vom Haendler liegt
+local PLENTY = 50
+local plentyCache = {}
+function NS.AhWorth(id, vendor)
+	local c = plentyCache[id]
+	if c and c.v == vendor and GetTime() - c.at < 120 then return c.yes end
+	local A, yes = Auctionator, false
+	local db, api = A and A.Database, A and A.API and A.API.v1
+	if type(db) == "table" and db.GetPriceHistory and api and api.GetAuctionAgeByItemID then
+		local ok1, age = pcall(api.GetAuctionAgeByItemID, ADDON, id)
+		local ok2, h = pcall(db.GetPriceHistory, db, tostring(id))
+		local q = ok2 and type(h) == "table" and type(h[1]) == "table" and h[1].available
+		local info = NS.HistInfo and NS.HistInfo(id)
+		yes = ok1 and type(age) == "number" and age <= 1 and type(q) == "number" and q >= PLENTY
+			and info ~= nil and info.goal ~= nil and info.goal < vendor
+	end
+	plentyCache[id] = { at = GetTime(), v = vendor, yes = yes }
+	return yes
+end
 -- Preis in Kupfer, Name der Quelle, Alter in Tagen (wenn bekannt), Haendler (true oder "est" wenn geschaetzt)
 function NS.Price(itemID)
 	if not itemID or NS.db.opts.prices == false then return nil end
@@ -293,7 +314,7 @@ function NS.Price(itemID)
 		end
 	end
 	local v, est = NS.VendorPrice(itemID)
-	if v and (not price or v <= price) then return v, L.PRICE_VENDOR, nil, est or true end
+	if v and (not price or v <= price or not NS.AhWorth(itemID, v)) then return v, L.PRICE_VENDOR, nil, est or true end
 	return price, src, age
 end
 

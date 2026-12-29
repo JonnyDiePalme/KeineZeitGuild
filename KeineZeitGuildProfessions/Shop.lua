@@ -1363,7 +1363,7 @@ local function buyAll()
 		end
 		if w.qty == 1 then return buyRest(w, chunks(w.want), each) end
 		-- Paket Ware: erst 1 probieren
-		if money() < w.price then return done(L.SHOP_MERCH_MONEY) end
+		if money() < each then return done(L.SHOP_MERCH_MONEY) end
 		local before = bagCount(w.id)
 		NS.Call("BuyMerchantItem", w.i, 1)
 		local waited = 0
