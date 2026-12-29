@@ -172,6 +172,22 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.7.3",
+		de = {
+			"Neu: BiS Gear unter Tools. Deine Wunschausrüstung pro Char, eine Liste für MS und eine für OS, mit Verzauberungen. Erscheint, sobald ein Offizier online ist",
+			"BiS Gear: Liste aus WowSims importieren oder Items mit Shift Klick in die Plätze legen. Rot fehlt dir noch, ein Klick auf den Platz zeigt, woher es kommt und wer es herstellen kann",
+			"BiS Gear: Droppt etwas von deiner Liste, bekommst du einen Hinweis. Die Liste sehen nur du und die Offiziere, ihre Vorschläge nimmst du an oder lehnst ab",
+			"Consumables, Raid Consumables und Raidbuffs: Der Import prüft jetzt alles genau, ein kaputter Text kann keine Fenster mehr verstellen",
+			"Raidbuffs: Hat ein Import das Fenster schon kaputt gemacht, stellt es sich beim Einloggen selbst zurück",
+		},
+		en = {
+			"New: BiS Gear under Tools. Your wish gear per char, one list for MS and one for OS, with enchants. Shows up as soon as an officer is online",
+			"BiS Gear: import a list from WowSims or put items into the slots with shift click. Red is still missing, a click on the slot shows where it comes from and who can craft it",
+			"BiS Gear: you get a hint when something from your list drops. Only you and the officers see the list, you accept or reject their suggestions",
+			"Consumables, raid consumables and raid buffs: the import now checks everything, a broken text can no longer mess up your windows",
+			"Raid buffs: if an import already broke the window, it resets itself when you log in",
+		},
+	},
 	{ "1.7.2",
 		de = {
 			"Einkaufszettel: Händler Ware kommt nur noch aus dem Auktionshaus, wenn dort viel davon liegt und sie dort meistens günstiger ist",

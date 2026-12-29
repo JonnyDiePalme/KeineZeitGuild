@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.3
+- New: BiS Gear under Tools. Your wish gear per char, one list for MS and one for OS, with enchants. Shows up as soon as an officer is online
+- BiS Gear: import a list from WowSims or put items into the slots with shift click. Red is still missing, a click on the slot shows where it comes from and who can craft it
+- BiS Gear: you get a hint when something from your list drops. Only you and the officers see the list, you accept or reject their suggestions
+- Consumables, raid consumables and raid buffs: the import now checks everything, a broken text can no longer mess up your windows
+- Raid buffs: if an import already broke the window, it resets itself when you log in
+
 ## 1.7.2
 - Shopping list: vendor goods only come from the auction house if there are plenty and they are usually cheaper there
 - Shopping list: goods sold in packs are bought one by one at the vendor if your gold is not enough for a full pack

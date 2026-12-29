@@ -204,6 +204,10 @@ function B.SetGearRank(n)
 	if not a or not g or not B.IsOfficer() then return end
 	a.gearRank = a.gearRank or {}
 	a.gearRank[g] = math.max(0, math.min(B.MaxRank(), n))
+	-- mit Zeit (ab 1.7.3): sonst stellte ein Offizier, der die Freigabe verpasst hat, sie beim Einloggen fuer alle zurueck
+	a.gearT = a.gearT or {}
+	-- zwei Klicks in der gleichen Sekunde: der zweite muss neuer sein
+	a.gearT[g] = math.max(now(), (a.gearT[g] or 0) + 1)
 	B.SendRank()
 	G.Changed()
 end
@@ -586,7 +590,11 @@ function B.SendRank()
 	if not B.IsOfficer() then return end
 	send("R", tostring(B.Threshold()), "GUILD")
 	local a, g = adb(), B.Guild()
-	if a and g and a.gearRank and a.gearRank[g] then send("G", tostring(a.gearRank[g]), "GUILD") end
+	local n = a and g and a.gearRank and a.gearRank[g]
+	if not n then return end
+	-- ohne Zeit fuer Versionen vor 1.7.3, die lesen nur eine Zahl
+	send("G", tostring(n), "GUILD")
+	if a.gearT and a.gearT[g] then send("G", n .. ";" .. to36(a.gearT[g]), "GUILD") end
 end
 -- S3: Rang Einstellungen nur von Gildenleitung und dem Rang darunter laut Gildenliste. Fehlt die Liste noch, gilt nichts
 local function fromOfficer(sender, chan)
@@ -728,11 +736,17 @@ local function handler(kind, payload, sender, chan)
 			G.Changed()
 		end
 	elseif kind == "G" then
-		local n = tonumber(payload)
+		local r, t = payload:match("^(%d+);(%w+)$")
+		local n = tonumber(r or payload)
+		t = t and from36(t) or 0
 		local a, g = adb(), B.Guild()
-		if validRank(n) and a and g and fromOfficer(sender, chan) then
-			a.gearRank = a.gearRank or {}
+		if validRank(n) and a and g and fromOfficer(sender, chan) and not future(t) then
+			a.gearRank, a.gearT = a.gearRank or {}, a.gearT or {}
+			-- die neuere Einstellung gilt. Ohne Zeit nur, solange noch keine mit Zeit da ist
+			local mine = a.gearT[g] or 0
+			if t < mine or (t == mine and t > 0) then return end
 			a.gearRank[g] = n
+			a.gearT[g] = t > 0 and t or nil
 			G.Changed()
 		end
 	elseif kind == "X" then
@@ -1482,7 +1496,11 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
 		-- Offiziere gleichen alle 30 Minuten kurz ab (eine Nachricht), so holt jeder nach, was er verpasst hat
 		local function loop()
 			C_Timer.After(1800 + math.random(0, 300), function()
-				if not (G.InInstance and G.InInstance()) and GetTime() - lastSummary > 600 then pcall(B.SendSummary) end
+				if not (G.InInstance and G.InInstance()) then
+					if GetTime() - lastSummary > 600 then pcall(B.SendSummary) end
+					-- wer erst nach den Offizieren einloggt, erfaehrt so auch, was freigegeben ist
+					pcall(B.SendRank)
+				end
 				loop()
 			end)
 		end

@@ -110,6 +110,8 @@ end
 
 ------------------------------------------------------------
 -- Loot Verlauf: n[Abend] = "Tag~Instanz~Raid~Name;Name", e[Kennung] = "Abend~Zeit~Item~an~KLASSE~Art~von~Hand"
+-- s[Kennung] = "SR~Name;Name": 1 der Gewinner hatte es reserviert, dahinter alle, die es reserviert hatten. "-" statt Namen: nicht
+-- bekannt. Fehlt der Eintrag, war keine SR Liste geladen. Eigene Tabelle, weil Programme vor 1.9.0 bei e genau acht Felder wollen
 ------------------------------------------------------------
 function SY.Loot(g, people)
 	local log, LV = KeineZeitGuildToolsDB.lootlog, T.LootHistory
@@ -157,7 +159,7 @@ function SY.Loot(g, people)
 		r.inst = r.inst or ids[raid]
 		return r, day
 	end
-	local out, who = { v = 1, n = {}, e = {}, ohne = 0 }, {}
+	local out, who = { v = 1, n = {}, e = {}, s = {}, ohne = 0 }, {}
 	for key, v in pairs(log.e) do
 		local an = v.de and "" or name(v.to)
 		-- g fehlt bei alten Eintraegen: die kamen alle von Hand oder von unseren Offizieren
@@ -187,6 +189,15 @@ function SY.Loot(g, people)
 			local class = type(v.c) == "string" and v.c:upper():match("^%u+$") or ""
 			local art = v.de and "weg" or (v.os and "os" or "ms")
 			out.e[id] = table.concat({ r and r.id or "", v.t, v.i, an, class, art, name(v.by), v.ed and 1 or 0 }, "~")
+			if v.sl and not v.de then
+				local l, da = {}, {}
+				for _, n in ipairs(v.rs or {}) do
+					n = name(n)
+					if n ~= "" and not da[n] then l[#l + 1], da[n] = n, true end
+				end
+				table.sort(l)
+				out.s[id] = (v.sr and 1 or 0) .. "~" .. (v.rs and table.concat(l, ";") or "-")
+			end
 		end
 	end
 	for id, w in pairs(who) do

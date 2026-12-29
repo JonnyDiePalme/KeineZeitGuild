@@ -1621,10 +1621,12 @@ local CS_SHARE = {
 	entries = function() return csEntries(db()) end,
 	fromChar = function(m) return csEntries(m and m.cs) end,
 	rowOf = function(e)
-		if type(e) ~= "table" or type(e.id) ~= "number" or (e.s ~= 1 and e.s ~= 2) then return nil end
-		local extra = (type(e.a) == "table" and #e.a > 0) and (" |cff808080(+" .. #e.a .. ")|r") or ""
+		if type(e) ~= "table" or not T.Share.IsItem(e.id) or (e.s ~= 1 and e.s ~= 2) then return nil end
+		if e.w ~= nil and not T.Share.Int(e.w, 0, 9999) then return nil end
+		local alts, known = #T.Share.Alts(e.a), T.Share.Real(e.id)
+		local extra = alts > 0 and (" |cff808080(+" .. alts .. ")|r") or ""
 		return { key = e.s .. ":" .. e.id, icon = T.Share.ItemIcon(e.id), text = T.Share.ItemName(e.id) .. extra,
-			right = "x" .. (tonumber(e.w) or 1), group = L.SH_SPEC:format(e.s), item = e.id }
+			right = known and "x" .. (e.w or 1) or L.EK_UNKNOWN, off = not known, group = L.SH_SPEC:format(e.s), item = known and e.id or nil }
 	end,
 	diff = function(e)
 		local x = csMine(e)
@@ -1642,9 +1644,7 @@ local CS_SHARE = {
 			elseif C.Add(e.id, tonumber(e.w) or 1, e.s) then
 				n = n + 1
 			end
-			for _, a in ipairs(type(e.a) == "table" and e.a or {}) do
-				if type(a) == "number" then C.AddAlt(e.id, a, e.s) end
-			end
+			for _, a in ipairs(T.Share.Alts(e.a)) do C.AddAlt(e.id, a, e.s) end
 		end
 		return n
 	end,

@@ -10,7 +10,7 @@ New here? Every part has a tour: the arrow button below the **?** at the top rig
 - **KeineZeitGuild**: the base window with the bar on the left, Classic or ElvUI look, German or English
 - **KeineZeitGuildProfessions**: guild professions and members, needs the base window
 - **KeineZeitGuildbank**: mobile guild bank, needs the base window
-- **KeineZeitGuildTools**: extra tools (Raid Consumables, Consumables, Raid buffs, Loot Rules, Ready check), needs the base window
+- **KeineZeitGuildTools**: extra tools (Raid Consumables, Consumables, Raid buffs, BiS Gear, Loot Rules, Ready check), needs the base window
 
 ## Professions
 - **Who can craft it**: pick a profession and a player to see their recipes, or search a recipe to see everyone who knows it
@@ -35,6 +35,7 @@ Each tool can be switched on and off on its own.
 - **Raid Consumables**: plan flasks, elixirs, food, scrolls and weapon buffs per spec with the stacking rules of WowSims Forever. On screen box with time left, click uses the item. Sets can be exchanged with WowSims (JSON export and import)
 - **Consumables**: supply per spec, what you carry, what is missing. Crafting view with mats, costs and crafters, shopping list window, mats into the trade window with one click, list to Auctionator Counts your alts (bags, bank, mail), alternatives per entry (only the cheapest is bought) and vendor prices.
 - **Raid buffs**: missing buffs before the pull (click asks in raid chat), debuffs on the boss in combat
+- **BiS Gear**: your wish gear per char, one list for MS and one for OS with enchants, import from WowSims. Shows what is missing, where it comes from and who can craft it, with a hint when it drops. Only you and the officers see your list
 - **Loot Rules**: need, greed or pass automatically per item, sell at the next vendor or delete with a button, groups, conditions for whole kinds of items, keep amounts, share lists as text, own list per char
 - **Ready check**: a small window shows what you are still missing and what runs out soon
 - **Import Export**: share settings of Consumables, Raid Consumables and Raid buffs, or take them from another char

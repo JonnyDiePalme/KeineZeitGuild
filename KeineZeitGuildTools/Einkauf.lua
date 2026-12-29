@@ -23,7 +23,7 @@ G.AddTexts({
 })
 
 local MAX_ITEMS = 300
-local function int(v, lo, hi) return type(v) == "number" and v >= lo and v <= hi and v == math.floor(v) end
+local int = T.Share.Int
 -- stimmt ein Feld nicht, gilt der ganze Text nicht
 local function open(data)
 	if type(data) ~= "table" or data.v ~= 1 or not int(data.z, 1, 1e11) then return nil end
@@ -80,11 +80,7 @@ local function open(data)
 	for _, e in ipairs(out) do e.imp, recs[#recs + 1] = true, e end
 	return recs
 end
--- gibt es das Item im Spiel (kann der Client das nicht sagen, gilt es)
-local function real(id)
-	if not (C_Item and C_Item.GetItemInfoInstant) then return true end
-	return G.Call("C_Item.GetItemInfoInstant", id) ~= nil
-end
+local real = T.Share.Real
 local function dayName(t) return t == 0 and L.EK_ANY or L["EK_D" .. t] end
 
 local shared = {} -- was gerade zum Teilen offen ist

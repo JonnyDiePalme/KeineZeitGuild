@@ -135,6 +135,23 @@ local function deep(t)
 	return o
 end
 Share.Copy = deep
+-- Zahlen aus einem Import: ganze Zahl in den Grenzen
+function Share.Int(v, lo, hi) return type(v) == "number" and v >= lo and v <= hi and v == math.floor(v) end
+function Share.IsItem(id) return Share.Int(id, 1, 2000000) end
+-- gibt es das Item im Spiel (kann der Client das nicht sagen, gilt es)
+function Share.Real(id)
+	if not (C_Item and C_Item.GetItemInfoInstant) then return true end
+	return G.Call("C_Item.GetItemInfoInstant", id) ~= nil
+end
+-- Ersatz Items und Alternativen: nur echte Nummern, hoechstens 20
+function Share.Alts(a)
+	local o = {}
+	for _, id in ipairs(type(a) == "table" and a or {}) do
+		if Share.IsItem(id) and #o < 20 then o[#o + 1] = id end
+	end
+	return o
+end
+local MAX_ROWS = 600
 function Share.ItemName(id)
 	local n = G.Call("C_Item.GetItemNameByID", id) or G.Call("GetItemInfo", id)
 	if type(n) ~= "string" then
@@ -478,6 +495,8 @@ paste:HookScript("OnTextChanged", function(self)
 	local data = body and deser(body)
 	-- eigene Pruefung vom Tool: gibt die Eintraege zurueck oder nil, wenn etwas nicht stimmt
 	if def.open and data ~= nil then data = def.open(data) end
+	-- kein Tool hat so viele Eintraege
+	if type(data) == "table" and #data > MAX_ROWS then data = nil end
 	st.bad = text ~= "" and type(data) ~= "table"
 	setRows(type(data) == "table" and data or {})
 	draw()
@@ -562,6 +581,7 @@ for k, b in pairs(tabs) do
 	b:SetScript("OnClick", function() if def then Share.Open(def, k) end end)
 end
 -- ein Knopf pro Tool, oben rechts in der Seitenleiste neben "Einstellungen". Oeffnet das Fenster mit den Reitern
+Share.Buttons = {} -- fuer den Test Harness
 function Share.Button(parent, d)
 	local b = G.MakeButton(parent, 96, 20)
 	b:SetPoint("TOPRIGHT", -10, -9)
@@ -570,5 +590,6 @@ function Share.Button(parent, d)
 	G.Tip(b, function() return L.SH_BTN_TIP end)
 	b:SetScript("OnShow", function(self) self:SetText(L.SH_BTN) end)
 	b:SetText(L.SH_BTN)
+	Share.Buttons[#Share.Buttons + 1] = b
 	return b
 end

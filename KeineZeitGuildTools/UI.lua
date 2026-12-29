@@ -968,8 +968,10 @@ local CP_SHARE = {
 	entries = function() return cpEntries(P.CharDB()) end,
 	fromChar = function(m) return cpEntries(m and m.cp) end,
 	rowOf = function(e)
-		if type(e) ~= "table" or type(e.id) ~= "number" or not P.ROW[e.r] or not cpSet(e.s) then return nil end
-		return { key = e.s .. e.r .. e.id, icon = P.Icon(e.id), text = P.Name(e.id), group = L.SH_SET:format(e.s), item = e.id }
+		if type(e) ~= "table" or not T.Share.IsItem(e.id) or not P.ROW[e.r] or not cpSet(e.s) then return nil end
+		local known = T.Share.Real(e.id)
+		return { key = e.s .. e.r .. e.id, icon = P.Icon(e.id), text = P.Name(e.id), group = L.SH_SET:format(e.s), item = known and e.id or nil,
+			off = not known, right = not known and L.EK_UNKNOWN or nil }
 	end,
 	diff = function(e)
 		local set = cpSet(e.s)
@@ -984,9 +986,10 @@ local CP_SHARE = {
 			local set = cpSet(e.s)
 			if set and set.rows[e.r] then
 				P.Pick(set, e.r, e.id)
-				if type(e.a) == "table" and #e.a > 0 then
+				local alts = T.Share.Alts(e.a)
+				if #alts > 0 then
 					set.alts = set.alts or {}
-					set.alts[e.id] = T.Share.Copy(e.a)
+					set.alts[e.id] = alts
 				end
 				n = n + 1
 			end

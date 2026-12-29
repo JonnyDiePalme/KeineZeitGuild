@@ -13,7 +13,18 @@ T.Raidbuffs = R
 ------------------------------------------------------------
 -- Speicher pro Char: Auswahl pro Spec, zwei Fenster
 ------------------------------------------------------------
+-- Grenzen wie bei den Knoepfen. Was nicht passt (zb aus einem kaputten Import), zaehlt wie nicht eingestellt
+local ANCHOR = { TOPLEFT = 1, TOP = 1, TOPRIGHT = 1, LEFT = 1, CENTER = 1, RIGHT = 1, BOTTOMLEFT = 1, BOTTOM = 1, BOTTOMRIGHT = 1 }
+local function inRange(v, lo, hi) return type(v) == "number" and v >= lo and v <= hi end
+local WIN_NUM = { size = { 20, 56 }, cols = { 1, 12 }, font = { 20, 70 } }
+local function goodPos(p)
+	return type(p) == "table" and ANCHOR[p[1]] and ANCHOR[p[2]] and inRange(p[3], -5000, 5000) and inRange(p[4], -5000, 5000)
+end
 local function winDefaults(o)
+	for k, r in pairs(WIN_NUM) do
+		if not inRange(o[k], r[1], r[2]) then o[k] = nil end
+	end
+	if not goodPos(o.pos) then o.pos = nil end
 	o.raid = (o.raid == nil) and true or o.raid
 	o.dungeon = o.dungeon or false
 	o.size = o.size or 32
@@ -1591,9 +1602,13 @@ for _, e in ipairs(D.buffs or {}) do BYNAME.b[e.n] = e end
 for _, e in ipairs(D.debuffs or {}) do BYNAME.d[e.n] = e end
 local function winSettings(o)
 	local c = {}
-	for k, v in pairs(o or {}) do
-		if k ~= "pos" and type(v) ~= "table" then c[k] = v end
+	for _, k in ipairs({ "show", "raid", "dungeon", "locked", "all" }) do
+		if type(o[k]) == "boolean" then c[k] = o[k] end
 	end
+	for k, r in pairs(WIN_NUM) do
+		if inRange(o[k], r[1], r[2]) then c[k] = o[k] end
+	end
+	if o.mode == "all" or o.mode == "remind" then c.mode = o.mode end
 	return c
 end
 local function rbEntries(d)
@@ -1630,7 +1645,7 @@ local RB_SHARE = {
 			if not x then return nil end
 			return { key = e.k .. e.s .. e.n, icon = R.Icon(x), text = R.Label(x),
 				group = (e.k == "b" and L.SH_RB_BUFFS or L.SH_RB_DEBUFFS):format(e.s) }
-		elseif (e.k == "win" and type(e.o) == "table") or (e.k == "pos" and type(e.p) == "table") then
+		elseif (e.k == "win" and type(e.o) == "table") or (e.k == "pos" and goodPos(e.p)) then
 			if e.w ~= "bw" and e.w ~= "dw" then return nil end
 			local txt = e.k == "win" and (e.w == "bw" and L.SH_RB_WIN_B or L.SH_RB_WIN_D) or (e.w == "bw" and L.SH_RB_POS_B or L.SH_RB_POS_D)
 			return { key = e.k .. e.w, text = txt, group = L.SH_RB_WINDOWS }
@@ -1657,11 +1672,9 @@ local RB_SHARE = {
 			if e.k == "b" or e.k == "d" then
 				d.sel[e.s][e.k][e.n] = true
 			elseif e.k == "win" then
-				for k, v in pairs(e.o) do
-					if type(v) ~= "table" then d[e.w][k] = v end
-				end
+				for k, v in pairs(winSettings(e.o)) do d[e.w][k] = v end
 			elseif e.k == "pos" then
-				d[e.w].pos = T.Share.Copy(e.p)
+				d[e.w].pos = { e.p[1], e.p[2], e.p[3], e.p[4] }
 			end
 			n = n + 1
 		end
