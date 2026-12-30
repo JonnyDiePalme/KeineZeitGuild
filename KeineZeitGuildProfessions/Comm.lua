@@ -150,6 +150,7 @@ NS.EncodeChar, NS.DecodeChar = encodeChar, decodeChar
 -- Was wird wann gesendet
 ------------------------------------------------------------
 local pendingData, seenData = {}, {}
+local ownSent = {} -- eigener Char -> Stand und Zeit vom letzten Schicken
 
 -- Daten eines Chars, wie sie an die aktuelle Gilde gehen: eigene oder die der Gilde
 local function charFor(name)
@@ -183,6 +184,7 @@ local function sendChar(name)
 		else
 			my.sent[g] = true
 		end
+		ownSent[name] = { c.updated, GetTime() }
 	end
 	local stamp = c.updated
 	-- P1: liegt der Datensatz noch in der Schlange und hat ihn inzwischen jemand anderes geschickt, faellt er weg.
@@ -201,7 +203,10 @@ local function scheduleChar(name, fast)
 	local online = 0
 	for _, r in pairs(NS.roster) do if r.online then online = online + 1 end end
 	local spread = math.min(40, 10 + online / 2)
-	C_Timer.After(fast and (0.5 + math.random() * 1.5) or (1 + math.random() * spread), function()
+	-- eigener Char mit gleichem Stand hoechstens alle 4 Minuten: loggen viele kurz nacheinander ein, reicht einmal fuer alle
+	local o, wait = ownSent[name], 0
+	if o and o[1] == c.updated then wait = math.max(0, 240 - (GetTime() - o[2])) end
+	C_Timer.After(wait + (fast and (0.5 + math.random() * 1.5) or (1 + math.random() * spread)), function()
 		pendingData[name] = nil
 		local cur = charFor(name)
 		if not cur or not cur.updated then return end
@@ -537,11 +542,17 @@ end
 ------------------------------------------------------------
 local handlers = {}
 
-local wantAsked, lastFull = {}, -100
+local lastFull = -100
+-- Pruefsummen, die verglichen sind (meine und seine): die ganze Liste kam, sie nochmal zu holen bringt nichts Neues. Kennt einer
+-- einen Char, den der andere nicht annimmt, passten sie nie, und alle fragten alle 20 Minuten jeden (30.12.2026)
+local compared, wHeard = {}, {}
+local rHeard = {} -- Char -> wann zuletzt jemand danach gefragt hat
+local function pair(theirs) return ("%x"):format(NS.Hash(table.concat(summaryParts(), ";"))) .. theirs end
 -- jemand bittet um die ganze Liste (seine Pruefsumme passt nicht): einmal ganz senden
 handlers.W = function(payload)
+	if NS.roster[payload] then wHeard[payload] = GetTime() end
 	if payload ~= NS.Me() then return end
-	if GetTime() - lastFull < 30 then return end
+	if GetTime() - lastFull < 120 then return end
 	lastFull = GetTime()
 	sendSummary(true)
 end
@@ -560,12 +571,17 @@ handlers.S = function(payload, sender)
 		local a, b = (f[7] or ""):match("^(%d+)%.(%d+)")
 		local modern = a and (tonumber(a) > 1 or (tonumber(a) == 1 and tonumber(b) >= 5))
 		if modern and ("%x"):format(NS.Hash(table.concat(mine, ";"))) ~= sumHash then
-			local now = GetTime()
-			if now - (wantAsked[sender] or -100) > 60 then
-				wantAsked[sender] = now
-				C_Timer.After(1 + math.random() * 3, function() send("W", sender) end)
-			end
+			-- die Antwort geht an alle, darum reicht es, wenn einer bittet
+			C_Timer.After(5 + math.random() * 55, function()
+				local now, p = GetTime(), ready() and pair(sumHash)
+				-- inzwischen durch die anderen auf dem gleichen Stand, gerade gebeten oder schon verglichen
+				if not p or p == sumHash .. sumHash or now - (wHeard[sender] or -1000) < 120 or now - (compared[p] or -10000) < 3600 then return end
+				wHeard[sender] = now
+				send("W", sender)
+			end)
 		end
+	elseif ready() then
+		compared[pair(("%x"):format(NS.Hash(f[4] or "")))] = GetTime()
 	end
 	if NS.db and NS.CurGuild() and f[7] and from36(f[8]) < (chanSet(NS.CurGuild()).ts or 0) then
 		C_Timer.After(2 + math.random() * 8, function() sendChanSet(NS.CurGuild()) end)
@@ -598,7 +614,18 @@ handlers.S = function(payload, sender)
 		end
 	end
 	if #want > 0 then
-		C_Timer.After(1 + math.random() * 3, function() send("R", table.concat(want, ";")) end)
+		-- der Datensatz geht an alle: wonach gerade ein anderer gefragt hat, das kommt von selbst
+		C_Timer.After(2 + math.random() * 18, function()
+			local now, ask = GetTime(), {}
+			for _, name in ipairs(want) do
+				local c = others[name]
+				if now - (rHeard[name] or -1000) > 60 and (not c or (c.updated or 0) < theirs[name]) then
+					rHeard[name] = now
+					ask[#ask + 1] = name
+				end
+			end
+			if #ask > 0 then send("R", table.concat(ask, ";")) end
+		end)
 	end
 	-- wer von einem Beruf mehr Rezepte kennt, schickt die Liste
 	local theirAll = {}
@@ -743,6 +770,7 @@ handlers.R = function(payload)
 	for name in payload:gmatch("[^;]+") do
 		n = n + 1
 		if n > 50 then break end
+		if charFor(name) then rHeard[name] = GetTime() end
 		if charFor(name) then scheduleChar(name, NS.db.myChars[name] ~= nil) end
 	end
 end

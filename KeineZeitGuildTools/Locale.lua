@@ -40,7 +40,7 @@ G.AddTexts({
 	CPG_CriticalStrike = "Kritisch", CPG_AttackPower = "Angriffskraft", CPG_PhysicalDamage = "Waffenschaden", CPG_SpellPower = "Zaubermacht",
 	CPG_FrostSpellPower = "Frostzauber", CPG_FireSpellPower = "Feuerzauber", CPG_HolySpellPower = "Heiligzauber", CPG_ShadowSpellPower = "Schattenzauber",
 	CPG_NatureSpellPower = "Naturzauber", CPG_Healing = "Heilung", CPG_HealthRegeneration = "Leben Reg", CPG_ManaRegeneration = "Mana Reg",
-	CPG_ShadowResistance = "Schattenwid", CPG_Health = "Leben", CPG_Armor = "Rüstung", CPG_Hitfood = "Treffer", CPG_Rum = "Rum", CPG_Zanza = "Zanza",
+	CPG_ShadowResistance = "Schattenwid", CPG_Health = "Leben", CPG_Armor = "Rüstung", CPG_Hitfood = "Treffer", CPG_Rum = "Rum", CPG_Familiar = "Begleiter", CPG_Zanza = "Zanza",
 	-- Einstellungen des Planers
 	CP_OPT = "Einstellungen", CP_BOX = "Box auf dem Bildschirm zeigen", CP_IN_RAID = "Raid", CP_IN_DUNGEON = "Dungeon", CP_EVERYWHERE = "Immer", CP_OWN_RIGHT = "Rechtsklick: benutzen, auf eine Waffe oder entfernen", CP_OWN_USE = "Benutzen", CP_OWN_MH = "Auf Haupthand", CP_OWN_OH = "Auf Nebenhand", CP_OWN_REMOVE = "Entfernen", CP_WHERE_TIP = "Wo die Box erscheint. Immer heisst auch draussen in der Welt. Lose oder bei offener Seite ist sie immer da, damit du sie hinschieben kannst.", CP_ONLY_ONE = "nur 1 möglich", CP_BOX_MH = "MH", CP_BOX_OH = "OH", CP_COLS = "Pro Zeile", CP_MODE = "Anzeige",
 	CP_MODE_ALL = "Immer alle zeigen", CP_MODE_REMIND = "Nur erinnern (fehlt oder läuft in 5 Min ab)",

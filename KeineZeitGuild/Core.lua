@@ -172,6 +172,24 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.7.5",
+		de = {
+			"BiS Gear: Bei über 200 Items steht jetzt, woher sie kommen, die meisten aus BD, Hyjal und Onyxia. PvP Items sind als PvP angeschrieben",
+			"Raid Consumables: Mehr Vorschläge für Schutz Krieger und Magier, eine neue Rolle, Werte auf dem neusten Stand",
+			"Daten aus WowSims Forever vom 30.12.2026. Neue Daten kommen ab jetzt von selbst über die Gilde, ohne neue Version vom Addon",
+			"Einkaufszettel: Stellt ein Twink etwas für dich her, bleibt bei ihm, was er dafür schon hat. Es geht nur noch hin, was ihm fehlt, und was unterwegs ist, zählt mit",
+			"Weniger Datenverkehr: In den ersten Minuten nach dem Einloggen, beim Bauen einer Gruppe und beim Flüstern wartet das Addon mit allem, was Zeit hat. Dazu wird viel weniger doppelt geschickt",
+			"Einkaufszettel: Stellt ein Twink Consumables für dich her, steht der Auftrag jetzt auf seinem Zettel, mit Material und Knopf. Was er gemacht hat, zählt sofort bei dir, und er schickt es mit einem Klick zurück",
+		},
+		en = {
+			"BiS Gear: more than 200 items now show where they come from, most of them from The Barrow Deeps, Hyjal and Onyxia. PvP items are marked as PvP",
+			"Raid Consumables: more suggestions for Protection Warriors and Mages, one new scroll, updated values",
+			"Data from WowSims Forever as of 30.12.2026. From now on new data arrives through the guild, without a new addon version",
+			"Shopping list: when an alt crafts something for you, he keeps the mats he already has. Only what he is missing gets sent, and mail on its way counts",
+			"Less traffic: during the first minutes after logging in, while a group is forming and while you whisper, the addon holds back everything that can wait. Far less data is sent twice",
+			"Shopping list: when an alt crafts consumables for you, his list now shows the order with its mats and a button. What he crafted counts for you right away and he can mail it back with one click",
+		},
+	},
 	{ "1.7.4",
 		de = {
 			"Einkaufszettel: Schickt dir ein Hersteller etwas per Post, sind seine Mats jetzt abgebucht, nicht nur beim Handeln",

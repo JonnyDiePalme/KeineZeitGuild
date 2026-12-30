@@ -587,11 +587,30 @@ do
 
 	local function enc(id, e) return NS.to36(id) .. ":" .. NS.to36(e[1]) .. ":" .. NS.to36(e[2]) end
 	-- verschicken in Paketen, to = Name des Anfragenden oder leer
-	local function send(ids, to)
+	-- whisper = nur an ihn: hat nur einer gefragt, brauchen es die anderen nicht
+	-- eigene Antwort an alle: Anzahl Pakete und ab welchem Stand sie gilt
+	local ownN, ownMin = 0, 0
+	-- eine Antwort geht an alle: wer gefragt hat, bevor sie anfing, hat damit auch, was er braucht
+	local lastP, startP = -1000, -1000
+	local need, done = {}, {} -- wer gefragt hat -> ab welchem Stand, wann beantwortet
+	local function send(ids, to, whisper)
 		if not comm or #ids == 0 then return end
 		local g, part = store(), {}
+		local all, nr = to ~= "" and not whisper, 0
+		-- wartet sie noch in der Schlange und ein anderer war schneller, faellt die eigene ganz weg
+		local t0, drop = GetTime(), false
+		local function other()
+			if whisper then drop = drop or (done[to] or -1000) > t0 else drop = drop or startP > t0 end
+			return drop
+		end
+		-- leer an alle: die Frage ist beantwortet
+		if whisper then comm.Send("P", to .. "~", "GUILD", true) end
 		local function flush()
-			if #part > 0 then comm.Send("P", (to or "") .. "~" .. table.concat(part, ";"), "GUILD") end
+			if #part > 0 then
+				nr = nr + 1
+				local late = to ~= "" and (nr == 1 and other or function() return drop end) or nil
+				comm.Send("P", (to or "") .. "~" .. table.concat(part, ";"), whisper and "WHISPER" or "GUILD", false, whisper and to or nil, late, all and "P" .. nr or nil)
+			end
 			part = {}
 		end
 		local limit = nowMin() - FRESH
@@ -603,6 +622,7 @@ do
 			end
 		end
 		flush()
+		if all then ownN = nr end
 	end
 
 	-- eigene Auctionator Preise pruefen: was neuer ist als bekannt, merken und schicken
@@ -663,7 +683,14 @@ do
 		if kind == "P" then
 			local to, body = payload:match("^([^~]*)~(.*)$")
 			if not body then return end
-			if to ~= "" then pending[to] = nil end
+			if to ~= "" and body == "" then
+				pending[to], done[to] = nil, GetTime()
+			elseif to ~= "" and to ~= NS.Short(NS.Me()) then
+				if GetTime() - lastP > 30 then startP = GetTime() end
+				lastP = GetTime()
+				pending[to] = nil
+				for who, t in pairs(pending) do if t <= startP then pending[who] = nil end end
+			end
 			local g, t, n = store(), nowMin(), 0
 			for a, b, c in body:gmatch("(%w+):(%w+):(%w+)") do
 				local id, p, d = tonumber(a, 36), tonumber(b, 36), tonumber(c, 36)
@@ -695,13 +722,35 @@ do
 				if e[2] >= limit and (n == 0 or e[2] > maxDay) then ids[#ids + 1] = id end
 			end
 			if #ids == 0 then return end
-			pending[sender] = true
-			C_Timer.After(2 + math.random() * 12, function()
-				if not pending[sender] or InCombatLockdown() then return end
-				pending[sender] = nil
-				answered[sender] = GetTime()
-				send(ids, sender)
-			end)
+			-- die eigene Antwort steht noch in der Schlange und hat alles, was er braucht
+			if maxDay >= ownMin and n > 0 and NS.CommHas(PREFIX, "P1") then return end
+			pending[sender], need[sender] = GetTime(), n == 0 and 0 or maxDay
+			-- etwas sammeln, damit eine Antwort fuer alle reicht, die gerade einloggen
+			local asked = GetTime()
+			local function answer()
+				if not pending[sender] then return end
+				if InCombatLockdown() or NS.InInstance() then
+					if GetTime() - asked < 900 then C_Timer.After(60, answer) else pending[sender] = nil end
+					return
+				end
+				-- die letzte laeuft noch: danach, dann fuer alle, die inzwischen gefragt haben
+				if NS.CommHas(PREFIX, "P" .. ownN) then C_Timer.After(30, answer) return end
+				local n, from = 0, need[sender]
+				for who in pairs(pending) do
+					n = n + 1
+					from = math.min(from, need[who])
+					answered[who] = GetTime()
+					pending[who] = nil
+				end
+				local out, old = {}, nowMin() - FRESH
+				for id, e in pairs(store()) do if e[2] >= old and e[2] > from then out[#out + 1] = id end end
+				-- Versionen vor 1.7.5 nehmen gefluesterte Preise nicht an
+				local v = NS.PeerVersion(sender)
+				local alone = n == 1 and type(v) == "string" and v:match("^%d") and not NS.NewerVersion("1.7.5", v)
+				if not alone then ownMin = from end
+				send(out, sender, alone)
+			end
+			C_Timer.After(20 + math.random() * 40, answer)
 		elseif NS.HistMsg then
 			NS.HistMsg(kind, payload, sender)
 		end
@@ -719,7 +768,7 @@ do
 	pcall(pev.RegisterEvent, pev, "AUCTION_HOUSE_CLOSED")
 	pev:SetScript("OnEvent", function(_, event)
 		if event == "PLAYER_LOGIN" then
-			if NS.NewComm then comm = NS.NewComm(PREFIX, handler) end
+			if NS.NewComm then comm = NS.NewComm(PREFIX, handler, { whisper = true }) end
 			NS.HistComm, NS.HistOn = comm, on
 			-- alte Preise weg
 			C_Timer.After(20, function()

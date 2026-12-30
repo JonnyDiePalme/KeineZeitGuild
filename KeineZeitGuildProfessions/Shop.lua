@@ -157,7 +157,7 @@ local function remove(rid)
 	changed()
 end
 -- alles vom Zettel nehmen
--- schon an Twinks geschickt: db.shopSent[Twink][Item] = Anzahl. Zaehlt beim Schicken und in der Anzeige mit
+-- schon an Twinks geschickt: db.shopSent[Twink][Item] = Anzahl. Gilt, bis er seine Post liest
 local function sentFor(who, id)
 	local s = NS.db and NS.db.shopSent and NS.db.shopSent[who]
 	return s and s[id] or 0
@@ -184,8 +184,28 @@ local function subReturn(who, id, n)
 	if r[id] <= 0 then r[id] = nil end
 	if not next(r) then NS.db.shopReturn[who] = nil end
 end
+-- Auftraege an eigene Twinks: db.shopOrder[Besteller] = { t = Zeit, w = { [Twink] = { [Rezept] = { n = wie oft, id = Item } } } }.
+-- Der Besteller schreibt sie bei jedem Rechnen neu (nur fuer seine Consumables, den Rest sehen alle auf dem Zettel).
+-- Was fuer mich zu machen ist: { { by, rid, line, n, id }, ... }
+local function ordersForMe()
+	local out = {}
+	if NS.demoWorld or NS.shopFake then return out end
+	for by, o in pairs(NS.db and NS.db.shopOrder or {}) do
+		if NS.Short(by) ~= NS.Short(me()) and time() - (o.t or 0) < 14 * 86400 then
+			for rid, e in pairs(o.w and o.w[NS.Short(me())] or {}) do
+				local line = NS.LineOf(rid)
+				if line and e.n > 0 then out[#out + 1] = { by = by, rid = rid, line = line, n = e.n, id = e.id, e = e } end
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.by ~= b.by then return a.by < b.by end
+		return a.rid < b.rid
+	end)
+	return out
+end
 local function clearAll()
-	if NS.db then NS.db.shopList, NS.db.shopSent, NS.db.shopReturn = {}, nil, nil end
+	if NS.db then NS.db.shopList, NS.db.shopReturn = {}, nil end
 	changed()
 end
 
@@ -258,6 +278,8 @@ local function scanMail()
 			end
 		end
 	end
+	-- was an diesen Char geschickt wurde, liegt jetzt in seiner Post und zaehlt dort
+	if NS.db.shopSent then NS.db.shopSent[me()] = nil end
 	NS.db.shopMail = NS.db.shopMail or {}
 	-- weniger in der Post als vorher: was davon fuer mich unterwegs war, ist jetzt in den Taschen
 	local old = NS.db.shopMail[me()] or {}
@@ -476,6 +498,14 @@ local function plan()
 	-- Hersteller aus der Gilde: was ich ihm beim Handeln schon gegeben habe, liegt bei ihm (db.shopGiven).
 	-- Gilt nur fuer die Eintraege, die er fuer mich herstellt (curGc)
 	local curGc, gUsed = nil, {}
+	-- stellt ein eigener Twink her (curMk): was er schon hat oder was zu ihm unterwegs ist, bleibt bei ihm.
+	-- out.at[Twink][Item] = { Anzahl, davon unterwegs }
+	local curMk = nil
+	out.at = {}
+	-- meine Auftraege an Twinks (ord) und das Material fuer Auftraege von anderen Chars (curBy = Besteller)
+	local ord, curBy = {}, nil
+	-- fuer mich hergestellt und noch beim Twink (db.shopReturn), zaehlt wie Vorrat
+	local retUsed = {}
 	-- wofuer ein Material gebraucht wird (Rezept, Zwischenprodukt, Consumable): t.forL[Schluessel] = Anzahl
 	local curFor = nil
 	local twCache, twUsed = {}, {}
@@ -510,11 +540,20 @@ local function plan()
 		end
 		return taken
 	end
+	-- was beim Hersteller Twink noch frei ist: Bestand und was schon an ihn geschickt ist
+	local function atMaker(who, id)
+		local n = 0
+		for _, e in ipairs(twinkList(id)) do
+			if NS.Short(e.name) == NS.Short(who) then n = n + math.max(0, e.n - (twUsed[id .. "\1" .. e.name] or 0)) end
+		end
+		local way = out.at[who] and out.at[who][id]
+		return n, math.max(0, sentFor(who, id) - (way and way[2] or 0))
+	end
 	local function mat(id, depth)
 		local t = out.mats[id]
 		if not t then
 			local bags, bank = NS.Stock(id)
-			t = { id = id, need = 0, buy = 0, make = 0, depth = depth, bags = bags or 0, bank = bank or 0, mail = mailCount(id), fromTw = 0 }
+			t = { id = id, need = 0, buy = 0, make = 0, depth = depth, bags = bags or 0, bank = bank or 0, mail = mailCount(id) + sentFor(me(), id), fromTw = 0 }
 			local tw = 0
 			for _, e in ipairs(twinkList(id)) do tw = tw + e.n end
 			t.tw = tw
@@ -552,14 +591,66 @@ local function plan()
 				if missing <= 0 then return end
 			end
 		end
+		if curMk then
+			local n, way = atMaker(curMk, id)
+			n = math.min(n, missing)
+			way = math.min(way, missing - n)
+			if n + way > 0 then
+				for _, e in ipairs(twinkList(id)) do
+					if NS.Short(e.name) == NS.Short(curMk) then
+						local key = id .. "\1" .. e.name
+						twUsed[key] = (twUsed[key] or 0) + n
+						break
+					end
+				end
+				out.at[curMk] = out.at[curMk] or {}
+				local a = out.at[curMk][id] or { 0, 0 }
+				out.at[curMk][id] = a
+				a[1], a[2] = a[1] + n + way, a[2] + way
+				t.given = (t.given or 0) + n + way
+				t.givenTo = t.givenTo or {}
+				t.givenTo[curMk] = (t.givenTo[curMk] or 0) + n + way
+				missing = missing - n - way
+				if missing <= 0 then return end
+			end
+		end
 		local free = math.max(0, t.bags + t.bank + t.mail - (used[id] or 0))
 		local take = math.min(free, missing)
 		used[id] = (used[id] or 0) + take
 		missing = missing - take
 		if missing <= 0 then return end
+		if curBy then
+			-- Material fuer einen Auftrag: was der Besteller oder ein Twink hat, kommt noch, also nicht nochmal kaufen
+			for _, e in ipairs(twinkList(id)) do
+				local key = id .. "\1" .. e.name
+				local n = math.min(missing, math.max(0, e.n - (twUsed[key] or 0)))
+				if n > 0 then
+					twUsed[key] = (twUsed[key] or 0) + n
+					t.given = (t.given or 0) + n
+					t.givenTo = t.givenTo or {}
+					t.givenTo[e.name] = (t.givenTo[e.name] or 0) + n
+					missing = missing - n
+				end
+			end
+			if missing <= 0 then return end
+		end
+		local ret = 0
+		if not curMk and not pullOff and not curBy then
+			local tw = 0
+			for _, e in ipairs(twinkList(id)) do tw = tw + e.n end
+			local r = NS.db.shopReturn and NS.db.shopReturn[me()] and NS.db.shopReturn[me()][id] or 0
+			ret = math.max(0, math.min(r, tw) - (retUsed[id] or 0))
+			local n = math.min(ret, missing)
+			if n > 0 then
+				retUsed[id] = (retUsed[id] or 0) + n
+				t.fromTw = t.fromTw + n
+				missing = missing - n
+				if missing <= 0 then return end
+			end
+		end
 		-- dann was die Twinks haben (die schicken es). Nicht, wenn ein Twink das Rezept herstellt:
 		-- dann gehen die Sachen zu ihm (dafuer gibt es "An <Twink>")
-		local tw = noTw and 0 or twinkTake(id, missing)
+		local tw = noTw and 0 or twinkTake(id, missing, ret)
 		if tw > 0 then
 			t.fromTw = t.fromTw + tw
 			missing = missing - tw
@@ -581,8 +672,9 @@ local function plan()
 				t.gcr = (t.gcr or 0) + crafts
 				t.grid = rid
 				local gc = NS.db.matGc and NS.db.matGc[id]
-				local oldGc = curGc
+				local oldGc, oldMk = curGc, curMk
 				if gc then curGc = NS.Short(gc) else curGc = nil end
+				curMk = nil
 				seen[id] = true
 				local mTw = nil
 				if noTw ~= "self" then mTw = noTw end
@@ -591,11 +683,15 @@ local function plan()
 				for _, m in ipairs(gm) do add(m.id, m.count * crafts, depth + 1, seen, mTw, src) end
 				curFor = oldFor
 				seen[id] = nil
-				curGc = oldGc
+				curGc, curMk = oldGc, oldMk
 				return
 			end
 		end
 		local make = false
+		local who = opt and opt.who[1]
+		for _, n in ipairs(opt and opt.who or {}) do
+			if n == whoSel[id] then who = n end
+		end
 		if opt then
 			-- beim Planen zaehlt nur der Preis, nicht was auf dem Zettel fest gewaehlt ist
 			local mode = not planOpt and modes[id]
@@ -615,11 +711,14 @@ local function plan()
 						have = (b1 or 0) + (b2 or 0) + mailCount(m.id)
 					end
 					-- was die Twinks davon haben, kostet auch nichts (sie schicken es)
-					if not (noTw ~= "self" and noTw) then
+					if noTw ~= "self" and noTw then
+						if not isMe(who) then have = have + atMaker(who, m.id) end
+					else
 						for _, e in ipairs(twinkList(m.id)) do
 							have = have + math.max(0, e.n - (twUsed[m.id .. "\1" .. e.name] or 0))
 						end
 					end
+					if not isMe(who) then have = have + select(2, atMaker(who, m.id)) end
 					local rest = math.max(0, m.count * crafts - math.max(0, have - (used[m.id] or 0)))
 					if rest > 0 then
 						local c = unitCost(m.id, depth + 1, seen)
@@ -634,11 +733,14 @@ local function plan()
 		end
 		if make then
 			local crafts = math.ceil(missing / opt.yield)
-			local who = opt.who[1]
-			for _, n in ipairs(opt.who) do
-				if n == whoSel[id] then who = n end
-			end
 			t.make, t.who = t.make + missing, who
+			-- ein Twink stellt es fuer meine Consumables her: Auftrag an ihn. Teile fuer seinen eigenen Auftrag rechnet er selbst
+			if src == "cons" and not curBy and not isMe(who) and who ~= curMk then
+				local w = NS.Short(who)
+				ord[w] = ord[w] or {}
+				ord[w][opt.rid] = ord[w][opt.rid] or { n = 0, id = id }
+				ord[w][opt.rid].n = ord[w][opt.rid].n + crafts
+			end
 			if t.step then
 				t.step.crafts = t.step.crafts + crafts
 			else
@@ -648,10 +750,11 @@ local function plan()
 			seen[id] = true
 			-- noTw "self": nur das Item selbst nicht von Twinks (Consumables), die Mats schon
 			local mTw = noTw ~= "self" and noTw or nil
-			local oldFor = curFor
-			curFor = "i" .. id
+			local oldFor, oldMk = curFor, curMk
+			curFor, curMk = "i" .. id, nil
+			if not isMe(who) then curMk = who end
 			for _, m in ipairs(opt.mats) do add(m.id, m.count * crafts, depth + 1, seen, mTw, src) end
-			curFor = oldFor
+			curFor, curMk = oldFor, oldMk
 			seen[id] = nil
 		else
 			t.buy = t.buy + missing
@@ -698,8 +801,10 @@ local function plan()
 		-- stellt nur ein Twink das Rezept her, kommen die Sachen der Twinks nicht zu mir
 		local line = NS.LineOf(x.e.rid)
 		local noTw = false
+		curMk = nil
 		if line and canCraftFwd and not canCraftFwd(x.e.rid, line) then
-			noTw = #ownMakers(x.e.rid, line) > 0
+			curMk = ownMakers(x.e.rid, line)[1]
+			noTw = curMk ~= nil
 		end
 		curFor = "r" .. x.e.rid
 		-- beim Planen darf auch das fertige Item gekauft werden, ausser ein Hersteller hat schon Mats dafuer.
@@ -719,20 +824,34 @@ local function plan()
 			end
 		end
 	end
-	pullOff, curGc, curFor = false, nil, nil
+	pullOff, curGc, curFor, curMk = false, nil, nil, nil
 	-- Consumables (Tools): was an Traenken, Elixieren usw. fehlt, kommt wie ein Rezept Material dazu.
 	-- Gerechnet wird mit dem ganzen Soll, der Zettel zieht Taschen, Bank, Post und Twinks selbst ab
-	out.cons = {}
+	out.cons, out.cov = {}, {}
 	local C = NS.Tools and NS.Tools.Consumables
 	if C and C.ZettelNeeds and planOnly ~= "rec" then
 		local ok, list = pcall(C.ZettelNeeds)
 		for _, it in ipairs(ok and list or {}) do
 			local b1, b2 = NS.Stock(it.id)
-			local st = (b1 or 0) + (b2 or 0) + mailCount(it.id)
+			-- von einem Twink hierher unterwegs: das zaehlen die Tools noch nicht
+			local way = math.min(it.miss, sentFor(me(), it.id))
+			if way > 0 then
+				it.miss = it.miss - way
+				out.cov[#out.cov + 1] = { id = it.id, n = way, mail = true }
+			end
+			local st = (b1 or 0) + (b2 or 0) + mailCount(it.id) + way
 			for _, e in ipairs(twinkList(it.id)) do st = st + e.n end
 			-- Schutz: Twinks brauchen ihre Traenke oft selbst. Nur wenn fuer dieses Item erlaubt, holt der Zettel
 			-- bei ihnen, sonst wird gekauft oder hergestellt, was mir fehlt
 			local allowTw = NS.db.consTw and NS.db.consTw[it.id]
+			-- fuer die Anzeige: was Twinks fuer sich haben, zaehlt nicht mit, was sie fuer mich gemacht haben schon
+			it.open = it.miss
+			if not allowTw and it.miss > 0 then
+				local ret = NS.db.shopReturn and NS.db.shopReturn[me()] and NS.db.shopReturn[me()][it.id] or 0
+				local tw = 0
+				for _, e in ipairs(twinkList(it.id)) do tw = tw + e.n end
+				it.open = it.miss + math.max(0, tw - ret)
+			end
 			-- herstellen lassen (Rezept aus den Tools, auch von Gildies) oder fertig kaufen. Kann es ein eigener
 			-- Char, rechnet der Zettel selbst (Zwischenprodukte). Sonst: Wahl pro Item, Standard das Guenstigere
 			local rec = it.rec
@@ -752,7 +871,9 @@ local function plan()
 					end
 				end
 			end
-			if it.isMake then
+			if it.miss <= 0 then
+				it.isMake = nil
+			elseif it.isMake then
 				local twSt = 0
 				for _, e in ipairs(twinkList(it.id)) do twSt = twSt + e.n end
 				local missEff = it.miss + (allowTw and 0 or twSt)
@@ -768,12 +889,12 @@ local function plan()
 				add(it.id, it.miss + st, 1, {}, (not allowTw) and "self" or nil, "cons")
 				curFor = nil
 			end
-			out.cons[#out.cons + 1] = it
+			if it.miss > 0 then out.cons[#out.cons + 1] = it end
 		end
 	end
 	-- Consumables, die es schon gibt, die ich aber noch holen muss: zuerst aus der Post, dann von Twinks.
-	-- Von Twinks wird nur bestellt, wenn es fuer das Item erlaubt ist, sonst steht nur da, wo es liegt
-	out.cov = {}
+	-- Von Twinks wird nur bestellt, wenn es fuer das Item erlaubt ist, sonst steht nur da, wo es liegt.
+	-- Fuer mich Hergestelltes (shopReturn) schicken sie auch so
 	if C and C.ZettelCovered and planOnly ~= "rec" and not NS.demoWorld and not NS.shopFake then
 		local ok, list = pcall(C.ZettelCovered)
 		for _, e in ipairs(ok and list or {}) do
@@ -790,24 +911,35 @@ local function plan()
 				if left <= 0 then break end
 				local allow = NS.db.consTw and NS.db.consTw[id]
 				local had = 0
+				local ret = NS.db.shopReturn and NS.db.shopReturn[me()] and NS.db.shopReturn[me()][id] or 0
 				for _, tw in ipairs(twinkList(id)) do
 					local n = math.min(left - had, tw.n)
 					if n > 0 then
-						out.cov[#out.cov + 1] = { id = id, n = n, who = tw.name, allow = allow and true or false }
+						out.cov[#out.cov + 1] = { id = id, n = n, who = tw.name, allow = allow and true or false, ret = had < ret }
 						had = had + n
 					end
 				end
-				if allow and had > 0 then twinkTake(id, had) end
+				if allow and had > ret then twinkTake(id, had - ret, ret) end
 				left = left - had
 			end
 		end
 	end
+	-- Auftraege von anderen eigenen Chars: das Material dafuer kommt auf meinen Zettel, das Fertige geht an sie zurueck
+	out.orders = planOnly == "rec" and {} or ordersForMe()
+	for _, o in ipairs(out.orders) do
+		curBy, curFor = o.by, "r" .. o.rid
+		for _, m in ipairs(NS.RecipeMats(o.rid) or {}) do add(m.id, m.count * o.n, 1, {}, true, "cons") end
+	end
+	curBy, curFor = nil, nil
 	-- was die Twinks mir schicken sollen, fuer sie gemerkt (dort steht dann "An <mich>")
 	if NS.db and not NS.shopFake and not planOnly and not planOpt then
 		-- einmalig: alte Eintraege weg, die Twinks fuer fremde Bestellungen gemerkt hatten. Jeder Char rechnet sie neu
-		if not NS.db.pullFix1 then NS.db.shopPull, NS.db.pullFix1 = nil, true end
+		-- (2: bis 1.7.4 auch Sachen, die der Twink selbst zum Herstellen braucht)
+		if not NS.db.pullFix2 then NS.db.shopPull, NS.db.pullFix1, NS.db.pullFix2 = nil, nil, true end
 		NS.db.shopPull = NS.db.shopPull or {}
 		NS.db.shopPull[NS.Short(me())] = out.pull
+		NS.db.shopOrder = NS.db.shopOrder or {}
+		NS.db.shopOrder[me()] = next(ord) and { t = time(), w = ord } or nil
 	end
 	-- Anzeige: oberste Stufe sortiert (was noch fehlt zuerst, dann Name), die Zwischenschritte gleich unter dem Item
 	local top, kids = {}, {}
@@ -1532,7 +1664,8 @@ local function sendWants(who, raw)
 	end
 	local out, dbg = {}, {}
 	for id, n0 in pairs(need) do
-		local n = math.max(0, n0 - sentFor(who, id))
+		local at = p.at[who] and p.at[who][id]
+		local n = math.max(0, n0 - (at and at[1] or 0))
 		local bags = NS.Stock(id)
 		local give = raw and n or math.min(n, tonumber(bags) or 0)
 		dbg[#dbg + 1] = n .. "x" .. id .. " T" .. tostring(bags)
@@ -2577,7 +2710,7 @@ local function twinkButton(cb, who, offText, offTip)
 			GameTooltip:Show()
 		end)
 		cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	elseif sendReady() then
+	elseif sendReady() and (left > 0 or NS.shopFake) then
 		-- nur Anzeige: geschickt wird mit dem einen Knopf oben (Alles schicken)
 		cb:SetText(L.SHOP_SEND:format(name))
 		btnColor(cb, 0.85, 0.6, 1)
@@ -2938,6 +3071,16 @@ draw = function()
 			for id, n in pairs(items) do rows[#rows + 1] = { kind = "comp", id = id, n = n, send = who, ret = true } end
 		end
 	end
+	-- Auftraege von anderen eigenen Chars, darunter das Material
+	if #p.orders > 0 and showCons then
+		rows[#rows + 1] = { kind = "head", text = L.SHOP_ORD }
+		for _, o in ipairs(p.orders) do
+			rows[#rows + 1] = { kind = "ord", o = o }
+			for _, m in ipairs(NS.RecipeMats(o.rid) or {}) do
+				rows[#rows + 1] = { kind = "comp", id = m.id, n = m.count * o.n, t = p.mats[m.id] }
+			end
+		end
+	end
 	-- schon da, muss nur noch geholt werden
 	if #(p.cov or {}) > 0 and showCons then
 		local fold = NS.db.shopFold or {}
@@ -2946,7 +3089,7 @@ draw = function()
 			for _, e in ipairs(p.cov) do rows[#rows + 1] = { kind = "cov", e = e } end
 		end
 	end
-	if #ents > 0 or #p.cons > 0 then
+	if #ents > 0 or #p.cons > 0 or #p.orders > 0 then
 		-- Consumables: was fehlt (Soll aus den Tools), dann die Rezepte
 		if #p.cons > 0 and showCons then
 			local fold = NS.db.shopFold or {}
@@ -3067,18 +3210,6 @@ draw = function()
 	if onPlan then rows = NS.Planen.Rows() end
 	-- Gegebenes vergessen, wenn er fuer mich nichts mehr herstellt
 	GC.Tidy(p)
-	-- Geschicktes vergessen, sobald kein Rezept auf dem Zettel diesen Twink mehr braucht
-	if NS.db and NS.db.shopSent then
-		local used = {}
-		for _, x in ipairs(ents) do
-			local mk = recMaker(x.e.rid, NS.LineOf(x.e.rid))
-			if mk then used[mk] = true end
-		end
-		for _, st in ipairs(p.steps or {}) do if st.who then used[st.who] = true end end
-		for who in pairs(NS.db.shopSent) do
-			if not used[who] then NS.db.shopSent[who] = nil end
-		end
-	end
 	list:Set(#rows, function(r, i)
 		local d = rows[i]
 		if r.hBtn then r.hBtn:Hide() end
@@ -3110,14 +3241,16 @@ draw = function()
 			local t = d.t
 			local bagsN = d.send and (tonumber((NS.Stock(d.id))) or 0) or 0
 			-- schon geschickt zaehlt ab, es fehlt nur noch der Rest
-			local sent = (d.send and not d.ret) and sentFor(d.send, d.id) or 0
+			local at = (d.send and not d.ret) and p.at[d.send] and p.at[d.send][d.id]
+			local sent = at and at[1] or 0
+			local at0 = at and at[2] or 0 -- davon unterwegs
 			local want = math.max(0, d.n - sent)
 			if t and t.make > 0 and t.buy == 0 and t.step and d.send and t.step.who == d.send then
 				-- stellt der Twink selbst her
 				r.right:SetText(L.SHOP_COMP_MAKE)
 				r.right:SetTextColor(0.4, 0.75, 1)
 			elseif d.send and want == 0 then
-				r.right:SetText(L.SHOP_COMP_SENT)
+				if at and at[2] >= d.n then r.right:SetText(L.SHOP_COMP_SENT) else r.right:SetText(L.SHOP_GC_AT_R:format(nameOf(d.send))) end
 				r.right:SetTextColor(0.3, 0.9, 0.3)
 			elseif d.send and sent > 0 and bagsN >= want then
 				r.right:SetText(L.SHOP_COMP_SEND_REST:format(want))
@@ -3143,6 +3276,13 @@ draw = function()
 			elseif t and t.buy > 0 then
 				r.right:SetText(L.SHOP_COMP_BUY)
 				r.right:SetTextColor(1, 0.5, 0.5)
+			elseif t and (t.given or 0) > 0 and t.bags + t.bank + t.mail < d.n then
+				-- liegt beim Hersteller, oder ein anderer Char hat es und schickt es noch
+				local l = {}
+				for n in pairs(t.givenTo or {}) do l[#l + 1] = nameOf(n) end
+				table.sort(l)
+				r.right:SetText(L.SHOP_GC_AT_R:format(table.concat(l, ", ")))
+				r.right:SetTextColor(0.4, 1, 0.6)
 			else
 				r.right:SetText(L.SHOP_OK)
 				r.right:SetTextColor(0.3, 0.9, 0.3)
@@ -3153,8 +3293,29 @@ draw = function()
 				pcall(GameTooltip.SetItemByID, GameTooltip, d.id)
 				if d.send then
 					GameTooltip:AddLine(L.SHOP_COMP_SEND_TIP:format(nameOf(d.send), bagsN), 0.85, 0.6, 1, true)
-					if sent > 0 then GameTooltip:AddLine(L.SHOP_COMP_SENT_TIP:format(sent), 0.3, 0.9, 0.3, true) end
+					if sent - at0 > 0 then GameTooltip:AddLine(L.SHOP_GC_AT:format(nameOf(d.send), sent - at0), 0.3, 0.9, 0.3, true) end
+					if at0 > 0 then GameTooltip:AddLine(L.SHOP_COMP_SENT_TIP:format(at0), 0.3, 0.9, 0.3, true) end
 				end
+				GameTooltip:Show()
+			end)
+		elseif d.kind == "ord" then
+			local o = d.o
+			local _, _, qMin = NS.RecipeMats(o.rid)
+			r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", o.id) or 134400)
+			r.text:SetText(o.n * math.max(1, tonumber(qMin) or 1) .. "x " .. itemName(o.id))
+			r.text:SetTextColor(1, 1, 1)
+			r.sub:SetText("|cffd9a0ff" .. L.SHOP_ORD_FOR:format(nameOf(o.by)) .. "|r")
+			local cb = rowButton(r, "ocraft", 100, "")
+			cb:SetPoint("RIGHT", -4, 0)
+			local open = profOpen(o.line)
+			cb:SetText(open and L.SHOP_CRAFT or L.SHOP_CRAFT_OPEN)
+			cb:SetScript("OnClick", function() craftClick(o.rid, o.line, o.n) end)
+			btnTip(cb, open and L.SHOP_CRAFT_TIP:format(o.n) or L.SHOP_CRAFT_OPEN_TIP)
+			r.rightPad = 104
+			r:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+				pcall(GameTooltip.SetItemByID, GameTooltip, o.id)
+				GameTooltip:AddLine(L.SHOP_ORD_TIP:format(nameOf(o.by)), 0.85, 0.6, 1, true)
 				GameTooltip:Show()
 			end)
 		elseif d.kind == "cov" then
@@ -3169,22 +3330,28 @@ draw = function()
 				r.right:SetTextColor(1, 0.7, 0.3)
 			else
 				r.sub:SetText(L.SHOP_COV_AT:format(nameOf(e.who)))
-				local tb = rowToggle(r, "covtw", 110)
-				tb:SetPoint("RIGHT", -4, 0)
-				tb:SetText(e.allow and L.SHOP_COV_ASKED or L.SHOP_COV_ASK)
-				tb:SetActive(e.allow)
-				tb:SetScript("OnClick", function()
-					NS.db.consTw = NS.db.consTw or {}
-					NS.db.consTw[e.id] = not e.allow or nil
-					draw()
-				end)
-				btnTip(tb, L.SHOP_COV_ASK_TIP:format(nameOf(e.who), nameOf(me())))
-				r.rightPad = 118
+				if e.ret then
+					-- fuer mich hergestellt: kommt auf jeden Fall, nichts zum Umschalten
+					r.right:SetText(L.SHOP_FROM_TW_BTN)
+					r.right:SetTextColor(0.85, 0.6, 1)
+				else
+					local tb = rowToggle(r, "covtw", 110)
+					tb:SetPoint("RIGHT", -4, 0)
+					tb:SetText(e.allow and L.SHOP_COV_ASKED or L.SHOP_COV_ASK)
+					tb:SetActive(e.allow)
+					tb:SetScript("OnClick", function()
+						NS.db.consTw = NS.db.consTw or {}
+						NS.db.consTw[e.id] = not e.allow or nil
+						draw()
+					end)
+					btnTip(tb, L.SHOP_COV_ASK_TIP:format(nameOf(e.who), nameOf(me())))
+					r.rightPad = 118
+				end
 			end
 			r:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 				pcall(GameTooltip.SetItemByID, GameTooltip, e.id)
-				GameTooltip:AddLine(e.mail and L.SHOP_COV_MAIL_TIP or L.SHOP_COV_ASK_TIP:format(nameOf(e.who), nameOf(me())), 0.6, 0.8, 1, true)
+				GameTooltip:AddLine(e.mail and L.SHOP_COV_MAIL_TIP or e.ret and L.SHOP_FROM_TW_BTN_TIP or L.SHOP_COV_ASK_TIP:format(nameOf(e.who), nameOf(me())), 0.6, 0.8, 1, true)
 				GameTooltip:Show()
 			end)
 		elseif d.kind == "cons" then
@@ -3193,7 +3360,7 @@ draw = function()
 			r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", it.id) or 134400)
 			r.text:SetText(itemName(it.id))
 			r.text:SetTextColor(1, 0.82, 0)
-			r.sub:SetText(L.SHOP_CONS_MISS:format(it.miss) .. (it.isMake and ("  |cff66bbff" .. L.SHOP_CONS_MAKEN:format(it.makeN or 0) .. "|r") or "")
+			r.sub:SetText(L.SHOP_CONS_MISS:format(it.open or it.miss) .. (it.isMake and ("  |cff66bbff" .. L.SHOP_CONS_MAKEN:format(it.makeN or 0) .. "|r") or "")
 				.. ((it.extra or 0) > 0 and ("  |cffffb347" .. L.SHOP_CONS_EXTRA:format(it.extra) .. "|r") or ""))
 			local C = NS.Tools and NS.Tools.Consumables
 			local trading = TradeFrame and TradeFrame:IsShown()
@@ -3499,7 +3666,9 @@ draw = function()
 			r.icon:SetTexture(NS.Call("C_Item.GetItemIconByID", t.id) or 134400)
 			local mq = NS.Call("C_Item.GetItemQualityByID", t.id)
 			local q = QUALITY[type(mq) == "number" and mq or 1] or QUALITY[1]
-			r.text:SetText(t.need .. "x " .. name)
+			-- bei den Zwischenprodukten zaehlt, was noch herzustellen ist, beim Material die ganze Menge
+			local n = part == "make" and t.make or part == "gmake" and t.gmk or t.need
+			r.text:SetText(n .. "x " .. name)
 			r.text:SetTextColor(q[1], q[2], q[3])
 			local stock = L.SHOP_STOCK:format(t.bags, t.bank) .. (t.mail > 0 and L.SHOP_MAIL_STOCK:format(t.mail) or "")
 
@@ -3714,7 +3883,7 @@ draw = function()
 	if onPlan then
 		foot:SetText(rows.foot or "")
 		foot2:SetText(rows.foot2 or "")
-	elseif #ents == 0 and #p.cons == 0 then
+	elseif #ents == 0 and #p.cons == 0 and #p.orders == 0 then
 		foot:SetText("")
 		foot2:SetText("")
 	else
@@ -3773,10 +3942,9 @@ end
 local function crafted(spellID)
 	if type(spellID) ~= "number" or NS.Secret(spellID) then return end
 	local e = find(spellID)
-	if not e then
-		-- Rezept und Zauber haben nicht immer dieselbe Nummer: ueber den Namen
-		local sn = plain(NS.Call("C_Spell.GetSpellName", spellID) or NS.Call("GetSpellInfo", spellID))
-		if not sn then return end
+	-- Rezept und Zauber haben nicht immer dieselbe Nummer: ueber den Namen
+	local sn = plain(NS.Call("C_Spell.GetSpellName", spellID) or NS.Call("GetSpellInfo", spellID))
+	if not e and sn then
 		for _, x in ipairs(entries()) do
 			if plain((NS.RecipeInfo(x.e.rid))) == sn then
 				e = x.e
@@ -3795,6 +3963,17 @@ local function crafted(spellID)
 		e.made = (e.made or 0) + 1
 		if not out then print(NS.CHAT_PROF .. L.SHOP_ENCH_DONE:format((NS.RecipeInfo(e.rid)) or "?")) end
 		setCount(e.rid, (e.n or 1) - 1)
+		return
+	end
+	for _, o in ipairs(ordersForMe()) do
+		if o.rid == spellID or sn and plain((NS.RecipeInfo(o.rid))) == sn then
+			-- Auftrag von einem anderen eigenen Char: eins weniger, das Fertige geht an ihn zurueck
+			local _, _, qMin = NS.RecipeMats(o.rid)
+			o.e.n = o.e.n - 1
+			addReturn(o.by, o.id, tonumber(qMin) or 1)
+			changed()
+			return
+		end
 	end
 end
 local pending
@@ -3816,9 +3995,8 @@ pcall(ev.RegisterEvent, ev, "TRADE_SKILL_CLOSE")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
-	-- der Zettel bleibt beim Einloggen, wie er war. Was an diesen Char geschickt wurde, ist jetzt bei ihm
+	-- der Zettel bleibt beim Einloggen, wie er war
 	if event == "PLAYER_ENTERING_WORLD" then
-		if NS.db and NS.db.shopSent then NS.db.shopSent[me()] = nil end
 		-- die eigenen Wuensche an die Twinks werden beim ersten Zeichnen neu gerechnet
 		if NS.db and NS.db.shopPull then NS.db.shopPull[NS.Short(me())] = nil end
 		return
@@ -3835,7 +4013,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 		-- zuerst Zurueckgeschicktes, dann Bestellungen (die sind damit erledigt und gehen vom Zettel),
 		-- dann was er von mir wollte, der Rest zaehlt als geschickt
 		for iid, n in pairs(sentInfo.items or {}) do
-			local who = sentInfo.who
+			local who, all = sentInfo.who, n
 			local r = NS.db.shopReturn and NS.db.shopReturn[who] and NS.db.shopReturn[who][iid] or 0
 			local a = math.min(n, r)
 			if a > 0 then subReturn(who, iid, a) end
@@ -3851,7 +4029,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 						local room = (e.n or 1) * yield - (e.shipped or 0)
 						local done = math.min(room, n)
 						if done > 0 then
-							n = n - done
+							n, all = n - done, all - done
 							e.shipped = (e.shipped or 0) + done
 						end
 					end
@@ -3860,8 +4038,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 			local pi = pullItems(who)
 			local b = math.min(n, pi and pi[iid] or 0)
 			if b > 0 then subPull(who, iid, b) end
-			n = n - b
-			if n > 0 then addSent(who, iid, n) end
+			-- unterwegs zu ihm, bis er seine Post liest (Bestellungen vom Zettel zaehlt e.shipped)
+			if all > 0 then addSent(who, iid, all) end
 		end
 		local cb = sentInfo.after
 		sentInfo = nil
@@ -3895,7 +4073,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 	-- (gleich beim Oeffnen ist sie manchmal noch nicht geladen, das ist dann nicht "alles geholt")
 	if (event == "MAIL_INBOX_UPDATE" or event == "MAIL_SHOW" and (GetInboxNumItems() or 0) > 0) and mailOpen and not taking then scanMail() end
 	if event == "UNIT_SPELLCAST_SUCCEEDED" then
-		if a1 == "player" and NS.ShopCount() > 0 then pcall(crafted, a3) end
+		if a1 == "player" and (NS.ShopCount() > 0 or NS.db and next(NS.db.shopOrder or {})) then pcall(crafted, a3) end
 		return
 	end
 	-- Bestand oder Namen geaendert: gebuendelt neu zeichnen

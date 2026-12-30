@@ -29,6 +29,11 @@ local queue, running, fails = {}, false, 0
 local lastAct = -100
 -- wie viele Stuecke noch warten
 function NS.CommQueue() return #queue end
+-- steht eine Nachricht mit diesem key noch ganz in der Schlange?
+function NS.CommHas(prefix, key)
+	for _, q in ipairs(queue) do if q.first and q.key == key and q.prefix == prefix then return true end end
+	return false
+end
 function NS.CommBusy() return #queue > 0 or GetTime() - lastAct < 2 end
 local busyShown = false
 local function busyCheck()
@@ -50,7 +55,52 @@ local function inInstance()
 	local ok, inside, kind = pcall(IsInInstance)
 	return ok and inside and (kind == "party" or kind == "raid")
 end
-NS.InInstance = inInstance
+-- Vorrang fuers Spiel (Meldung Sascha 30.12.2026: Fluestern kam beim Einladen in den Raid erst nach 2 Minuten an):
+-- in den ersten 3 Minuten nach dem Einloggen, solange sich eine Gruppe zusammenstellt und waehrend man fluestert
+NS.loginHold = 180
+local start, whisT, whis0, formT = GetTime(), -100, -100, -100
+local prio = CreateFrame("Frame")
+for _, e in ipairs({ "PLAYER_LOGIN", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "GROUP_ROSTER_UPDATE" }) do pcall(prio.RegisterEvent, prio, e) end
+prio:SetScript("OnEvent", function(_, event)
+	local now = GetTime()
+	if event == "GROUP_ROSTER_UPDATE" then
+		if IsInGroup() then formT = now end
+		return
+	elseif event == "PLAYER_LOGIN" then
+		start = now
+		return
+	end
+	if now - whisT > 15 then whis0 = now end
+	whisT = now
+end)
+local function early() return GetTime() - start < NS.loginHold end
+local function forming() return GetTime() - formT < 60 and IsInGroup() == true end
+local function hold()
+	local now = GetTime()
+	-- bei langen Gespraechen geht es nach 3 Minuten trotzdem weiter
+	return early() or forming() or (now - whisT < 15 and now - whis0 < 180)
+end
+-- im Dungeon oder Raid, gerade eingeloggt oder die Gruppe wird gebaut: alles, was Zeit hat, wartet
+NS.InInstance = function() return inInstance() or early() or forming() end
+-- wie viel gerade von den anderen kommt: Nachrichten der letzten rund 10 Sekunden
+local heard, heardT = 0, 0
+local function ear(n)
+	local now = GetTime()
+	heard = heard * math.exp((heardT - now) / 10) + n
+	heardT = now
+	return heard
+end
+-- Zaehler der letzten Sitzung, zum Nachsehen in den gespeicherten Daten: bekommen, geschickt, hoechster Stand in 10 Sekunden
+local count
+local function tally(what)
+	if not count and NS.gdb then
+		count = { t = NS.Now(), got = 0, sent = 0, peak = 0 }
+		NS.gdb.traffic = count
+	end
+	if not count then return end
+	count[what] = count[what] + 1
+	if heard > count.peak then count.peak, count.peakT = math.floor(heard), NS.Now() end
+end
 local function pump()
 	local e = queue[1]
 	if not e then
@@ -71,8 +121,20 @@ local function pump()
 		end
 	end
 	-- im Kampf gar nichts, in Dungeons und Raids nur kleine Nachrichten. Der Rest wartet
-	local wait = InCombatLockdown and InCombatLockdown()
-	if not wait and inInstance() then
+	local wait, pause = InCombatLockdown and InCombatLockdown(), 2
+	local small = inInstance()
+	-- eine grosse Nachricht faengt nicht an, solange das Spiel Vorrang hat oder die anderen schon viel schicken
+	-- (dafuer hoechstens 2 Minuten). Was angefangen hat, geht fertig raus
+	if not small and e.first and not e.small then
+		if hold() then
+			small = true
+		elseif ear(0) > 12 then
+			e.wait = e.wait or GetTime()
+			small = GetTime() - e.wait < 120
+			pause = 1 + math.random() * 4
+		end
+	end
+	if not wait and small then
 		wait = true
 		for i, q in ipairs(queue) do
 			if q.small then
@@ -84,7 +146,7 @@ local function pump()
 		e = queue[1]
 	end
 	if wait then
-		C_Timer.After(2, pump)
+		C_Timer.After(pause, pump)
 		return
 	end
 	if not IsInGuild() then
@@ -100,12 +162,13 @@ local function pump()
 		if fn then okCall, res = pcall(fn, e.prefix, e.text, e.chan, e.target) end
 		if okCall and (res == nil or res == 0 or res == true) then
 			table.remove(queue, 1)
+			tally("sent")
 			fails = 0
-			-- die ersten zehn zuegig, danach eine pro Sekunde, so bremst das Spiel nicht
+			-- die ersten fuenf zuegig, danach gut eine pro Sekunde, so bremst das Spiel nicht
 			local now = GetTime()
 			if now - burstT > 10 then burst = 0 end
 			burstT, burst = now, burst + 1
-			if burst > 10 then delay = 1 end
+			if burst > 5 then delay = 1.2 end
 		else
 			fails = fails + 1
 			delay = 3
@@ -201,6 +264,8 @@ ev:SetScript("OnEvent", function(_, _, prefix, text, chan, sender)
 	if NS.demoWorld then return end
 	sender = NS.Short(sender)
 	if sender == NS.Short(NS.Me()) then return end
+	ear(1)
+	tally("got")
 	-- Fluestern nimmt kein Teil von Fremden an: nur von Leuten aus der Gildenliste
 	if chan == "WHISPER" and not NS.GuildRank(sender) then return end
 	c.Receive(text, sender, chan)
@@ -291,6 +356,7 @@ function NS.NewComm(prefix, handler, opts)
 			if not b.parts[i] then
 				b.parts[i] = body
 				b.got = b.got + 1
+				b.t = now -- die 2 Minuten zaehlen ab dem letzten Stueck
 			end
 			if b.got < n then return end
 			c.buf[key] = nil

@@ -1,8 +1,8 @@
 -- Automatisch erstellt von zusatz tools\wowsims_verbrauch.py, nicht von Hand aendern.
 -- Quelle: WowSims Forever, https://github.com/wowsims/forever (MIT Lizenz). Danke an das WowSims Team.
--- Stand: 19.12.2026 01:00
+-- Stand: 30.12.2026 07:11
 KeineZeitVerbrauch_Daten = {
-	stand = "19.12.2026 01:00",
+	stand = "30.12.2026 07:11",
 	quelle = "https://github.com/wowsims/forever",
 	gruppen = {
 		["13/1"] = "Physical Damage",
@@ -24,6 +24,7 @@ KeineZeitVerbrauch_Daten = {
 		["674/1"] = "Armor",
 		["85/0"] = "Mana Regeneration",
 		["99/0"] = "Attack Power",
+		["Familiar"] = "Familiar",
 		["Hit food"] = "Hit food",
 		["Rum"] = "Rum",
 		["Zanza"] = "Zanza",
@@ -53,7 +54,7 @@ KeineZeitVerbrauch_Daten = {
 		[1254] = { n = "Lesser Firestone", t = "weaponimbue", b = 758, e = 1803, lvl = 28 },
 		[1262] = { n = "Keg of Thunderbrew", t = "food", b = 5257, d = 300, lvl = 15, cd = 59, cds = 1, fx = { { "A_MOD_STAT", 2, 3 } } },
 		[1322] = { n = "Fishliver Oil", t = "conjured", b = 7396, d = 30, lvl = 21, cd = 1153, cds = 120, fx = { { "A_MOD_MELEE_HASTE_3", 0, 10 } } },
-		[1399] = { n = "Magic Candle", t = "explosive", b = 133, d = 4, lvl = 8, cd = 24, cds = 60, fx = { { "A_PERIODIC_DAMAGE", 0, 1 } } },
+		[1399] = { n = "Magic Candle", t = "explosive", b = 1337177, d = 4, lvl = 8, cd = 24, cds = 60, fx = { { "A_PERIODIC_DAMAGE", 0, 1 } } },
 		[1400] = { n = "Swiftfeather Token", t = "other", b = 65, d = 30, lvl = 2, cd = 28, cds = 300, pc = { 3 }, fx = { { "A_MOD_MELEE_HASTE_3", 0, 2 } } },
 		[1402] = { n = "Brimstone", t = "explosive", b = 143, d = 6, lvl = 2, cd = 24, cds = 60, fx = { { "A_PERIODIC_DAMAGE", 0, 1 } } },
 		[1477] = { n = "Scroll of Agility II", t = "scroll", g = "scroll 29/1", b = 8116, d = 1800, lvl = 25, fx = { { "A_MOD_STAT", 1, 9 } } },
@@ -268,8 +269,8 @@ KeineZeitVerbrauch_Daten = {
 		[13699] = { n = "Firestone", t = "weaponimbue", b = 17945, e = 1823, lvl = 36 },
 		[13700] = { n = "Greater Firestone", t = "weaponimbue", b = 17947, e = 1824, lvl = 46 },
 		[13701] = { n = "Major Firestone", t = "weaponimbue", b = 17949, e = 1825, lvl = 56 },
-		[13810] = { n = "Blessed Sunfruit", t = "food", b = 18124, d = 27, lvl = 45, fx = { { "A_MOD_REGEN", 0, 358 } } },
-		[13813] = { n = "Blessed Sunfruit Juice", t = "food", b = 18140, d = 30, lvl = 45, cd = 59, cds = 1, fx = { { "A_MOD_POWER_REGEN", 0, 735 } } },
+		[13810] = { n = "Blessed Sunfruit", t = "food", b = 18124, d = 27, lvl = 45, fx = { { "A_MOD_REGEN", 0, 448 } } },
+		[13813] = { n = "Blessed Sunfruit Juice", t = "food", b = 18140, d = 30, lvl = 45, cd = 59, cds = 1, fx = { { "A_MOD_POWER_REGEN", 0, 919 } } },
 		[13851] = { n = "Hot Wolf Ribs", t = "food", b = 1248391, d = 10, lvl = 25, fx = { { "A_PERIODIC_TRIGGER_SPELL_WITH_VALUE", 0, 10 } } },
 		[13927] = { n = "Cooked Glossy Mightfish", t = "food", b = 1249512, d = 10, lvl = 35, fx = { { "A_PERIODIC_TRIGGER_SPELL_WITH_VALUE", 0, 30 } } },
 		[13928] = { n = "Grilled Squid", t = "food", b = 1249522, d = 10, lvl = 35, fx = { { "A_PERIODIC_TRIGGER_SPELL_WITH_VALUE", 0, 1 } } },
@@ -315,7 +316,7 @@ KeineZeitVerbrauch_Daten = {
 		[19011] = { n = "Greater Healthstone", t = "conjured", b = 23475, lvl = 36, cd = 1153, cds = 120 },
 		[19012] = { n = "Major Healthstone", t = "conjured", b = 23476, lvl = 48, cd = 1153, cds = 120 },
 		[19013] = { n = "Major Healthstone", t = "conjured", b = 23477, lvl = 48, cd = 1153, cds = 120 },
-		[19318] = { n = "Bottled Alterac Spring Water", t = "food", b = 23698, d = 30, lvl = 55, cd = 59, cds = 1, fx = { { "A_MOD_POWER_REGEN", 0, 735 } } },
+		[19318] = { n = "Bottled Alterac Spring Water", t = "food", b = 23698, d = 30, lvl = 55, cd = 59, cds = 1, fx = { { "A_MOD_POWER_REGEN", 0, 919 } } },
 		[20074] = { n = "Heavy Crocolisk Stew", t = "food", b = 1248391, d = 10, lvl = 25, fx = { { "A_PERIODIC_TRIGGER_SPELL_WITH_VALUE", 0, 10 } } },
 		[20452] = { n = "Smoked Desert Dumplings", t = "food", b = 1248401, d = 10, lvl = 45, fx = { { "A_PERIODIC_TRIGGER_SPELL_WITH_VALUE", 0, 20 } } },
 		[20520] = { n = "Dark Rune", t = "conjured", b = 27869, lvl = 55, cd = 1153, cds = 120 },
@@ -458,6 +459,7 @@ KeineZeitVerbrauch_Daten = {
 		[277485] = { n = "Scroll of Imbue Frost", t = "weaponimbue", b = 1302283, e = 8709, wm = 1024, lvl = 16 },
 		[277487] = { n = "Scroll of Imbue Baleflame", t = "weaponimbue", b = 1302219, e = 8706, wm = 1024, lvl = 16 },
 		[277489] = { n = "Scroll of Imbue Spark", t = "weaponimbue", b = 1302227, e = 8707, wm = 128, lvl = 16 },
+		[277493] = { n = "Scroll of Cat Familiar", t = "scroll", g = "Familiar", b = 1302303, d = 3600, lvl = 25, fx = { { "A_MOD_STAT", 3, 12 } } },
 		[277494] = { n = "Scroll of Imbue Accuracy", t = "weaponimbue", b = 1302306, e = 8711, wm = 1024, lvl = 25 },
 		[277496] = { n = "Scroll of Imbue Balefrost", t = "weaponimbue", b = 1302305, e = 8714, wm = 1024, lvl = 25 },
 		[277497] = { n = "Scroll of Imbue Flame", t = "weaponimbue", b = 1302304, e = 8713, wm = 1024, lvl = 25 },
@@ -482,7 +484,7 @@ KeineZeitVerbrauch_Daten = {
 	specs = {
 		WARRIOR = {
 			{ name = "dps", trees = { 1, 2 }, st = { 0, 1, 14, 17, 18, 19, 20, 21 }, ps = { 0, 1, 12, 14, 20, 27, 28, 29 }, picks = { 274274, 20452, 260814, 18262, 10646, 12451, 12460, 5206, 8410, 12217, 13452, 13442 } },
-			{ name = "protection", trees = { 3 }, st = { 0, 1, 2, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 38, 39 }, ps = { 0, 4, 5, 12, 14, 16, 20, 27, 28, 29 }, picks = { 274275, 20452, 9421, 260814, 12643, 10646, 17048, 12451, 12460, 5206, 8410, 12217, 13452, 9088, 250335, 13445, 250943 } },
+			{ name = "protection", trees = { 3 }, st = { 0, 1, 2, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 38, 39 }, ps = { 0, 4, 5, 12, 14, 16, 20, 27, 28, 29 }, picks = { 274275, 20452, 9421, 260814, 12643, 10646, 17048, 12451, 12460, 5206, 8410, 12217, 13452, 9088, 250335, 13445, 250943, 13510, 18262, 21151, 250329, 13442, 13455 } },
 		},
 		PALADIN = {
 			{ name = "holy", trees = { 1 }, st = { 3, 4, 13, 18, 19, 31 }, ps = { 15, 22 }, picks = { 250066, 13444 } },
@@ -490,7 +492,7 @@ KeineZeitVerbrauch_Daten = {
 			{ name = "retribution", trees = { 3 }, st = { 0, 1, 3, 5, 9, 12, 14, 17, 18, 19, 20, 21, 30, 31 }, ps = { 0, 9, 12, 13, 14, 15, 17, 20, 22, 24, 27 }, picks = {  } },
 		},
 		HUNTER = {
-			{ name = "dps", trees = { 1, 2, 3 }, st = { 0, 1, 2, 3, 5, 7, 8, 11, 13, 14, 15, 17, 18, 19, 20, 21, 29, 30, 31, 37 }, ps = { 0, 1, 2, 12, 14, 20, 21, 24, 25, 27 }, picks = {  } },
+			{ name = "dps", trees = { 1, 2, 3 }, st = { 0, 1, 2, 3, 5, 7, 8, 11, 13, 14, 15, 17, 18, 19, 20, 21, 29, 30, 31, 37 }, ps = { 0, 1, 2, 12, 14, 20, 21, 24, 25, 27, 40, 41, 42, 43, 44, 45 }, picks = {  } },
 		},
 		ROGUE = {
 			{ name = "dps", trees = { 1, 2, 3 }, st = { 0, 1, 2, 12, 14, 17, 18, 19, 20, 21, 37 }, ps = { 0, 1, 12, 13, 14, 15, 20, 27, 28, 29 }, picks = { 274275, 13452, 250335, 247755, 12460, 12451, 8412, 12217, 250072, 250943, 7676, 18262, 8928, 8985 } },
@@ -505,7 +507,7 @@ KeineZeitVerbrauch_Daten = {
 			{ name = "restoration", trees = { 3 }, st = { 3, 4, 13, 18, 19, 31 }, ps = { 15, 22 }, picks = { 13511, 249870, 20747, 13444, 12662, 250333, 250337, 250341, 250329 } },
 		},
 		MAGE = {
-			{ name = "dps", trees = { 1, 2, 3 }, st = { 3, 5, 6, 7, 8, 12, 13, 17, 18, 19, 30, 31 }, ps = { 6, 7, 8, 13, 15, 22 }, picks = { 13512, 13454, 250348, 250341, 250329, 13933, 20750, 277502, 13444, 277500, 277501 } },
+			{ name = "dps", trees = { 1, 2, 3 }, st = { 3, 5, 6, 7, 8, 12, 13, 17, 18, 19, 30, 31 }, ps = { 6, 7, 8, 13, 15, 22 }, picks = { 13512, 13454, 250348, 250341, 250329, 13933, 20750, 277499, 277502, 13444, 277493, 277500, 277501 } },
 		},
 		WARLOCK = {
 			{ name = "dps", trees = { 1, 2, 3 }, st = { 2, 3, 5, 7, 11, 12, 13, 17, 18, 19, 31 }, ps = { 13, 15, 22 }, picks = { 13512, 9264, 6373, 13935, 12662, 20750, 13701, 250937, 18588 } },

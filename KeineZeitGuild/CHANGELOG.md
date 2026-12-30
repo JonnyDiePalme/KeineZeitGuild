@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.5
+- BiS Gear: more than 200 items now show where they come from, most of them from The Barrow Deeps, Hyjal and Onyxia. PvP items are marked as PvP
+- Raid Consumables: more suggestions for Protection Warriors and Mages, one new scroll, updated values
+- Data from WowSims Forever as of 30.12.2026. From now on new data arrives through the guild, without a new addon version
+- Shopping list: when an alt crafts something for you, he keeps the mats he already has. Only what he is missing gets sent, and mail on its way counts
+- Less traffic: during the first minutes after logging in, while a group is forming and while you whisper, the addon holds back everything that can wait. Far less data is sent twice
+- Shopping list: when an alt crafts consumables for you, his list now shows the order with its mats and a button. What he crafted counts for you right away and he can mail it back with one click
+
 ## 1.7.4
 - Shopping list: when a crafter mails you the finished items, their mats are now taken off the list, not only when trading
 - Shopping list: the menu of the green + lets you forget what is still with someone

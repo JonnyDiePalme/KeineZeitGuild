@@ -797,10 +797,10 @@ function X.ask(day, inst)
 	X.want = { day = day, inst = inst }
 	X.acks, X.printed = {}, {}
 	-- Offizierskanal und zusaetzlich direkt an jeden Offizier, der online ist (falls der Kanal fuer Addons nicht durchgeht)
-	lcomm.Send("Q", day .. "~" .. inst, "OFFICER", false)
+	lcomm.Send("Q", day .. "~" .. inst, "OFFICER", true)
 	local b, offs = B(), {}
 	if b and b.OfficersOnline then offs = b.OfficersOnline() end
-	for _, n in ipairs(offs) do lcomm.Send("Q", day .. "~" .. inst, "WHISPER", false, n) end
+	for _, n in ipairs(offs) do lcomm.Send("Q", day .. "~" .. inst, "WHISPER", true, n) end
 	print("|cffffd100Keine Zeit:|r " .. L.LV_I_ON:format(#offs))
 	C_Timer.After(90, function() X.report(offs) end)
 	print("|cffffd100Keine Zeit:|r " .. L.LV_I_SENT:format(inst ~= "" and inst or L.LV_R_ALL, day ~= "" and day or L.LV_I_DAYS))

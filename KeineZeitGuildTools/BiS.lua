@@ -576,11 +576,13 @@ function B.SendOwn(delay)
 		-- nichts eingetragen: nichts schicken
 		if not next(o.ms.s) and not next(o.os.s) and not o.done then return end
 		local text = encRecord(me(), rec)
-		if B.IsOfficer() then
-			B.Store(me(), rec, true)
-			send("L", text, "OFFICER")
+		if B.IsOfficer() then B.Store(me(), rec, true) end
+		-- Wer etwas Neues bekommt, gibt es im Offizierskanal weiter. Es reicht darum einer, bei einer Aenderung zwei (frueher alle)
+		local off = officersOnline()
+		for _ = 1, (rec.u or 0) > (o.sent or 0) and 2 or 1 do
+			local n = table.remove(off, math.random(math.max(1, #off)))
+			if n then send("L", text, "WHISPER", n) end
 		end
-		for _, n in ipairs(officersOnline()) do send("L", text, "WHISPER", n) end
 		o.sent = now()
 		G.Changed()
 	end)
