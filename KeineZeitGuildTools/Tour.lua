@@ -232,13 +232,7 @@ local function demoOn()
 		end
 		rp[p[1]] = { c = p[2], t = now - i * 600, tree = p[3], g = g }
 	end
-	-- eigene Demo Listen pro Klasse, gelten fuer alle Skillungen
-	local own = {}
-	for _, p in ipairs(RAID) do
-		local k = "demo_" .. p[2]
-		if not own[k] then own[k] = { key = k, cls = p[2], label = "Demo", trees = { true, true, true }, e = copy(BIS_E) } end
-	end
-	acc.rcheck = { p = rp, pre = {}, cls = {}, own = own, v2 = true, v3 = true }
+	acc.rcheck = { p = rp, v2 = true }
 	-- Loot Regeln
 	local list, grp = {}, {}
 	for _, e in ipairs(LR_ITEMS) do
@@ -815,7 +809,7 @@ local function raidcheck()
 	P.state.mode, P.state.view, P.state.filter = "gear", nil, nil
 	G.Refresh()
 	wait(0.5)
-	say(T("Raid Check (nur Offiziere): Ausrüstung und Verzauberungen im Raid prüfen", "Raid check (officers only): check gear and enchants in the raid"), 4)
+	say(T("Raid Check (nur Offiziere): Ausrüstung und Buffs im Raid anschauen", "Raid check (officers only): look at gear and buffs in the raid"), 4)
 	if P.scanBtn then
 		moveTo(P.scanBtn)
 		say(T("Scannen betrachtet alle im Raid der Reihe nach. Das läuft im Hintergrund. Ohne Gruppe stehen hier alle, die schon gescannt sind", "Scan inspects everyone in the raid one after another. It runs in the background. Without a group everyone already scanned is listed"), 5)
@@ -824,13 +818,12 @@ local function raidcheck()
 	if P.mGear then
 		moveTo(P.mGear)
 		click(P.mGear)
-		say(T("Reiter Gear: pro Spieler, wie viele Plätze stimmen. Rot fehlt eine Verzauberung, gelb ist sie anders als die Vorlage", "Gear tab: per player how many slots are right. Red means an enchant is missing, yellow it differs from the template"), 1)
+		say(T("Reiter Gear: pro Spieler alle Plätze, rechts wie lange der Scan her ist", "Gear tab: per player all slots, on the right how old the scan is"), 1)
 	end
 	local pr = rowsOf(P.list)[1]
 	if pr then
 		moveTo(pr)
 		wait(4)
-		say(T("Die Vorlage kommt aus WowSims, pro Klasse und Talentbaum. Rechtsklick auf einen Spieler wählt eine andere", "The template comes from WowSims, per class and talent tree. Right click a player to pick another"), 4)
 		say(T("Klick zeigt den Spieler wie im Charakterfenster, mit jedem Platz", "Click shows the player like the character window, with every slot"), 1)
 		click(pr)
 		wait(4)
@@ -838,39 +831,6 @@ local function raidcheck()
 			moveTo(P.backBtn)
 			click(P.backBtn)
 			wait(1)
-		end
-	end
-	-- Reiter VZ
-	if P.mVz then
-		moveTo(P.mVz)
-		say(T("Reiter VZ: alle Verzauberungen nach Platz. Pro Platz siehst du, wer welche drauf hat und wem sie fehlt", "Enchant tab: all enchants by slot. Per slot you see who has which and who is missing it"), 1)
-		click(P.mVz)
-		wait(5)
-	end
-	-- Reiter BiS VZ: Vorlagen bearbeiten
-	if P.edBtn then
-		moveTo(P.edBtn)
-		say(T("Reiter BiS VZ: die Vorlagen selbst. Links die Vorlagen aus WowSims", "BiS enchant tab: the templates themselves. The WowSims templates on the left"), 1)
-		click(P.edBtn)
-		wait(1)
-		local tr = P.epList and rowsOf(P.epList)[2]
-		if tr then
-			moveTo(tr)
-			click(tr)
-			wait(1.5)
-		end
-		if P.epMake and P.epMake:IsVisible() then
-			moveTo(P.epMake)
-			say(T("Eigene Kopie: daraus machst du deine Vorlage und änderst pro Platz die Verzauberung. Sie gilt dann für alle mit dieser Vorlage", "Own copy: turn it into your template and change the enchant per slot. It then applies to everyone with this template"), 1)
-			click(P.epMake)
-			wait(1)
-			local er = P.epRows and rowsOf(P.epRows)[1]
-			if er then moveTo(er) end
-			wait(4)
-		end
-		if P.mGear then
-			moveTo(P.mGear)
-			click(P.mGear)
 		end
 	end
 	say(T("Raid Check ist noch in Arbeit (Work in Progress), da kommt noch mehr dazu", "Raid check is still a work in progress, more is coming"), 3.5)

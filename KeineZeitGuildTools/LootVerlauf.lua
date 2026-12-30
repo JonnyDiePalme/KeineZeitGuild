@@ -13,9 +13,10 @@ G.AddTexts({
 	LV_NOGARGUL = "Gargul ist nicht geladen. Ohne Gargul gibt es nichts zum Holen und keine Warnung beim Würfeln.",
 	LV_IMPORTED = "Aus Gargul: %d neu, %d waren schon da.", LV_DE = "entzaubert", LV_MS = "MS", LV_OS = "OS",
 	LV_P_ROW = "%d MS, %d OS, %d Raid Abende", LV_SR = "SR", LV_P_SR = "SR %d von %d",
-	LV_SR_BY = "Reserviert von: %s", LV_SR_NONE = "Niemand hatte es reserviert", LV_SR_YES = "Der Gewinner hatte es reserviert",
+	LV_SR_BY = "Reserviert von: %s", LV_SR_NONE = "Niemand hatte es reserviert", LV_I_SR = " SR bei %d von %d.", LV_I_NOSR = " Es war keine SR Liste geladen.", LV_SR_YES = "Der Gewinner hatte es reserviert",
 	LV_WARN = "%s hat %s schon am %s bekommen", LV_WARN_N = " (%d mal)",
-	LV_M_DE = "Als entzaubert markieren", LV_M_UNDE = "Nicht mehr entzaubert", LV_M_WINNER = "Anderer Gewinner ...", LV_M_DEL = "Löschen",
+	LV_M_DE = "Als entzaubert markieren", LV_M_DEALL = "Alle %d an %s von diesem Abend entzaubert",
+	LV_ASK_DEALL = "%d Vergaben an %s vom %s als entzaubert markieren?\n\nHat er etwas davon wirklich behalten, danach Rechtsklick darauf und \"Nicht mehr entzaubert\".", LV_M_UNDE = "Nicht mehr entzaubert", LV_M_WINNER = "Anderer Gewinner ...", LV_M_DEL = "Löschen",
 	LV_ASK_WINNER = "Neuer Gewinner (Name):", LV_ASK_DEL = "Diese Vergabe löschen?", LV_EDITED = "geändert von %s",
 	LV_EXPORT_T = "Export für Sheets", LV_EXPORT_HINT = "Strg+A, dann Strg+C. Spalten mit Semikolon getrennt (Text in Spalten aufteilen).",
 	LV_TIP_ROW = "Rechtsklick: entzaubert, anderer Gewinner oder löschen",
@@ -37,9 +38,10 @@ G.AddTexts({
 	LV_NOGARGUL = "Gargul is not loaded. Without Gargul there is nothing to take and no warning on rolls.",
 	LV_IMPORTED = "From Gargul: %d new, %d already there.", LV_DE = "disenchanted", LV_MS = "MS", LV_OS = "OS",
 	LV_P_ROW = "%d MS, %d OS, %d raid nights", LV_SR = "SR", LV_P_SR = "SR %d of %d",
-	LV_SR_BY = "Reserved by: %s", LV_SR_NONE = "Nobody had reserved it", LV_SR_YES = "The winner had reserved it",
+	LV_SR_BY = "Reserved by: %s", LV_SR_NONE = "Nobody had reserved it", LV_I_SR = " SR on %d of %d.", LV_I_NOSR = " No SR list was loaded.", LV_SR_YES = "The winner had reserved it",
 	LV_WARN = "%s already got %s on %s", LV_WARN_N = " (%d times)",
-	LV_M_DE = "Mark as disenchanted", LV_M_UNDE = "Not disenchanted", LV_M_WINNER = "Other winner ...", LV_M_DEL = "Delete",
+	LV_M_DE = "Mark as disenchanted", LV_M_DEALL = "All %d to %s from this night disenchanted",
+	LV_ASK_DEALL = "Mark %d awards to %s from %s as disenchanted?\n\nIf some of it was really kept, right click it afterwards and choose \"Not disenchanted\".", LV_M_UNDE = "Not disenchanted", LV_M_WINNER = "Other winner ...", LV_M_DEL = "Delete",
 	LV_ASK_WINNER = "New winner (name):", LV_ASK_DEL = "Delete this award?", LV_EDITED = "changed by %s",
 	LV_EXPORT_T = "Export for sheets", LV_EXPORT_HINT = "Ctrl+A, then Ctrl+C. Columns separated by semicolons (split text to columns).",
 	LV_TIP_ROW = "Right click: disenchanted, other winner or delete",
@@ -228,13 +230,15 @@ function LV.Import(day, inst, since)
 	local hist = type(GargulDB) == "table" and GargulDB.AwardHistory
 	if type(hist) ~= "table" then return 0 end
 	local d = db()
-	local n, all = 0, 0
+	local n, all, sl, sr = 0, 0, 0, 0
 	for _, e in pairs(hist) do
 		local t = type(e) == "table" and tonumber(e.timestamp)
 		local hit = t and (not day or date("%Y-%m-%d", t) == day) and (not since or t >= since)
 		if hit then all = all + 1 end
 		if hit then
 			if store(e, false) then n = n + 1 end
+			if e.softresID or e.SR then sl = sl + 1 end
+			if e.SR then sr = sr + 1 end
 			-- der Raid gilt auch fuer Vergaben, die schon da sind, aber noch keinem Raid gehoeren
 			if inst and d then
 				local key = tostring(e.checksum or (tostring(e.itemID) .. ":" .. tostring(e.awardedTo) .. ":" .. tostring(e.timestamp)))
@@ -249,7 +253,7 @@ function LV.Import(day, inst, since)
 		end
 	end
 	G.Changed()
-	return n, all - n
+	return n, all - n, sl, sr
 end
 -- Tage in Gargul mit Anzahl Vergaben, neueste zuerst
 function LV.GargulDays()
@@ -469,9 +473,27 @@ local function setWinner(key, t)
 		G.Changed()
 	end
 end
+-- was der gleiche Vergeber am gleichen Abend dem gleichen Spieler gegeben hat und noch als bekommen zaehlt
+function LV.Bunch(v)
+	local d, out = db(), {}
+	local function day(x) return nightOf(x) or date("%Y-%m-%d", x.t or 0) end
+	if not d or not v.to or v.de then return out end
+	for _, x in pairs(d.e) do
+		if not x.de and x.to == v.to and x.by == v.by and day(x) == day(v) then out[#out + 1] = x end
+	end
+	return out
+end
+local function markDE(list)
+	for _, x in ipairs(list) do
+		x.de = true
+		x.ed = { by = short((G.RealMe or G.Me)()), t = time() }
+	end
+	G.Changed()
+end
 local function rowMenu(row, key, v)
 	if not (T.Share and T.Share.Menu) then return end
-	T.Share.Menu({
+	local bunch = LV.Bunch(v)
+	local m = {
 		{ head = true, text = itemName(v) },
 		{ text = v.de and L.LV_M_UNDE or L.LV_M_DE, fn = function()
 			v.de = (not v.de) or nil
@@ -487,7 +509,13 @@ local function rowMenu(row, key, v)
 				if d then d.e[key] = nil G.Changed() end
 			end)
 		end },
-	}, row)
+	}
+	if #bunch > 1 then
+		table.insert(m, 3, { text = L.LV_M_DEALL:format(#bunch, v.to), fn = function()
+			G.Ask(L.LV_ASK_DEALL:format(#bunch, v.to, date("%d.%m.%Y", v.t)), function() markDE(bunch) end)
+		end })
+	end
+	T.Share.Menu(m, row)
 end
 
 -- Export: eine Zeile pro Vergabe, mit Tabs getrennt (fuer Google Sheets)
@@ -730,7 +758,9 @@ end
 -- nach dem Tag aus Gargul: zu welchem Raid gehoert er (oder ohne Raid)
 function X.pickRaid(anchor, day)
 	local function go(inst)
-		print("|cffffd100Keine Zeit:|r " .. L.LV_IMPORTED:format(LV.Import(day, inst)))
+		local n, had, sl, sr = LV.Import(day, inst)
+		had = had or 0
+		print("|cffffd100Keine Zeit:|r " .. L.LV_IMPORTED:format(n, had) .. ((sl or 0) > 0 and L.LV_I_SR:format(sr, n + had) or L.LV_I_NOSR))
 		LV.draw()
 	end
 	local m = { { head = true, text = L.LV_I_RAID } }
@@ -821,7 +851,11 @@ function X.merge(key, v)
 		return true
 	end
 	if not old.n and v.n then old.n = v.n end
-	if v.sl and not old.sl and not old.ed then old.sl, old.sr = true, v.sr end
+	-- hier den Gewinner von Hand geaendert: ob er es reserviert hatte, sagen erst die Namen (S)
+	if v.sl and not old.sl then
+		old.sl = true
+		if old.to == v.to and not old.de then old.sr = v.sr else old.sr = hasName(old.rs, old.to) or nil end
+	end
 	return false
 end
 -- Rueckmeldung pro Offizier: was er geschickt hat oder warum nicht, ohne Antwort mit seiner Version
@@ -1008,7 +1042,7 @@ local function onMsg(kind, payload, sender, chan)
 					if n ~= "" and #l < 40 then l[#l + 1] = n end
 				end
 				v.rs, any = l, true
-				if v.sl and v.ed then v.sr = hasName(l, v.to) or nil end
+				if v.sl and v.ed and not v.de then v.sr = hasName(l, v.to) or v.sr end
 			end
 		end
 		if any then G.Changed() end

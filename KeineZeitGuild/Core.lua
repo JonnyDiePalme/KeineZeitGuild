@@ -172,6 +172,24 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.7.4",
+		de = {
+			"Einkaufszettel: Schickt dir ein Hersteller etwas per Post, sind seine Mats jetzt abgebucht, nicht nur beim Handeln",
+			"Einkaufszettel: Im Menü vom grünen + kannst du vergessen, was noch bei jemandem liegt",
+			"Einkaufszettel: Den Knopf für den Brief gibt es jetzt auch bei Material, das jemand für dich herstellt",
+			"Handel: Der Knopf Mats einlegen nimmt jetzt die richtige Menge, auch bei Rezepten und Consumables zusammen",
+			"Einkaufszettel: Holt nicht mehr aus Bank und Post, was schon beim Hersteller liegt",
+			"Kleine Fehler behoben, kleine Verbesserungen",
+		},
+		en = {
+			"Shopping list: when a crafter mails you the finished items, their mats are now taken off the list, not only when trading",
+			"Shopping list: the menu of the green + lets you forget what is still with someone",
+			"Shopping list: materials someone crafts for you now also get the button for the letter",
+			"Trading: the button Put mats in now uses the right amount, also for recipes and consumables together",
+			"Shopping list: no longer takes from bank and mail what the crafter already has",
+			"Small bug fixes and improvements",
+		},
+	},
 	{ "1.7.3",
 		de = {
 			"Neu: BiS Gear unter Tools. Deine Wunschausrüstung pro Char, eine Liste für MS und eine für OS, mit Verzauberungen. Erscheint, sobald ein Offizier online ist",

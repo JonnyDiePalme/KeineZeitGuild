@@ -221,7 +221,8 @@ local function mailIsOpen()
 end
 local function mailItem(i, a)
 	local x1, x2, x3, x4 = GetInboxItem(i, a)
-	if x1 == nil then return nil end
+	-- der Name kann nach dem Einloggen noch fehlen, die Nummer ist trotzdem schon da
+	if x1 == nil and type(x2) ~= "number" then return nil end
 	local link = GetInboxItemLink and GetInboxItemLink(i, a)
 	local id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
 	local cnt
@@ -241,13 +242,19 @@ local function mailCOD(i)
 end
 local function scanMail()
 	if not (NS.db and GetInboxNumItems) or NS.demoWorld then return end
-	local items = {}
+	-- from: dasselbe pro Absender, auch Nachnahme. Nur so ist klar, ob es wirklich vom Hersteller kommt
+	local items, from = {}, {}
 	local n = GetInboxNumItems() or 0
 	for i = 1, n do
-		if not mailCOD(i) then
-			for a = 1, (ATTACHMENTS_MAX_RECEIVE or 12) do
-				local id, cnt = mailItem(i, a)
-				if id then items[id] = (items[id] or 0) + cnt end
+		local cod = mailCOD(i)
+		local _, _, who = GetInboxHeaderInfo(i)
+		if type(who) ~= "string" or NS.Secret(who) or who == "" then who = nil end
+		for a = 1, (ATTACHMENTS_MAX_RECEIVE or 12) do
+			local id, cnt = mailItem(i, a)
+			if id and not cod then items[id] = (items[id] or 0) + cnt end
+			if id and who then
+				from[who] = from[who] or {}
+				from[who][id] = (from[who][id] or 0) + cnt
 			end
 		end
 	end
@@ -258,8 +265,16 @@ local function scanMail()
 	for id, n in pairs(old) do
 		local dec = n - (items[id] or 0)
 		if dec > 0 and NS.ShopArrived then NS.ShopArrived(id, dec) end
-		-- bei jemandem aus der Gilde bestellt: ist angekommen, Eintrag erledigt
-		if dec > 0 and NS.ShopGcArrived then NS.ShopGcArrived(id, dec) end
+	end
+	-- bei jemandem aus der Gilde bestellt: ist angekommen, Eintrag erledigt, seine Mats sind verbraucht
+	NS.db.shopMailFrom = NS.db.shopMailFrom or {}
+	local oldFrom = NS.db.shopMailFrom[me()] or {}
+	NS.db.shopMailFrom[me()] = from
+	for who, list in pairs(oldFrom) do
+		for id, n in pairs(list) do
+			local dec = n - (from[who] and from[who][id] or 0)
+			if dec > 0 and NS.ShopGcArrived then NS.ShopGcArrived(id, dec, who) end
+		end
 	end
 end
 local function mailCount(id)
@@ -1098,7 +1113,8 @@ local function bagNeeds()
 	local out = {}
 	for _, id in ipairs(p.order) do
 		local t = p.mats[id]
-		out[id] = { t.need, t.bags, t.bank, t.mail }
+		-- was schon beim Hersteller liegt, muss nicht nochmals in die Taschen
+		out[id] = { t.need - (t.given or 0), t.bags, t.bank, t.mail }
 	end
 	-- fertige Items fuer meine Bestellungen (auch die an mich verschickten)
 	local prodNeed = {}
@@ -1635,9 +1651,13 @@ local function samePerson(a, b)
 	return (a:match("^(%S+)") or a) == (b:match("^(%S+)") or b)
 end
 GC.SamePerson = samePerson
--- alles, was er fuer mich herstellt: Mats minus was er schon hat. Mit recOnly nur die Rezepte (fuer den
--- Knopf am Handelsfenster der Tools, der die Consumables selbst kennt)
-function GC.NeedsFor(partner, recOnly)
+-- kommt es vom Hersteller: er selbst oder ein anderer Char von ihm
+local function fromMaker(gc, who)
+	return samePerson(gc, who) or samePerson(NS.MainOf(gc) or gc, NS.MainOf(who) or who)
+end
+-- alles, was er fuer mich herstellt: Mats minus was er schon hat. Mit open auch Consumables, die er
+-- herstellen kann und fuer die noch niemand gewaehlt ist (Knopf am Handelsfenster)
+function GC.NeedsFor(partner, open)
 	local ps = NS.Short(partner)
 	local need, names, wants = {}, {}, {}
 	if not ps or not NS.db then return need, names, wants end
@@ -1667,14 +1687,16 @@ function GC.NeedsFor(partner, recOnly)
 			wants[#wants + 1] = { name = names[#names], n = t.gmk }
 		end
 	end
-	if not recOnly then
-		for _, it in ipairs(p.cons or {}) do
-			local gc = NS.db.consGc and NS.db.consGc[it.id]
-			if it.isMake and gc and samePerson(gc, ps) and (it.makeN or 0) > 0 then
-				for _, m in ipairs(it.rec.mats) do need[m.id] = (need[m.id] or 0) + m.count * it.makeN end
-				names[#names + 1] = itemName(it.id)
-				wants[#wants + 1] = { name = names[#names], n = it.makeN }
-			end
+	for _, it in ipairs(p.cons or {}) do
+		local gc = NS.db.consGc and NS.db.consGc[it.id]
+		local his = gc and samePerson(gc, ps)
+		for _, n in ipairs(open and not gc and it.rec and it.rec.who or {}) do
+			if NS.Short(n) == ps then his = true end
+		end
+		if it.isMake and his and (it.makeN or 0) > 0 then
+			for _, m in ipairs(it.rec.mats) do need[m.id] = (need[m.id] or 0) + m.count * it.makeN end
+			names[#names + 1] = itemName(it.id)
+			wants[#wants + 1] = { name = names[#names], n = it.makeN * math.max(1, it.rec.per or 1) }
 		end
 	end
 	local g = NS.db.shopGiven and NS.db.shopGiven[ps] or {}
@@ -1773,21 +1795,23 @@ function GC.Fill(kind, key)
 	end
 	draw()
 end
--- fertige Items sind da (von ps im Handel, oder ps = nil: aus der Post): Eintraege erledigt
-function GC.Arrived(ps, id, units, p)
+-- fertige Items sind da, im Handel oder aus der Post (mail): Eintraege erledigt, und kommt es vom Hersteller,
+-- sind die Mats verbraucht, die ich ihm dafuer gegeben habe
+function GC.Arrived(who, id, units, mail)
 	local hit = false
 	local list = NS.db and NS.db.shopList or {}
 	for i = #list, 1, -1 do
 		if units <= 0 then break end
 		local e = list[i]
-		if e.gc and (not ps or samePerson(e.gc, ps)) then
+		local his = e.gc and fromMaker(e.gc, who)
+		if e.gc and (mail or his) then
 			local mats, outId, qMin = NS.RecipeMats(e.rid)
 			if outId == id then
 				local yield = math.max(1, tonumber(qMin) or 1)
 				local done = math.min(e.n or 1, math.floor(units / yield))
 				if done > 0 then
 					units = units - done * yield
-					GC.Forget(NS.Short(e.gc), mats, done)
+					if his then GC.Forget(NS.Short(e.gc), mats, done) end
 					e.n = (e.n or 1) - done
 					if e.n <= 0 then table.remove(list, i) end
 					hit = true
@@ -1795,34 +1819,32 @@ function GC.Arrived(ps, id, units, p)
 			end
 		end
 	end
-	-- Material, das er fuer mich herstellt: was ich ihm dafuer gegeben habe, ist verbraucht
-	if units > 0 and ps and p then
-		local mg = NS.db.matGc and NS.db.matGc[id]
-		local t = p.mats and p.mats[id]
-		if mg and samePerson(mg, ps) and t and t.grid then
-			local mats, _, qMin = NS.RecipeMats(t.grid)
-			if mats then
-				GC.Forget(ps, mats, units / math.max(1, tonumber(qMin) or 1))
-				hit = true
-			end
+	if units <= 0 then return hit end
+	-- Consumables und Material, das er fuer mich herstellt. Das Rezept direkt holen: auf dem Zettel steht das
+	-- Item nicht mehr, sobald nichts mehr fehlt
+	local gc = NS.db.consGc and NS.db.consGc[id]
+	if not (gc and fromMaker(gc, who)) then gc = NS.db.matGc and NS.db.matGc[id] end
+	if gc and fromMaker(gc, who) then
+		local rid = NS.RecipeFor(id)
+		local mats, _, qMin
+		if rid then mats, _, qMin = NS.RecipeMats(rid) end
+		if mats and #mats > 0 then
+			GC.Forget(NS.Short(gc), mats, units / math.max(1, tonumber(qMin) or 1))
+			hit = true
 		end
-	end
-	-- Consumables: was er hergestellt hat, ist jetzt bei mir, das Soll rechnen die Tools selbst
-	if units > 0 and ps and p then
-		local gc = NS.db.consGc and NS.db.consGc[id]
-		if gc and samePerson(gc, ps) then
-			for _, it in ipairs(p.cons or {}) do
-				if it.id == id and it.rec then
-					GC.Forget(ps, it.rec.mats, units / math.max(1, it.rec.per or 1))
-					hit = true
-				end
-			end
+	else
+		-- er gibt mir Mats zurueck
+		local ps = NS.Short(who)
+		local g = NS.db.shopGiven and NS.db.shopGiven[ps]
+		if g and g[id] then
+			GC.Forget(ps, { { id = id, count = units } }, 1)
+			hit = true
 		end
 	end
 	return hit
 end
-NS.ShopGcArrived = function(id, units)
-	if GC.Arrived(nil, id, units) and shop:IsShown() then draw() end
+NS.ShopGcArrived = function(id, units, who)
+	if GC.Arrived(who, id, units, true) and shop:IsShown() then draw() end
 end
 -- Handel fertig: was ich gegeben habe, zaehlt fuer seine Herstellungen, was ich bekommen habe, erledigt sie
 function GC.Traded(partner, gave, got)
@@ -1875,8 +1897,12 @@ function GC.Traded(partner, gave, got)
 			end
 		end
 	end
-	local need = GC.NeedsFor(partner)
+	-- zuerst das Fertige: damit sind die alten Mats verbraucht, die neuen gelten fuer den Rest
 	local changed = false
+	for id, n in pairs(got) do
+		if GC.Arrived(partner, id, n) then changed = true end
+	end
+	local need = GC.NeedsFor(partner)
 	for id, n in pairs(gave) do
 		local take = math.min(n, need[id] or 0)
 		if take > 0 then
@@ -1887,17 +1913,13 @@ function GC.Traded(partner, gave, got)
 			changed = true
 		end
 	end
-	for id, n in pairs(got) do
-		if GC.Arrived(ps, id, n, p) then changed = true end
-	end
 	if changed then
 		print(NS.CHAT_PROF .. L.SHOP_GC_NOTED:format(nameOf(partner)))
 		if shop:IsShown() then draw() end
 	end
 end
--- der Knopf am Handelsfenster der Tools legt auch die Rezepte vom Zettel ein
+-- fuer den Knopf am Handelsfenster (Tools): alles, was er fuer mich herstellt oder herstellen koennte
 NS.ShopTradeNeeds = function(partner) return GC.NeedsFor(partner, true) end
-NS.ShopGivenTo = function(partner) return NS.db and NS.db.shopGiven and NS.db.shopGiven[NS.Short(partner)] or {} end
 do
 	local gave, got, partner = {}, {}, nil
 	local ench
@@ -1975,6 +1997,9 @@ function GC.Menu(anchor, names, cur, pick)
 	local items = {}
 	for i = 1, math.min(15, #names) do items[#items + 1] = names[i] end
 	if cur then items[#items + 1] = "*" end
+	-- er hat noch Mats von mir: hier vergessen (geht auch mit Rechtsklick auf das +)
+	local has = cur and NS.db.shopGiven and NS.db.shopGiven[NS.Short(cur)]
+	if has and next(has) then items[#items + 1] = "-" end
 	items[#items + 1] = false
 	local w = math.max(150, (gcMenu.head:GetStringWidth() or 0) + 16)
 	for i, n in ipairs(items) do
@@ -1995,6 +2020,9 @@ function GC.Menu(anchor, names, cur, pick)
 		if n == "*" then
 			r.t:SetText(L.SHOP_GC_ALL:format(nameOf(cur)))
 			r.t:SetTextColor(1, 0.82, 0)
+		elseif n == "-" then
+			r.t:SetText(L.SHOP_GC_EMPTY:format(nameOf(cur)))
+			r.t:SetTextColor(1, 0.82, 0)
 		elseif n then
 			local on = NS.IsOnline and NS.IsOnline(n)
 			local mark = (cur and NS.Short(cur) == NS.Short(n)) and "|cffffd100> |r" or ""
@@ -2008,6 +2036,7 @@ function GC.Menu(anchor, names, cur, pick)
 		r:SetScript("OnClick", function()
 			gcMenu:Hide()
 			if n == "*" then GC.GiveAll(cur) return end
+			if n == "-" then GC.Forget(NS.Short(cur)) draw() return end
 			pick(n or nil)
 		end)
 		r:Show()
@@ -2307,6 +2336,7 @@ function GC.MailWho()
 	end
 	for _, x in ipairs(entries()) do add(x.e.gc) end
 	for _, n in pairs(NS.db and NS.db.consGc or {}) do add(n) end
+	for _, n in pairs(NS.db and NS.db.matGc or {}) do add(n) end
 	table.sort(out)
 	return out
 end
@@ -3862,7 +3892,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
 		mailBtn:Hide()
 	end
 	-- Post neu lesen, solange der Briefkasten offen ist (auch wenn von Hand genommen wird)
-	if (event == "MAIL_INBOX_UPDATE" or event == "MAIL_SHOW") and mailOpen and not taking then scanMail() end
+	-- (gleich beim Oeffnen ist sie manchmal noch nicht geladen, das ist dann nicht "alles geholt")
+	if (event == "MAIL_INBOX_UPDATE" or event == "MAIL_SHOW" and (GetInboxNumItems() or 0) > 0) and mailOpen and not taking then scanMail() end
 	if event == "UNIT_SPELLCAST_SUCCEEDED" then
 		if a1 == "player" and NS.ShopCount() > 0 then pcall(crafted, a3) end
 		return

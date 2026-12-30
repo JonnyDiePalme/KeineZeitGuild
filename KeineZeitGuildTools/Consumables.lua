@@ -541,8 +541,6 @@ end
 ------------------------------------------------------------
 -- Handel: Mats fuer den Hersteller einlegen (pro Handel 6 Plaetze)
 ------------------------------------------------------------
-local given = {} -- pro Handelspartner: Item -> schon gegeben (diese Sitzung)
-local snapshot = {}
 local partner
 local function short(n) return G.Short and G.Short(n) or n end
 local function bagInfo(bag, slot)
@@ -687,7 +685,9 @@ function C.ScanMail()
 	if type(n) ~= "number" then return end
 	local out = {}
 	for i = 1, n do
-		for a = 1, ATTACHMENTS_MAX_RECEIVE or 12 do
+		-- Nachnahme zaehlt nicht, die ist noch nicht bezahlt (wie im Einkaufszettel)
+		local _, _, _, _, _, cod = G.Call("GetInboxHeaderInfo", i)
+		for a = 1, type(cod) == "number" and cod > 0 and 0 or ATTACHMENTS_MAX_RECEIVE or 12 do
 			local link = G.Call("GetInboxItemLink", i, a)
 			local id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
 			if id then
@@ -802,37 +802,18 @@ local function tradeWindow()
 	end
 	return out, free
 end
--- welche Mats bekommt dieser Partner: fuer alles Fehlende, das er herstellen kann
+-- welche Mats bekommt dieser Partner, und wofuer (Namen). Das weiss der Einkaufszettel der Berufe: wer was
+-- herstellt und was schon beim Hersteller liegt
 function C.MatsFor(name)
-	local plan = C.Plan()
-	local need, items = {}, {}
-	for _, it in ipairs(plan.items) do
-		if it.crafts and it.rec then
-			local can = false
-			for _, w in ipairs(it.rec.who) do
-				if short(w) == short(name) then can = true end
-			end
-			if can then
-				items[#items + 1] = it.id
-				for _, m in ipairs(it.rec.mats) do need[m.id] = (need[m.id] or 0) + m.count * it.crafts end
-			end
-		end
-	end
-	return need, items
+	if not (name and G.ShopTradeNeeds) then return {}, {} end
+	local ok, need, names = pcall(G.ShopTradeNeeds, name)
+	if not ok then return {}, {} end
+	return need, names
 end
 function C.FillTrade()
 	if not partner then return end
-	local need = C.MatsFor(partner)
+	local want = C.MatsFor(partner)
 	local inWin, free = tradeWindow()
-	local g = given[short(partner)] or {}
-	-- was der Einkaufszettel sich vom Handeln gemerkt hat (bleibt auch nach /reload)
-	local okG, kept = pcall(function() return G.ShopGivenTo and G.ShopGivenTo(partner) end)
-	kept = okG and type(kept) == "table" and kept or {}
-	local want = {}
-	for id, n in pairs(need) do want[id] = n - math.max(g[id] or 0, kept[id] or 0) end
-	-- dazu die Rezepte vom Einkaufszettel, die er fuer mich herstellt (der Zettel zieht Gegebenes selbst ab)
-	local ok, extra = pcall(function() return G.ShopTradeNeeds and G.ShopTradeNeeds(partner) end)
-	for id, n in pairs(ok and type(extra) == "table" and extra or {}) do want[id] = (want[id] or 0) + n end
 	local placed = 0
 	for id, n in pairs(want) do
 		local rest = n - (inWin[id] or 0)
@@ -867,11 +848,9 @@ local function tradeButton()
 	tradeBtn:SetScript("OnClick", function() C.FillTrade() end)
 	tradeBtn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-		local _, items = C.MatsFor(partner or "")
+		local _, names = C.MatsFor(partner)
 		GameTooltip:AddLine(L.CS_TRADE_TIP, 1, 1, 1, true)
-		for _, id in ipairs(items) do GameTooltip:AddLine(P.Name(id), 1, 0.82, 0) end
-		local ok, _, names = pcall(function() if G.ShopTradeNeeds then return G.ShopTradeNeeds(partner or "") end end)
-		for _, n in ipairs(ok and type(names) == "table" and names or {}) do GameTooltip:AddLine(n, 1, 0.82, 0) end
+		for _, n in ipairs(names) do GameTooltip:AddLine(n, 1, 0.82, 0) end
 		GameTooltip:Show()
 	end)
 	tradeBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -887,7 +866,7 @@ function C.Enable(on)
 	if on and not running then
 		running = true
 		for _, e in ipairs({ "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
-			"TRADE_SHOW", "TRADE_CLOSED", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_ACCEPT_UPDATE", "GET_ITEM_INFO_RECEIVED",
+			"TRADE_SHOW", "TRADE_CLOSED", "GET_ITEM_INFO_RECEIVED",
 			"MAIL_INBOX_UPDATE", "MAIL_SHOW", "MERCHANT_SHOW", "MERCHANT_UPDATE" }) do
 			pcall(ev.RegisterEvent, ev, e)
 		end
@@ -919,38 +898,17 @@ ev:SetScript("OnEvent", function(_, event, a, b)
 		-- beim Schliessen nicht mehr lesen: dann ist die Bank oft schon leer. Aenderungen kamen vorher schon
 		bankOpen = false
 	elseif event == "TRADE_SHOW" then
-		-- "Handel abgeschlossen" kommt als Info Meldung: nur waehrend dem Handel zuhoeren, die kommen sonst sehr oft
-		pcall(ev.RegisterEvent, ev, "UI_INFO_MESSAGE")
 		-- mit Nachnamen (UnitName gibt auf Forever nur den Vornamen, die Hersteller stehen mit vollem Namen)
 		partner = G.Call("GetUnitName", "NPC", true)
 		if type(partner) ~= "string" or partner == "" then partner = G.Call("UnitName", "NPC") end
-		wipe(snapshot)
-		local need = partner and C.MatsFor(partner) or {}
-		local ok, extra = pcall(function() return partner and G.ShopTradeNeeds and G.ShopTradeNeeds(partner) end)
 		local btn = tradeButton()
 		if btn then
 			btn:SetText(L.CS_TRADE_BTN)
-			btn:SetShown(next(need) ~= nil or (ok and type(extra) == "table" and next(extra) ~= nil))
+			btn:SetShown(next((C.MatsFor(partner))) ~= nil)
 		end
 	elseif event == "TRADE_CLOSED" then
 		if tradeBtn then tradeBtn:Hide() end
-		C_Timer.After(3, function()
-			if not (TradeFrame and TradeFrame:IsShown()) then pcall(ev.UnregisterEvent, ev, "UI_INFO_MESSAGE") end
-		end)
 		C_Timer.After(0.2, function() if C.DrawShop then C.DrawShop() end end)
-	elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_ACCEPT_UPDATE" then
-		snapshot = tradeWindow()
-		return
-	elseif event == "UI_INFO_MESSAGE" then
-		-- Handel fertig: was drin lag, gilt als gegeben
-		local msg = type(b) == "string" and b or a
-		if partner and msg == ERR_TRADE_COMPLETE then
-			local k = short(partner)
-			given[k] = given[k] or {}
-			for id, n in pairs(snapshot) do given[k][id] = (given[k][id] or 0) + n end
-			wipe(snapshot)
-		end
-		return
 	end
 	if event == "MAIL_INBOX_UPDATE" or event == "MAIL_SHOW" then
 		C.ScanMail()

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.4
+- Shopping list: when a crafter mails you the finished items, their mats are now taken off the list, not only when trading
+- Shopping list: the menu of the green + lets you forget what is still with someone
+- Shopping list: materials someone crafts for you now also get the button for the letter
+- Trading: the button Put mats in now uses the right amount, also for recipes and consumables together
+- Shopping list: no longer takes from bank and mail what the crafter already has
+- Small bug fixes and improvements
+
 ## 1.7.3
 - New: BiS Gear under Tools. Your wish gear per char, one list for MS and one for OS, with enchants. Shows up as soon as an officer is online
 - BiS Gear: import a list from WowSims or put items into the slots with shift click. Red is still missing, a click on the slot shows where it comes from and who can craft it
