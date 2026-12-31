@@ -3900,6 +3900,7 @@ draw = function()
 	end
 end
 NS.DrawShop = draw
+function NS.ShopRedraw() if shop:IsShown() then draw() end end
 -- nachgeladene Item Namen: Zettel neu zeichnen
 if NS.OnItemNames then NS.OnItemNames(function() if shop:IsShown() then draw() end end) end
 

@@ -172,6 +172,16 @@ NS.AddTexts({
 
 -- Versionsverlauf: sehr knapp, nur was fuer die Spieler wichtig ist. Neueste Version zuoberst
 NS.History = {
+	{ "1.7.6",
+		de = {
+			"AH Preise: Dein eigener Scan mit Auctionator gilt sofort, auch wenn das Auktionshaus noch offen ist. Der offene Einkaufszettel zieht von selbst nach",
+			"AH Preise: Alte Preise überschreiben keine neueren aus der Gilde mehr. Ganz wirkt das, wenn alle diese Version haben",
+		},
+		en = {
+			"AH prices: your own Auctionator scan counts right away, even while the auction house is still open. The open shopping list updates by itself",
+			"AH prices: old prices no longer overwrite newer ones from the guild. This works fully once everyone has this version",
+		},
+	},
 	{ "1.7.5",
 		de = {
 			"BiS Gear: Bei über 200 Items steht jetzt, woher sie kommen, die meisten aus BD, Hyjal und Onyxia. PvP Items sind als PvP angeschrieben",

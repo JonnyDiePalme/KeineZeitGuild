@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.6
+- AH prices: your own Auctionator scan counts right away, even while the auction house is still open. The open shopping list updates by itself
+- AH prices: old prices no longer overwrite newer ones from the guild. This works fully once everyone has this version
+
 ## 1.7.5
 - BiS Gear: more than 200 items now show where they come from, most of them from The Barrow Deeps, Hyjal and Onyxia. PvP items are marked as PvP
 - Raid Consumables: more suggestions for Protection Warriors and Mages, one new scroll, updated values

@@ -625,15 +625,23 @@ do
 		if all then ownN = nr end
 	end
 
+	-- neue Preise: Fenster nachziehen, auch den offenen Einkaufszettel
+	local function fresh()
+		NS.Changed()
+		if NS.ShopRedraw then NS.ShopRedraw() end
+	end
 	-- eigene Auctionator Preise pruefen: was neuer ist als bekannt, merken und schicken
-	local checking = false
+	-- seen: eigener Preis beim letzten Mal. Hat er sich geaendert, war das eben (auch wenn nur nach einem Item gesucht wurde).
+	-- Solange das AH offen ist, wird gesammelt und erst danach in einem Rutsch verschickt
+	local checking, again, ahOpen, seen, out, inOut = false, false, false, {}, {}, {}
 	local function check()
-		if checking or not on() or not IsInGuild() or InCombatLockdown() then return end
+		if checking then again = true return end
+		if not on() or not IsInGuild() or InCombatLockdown() then return end
 		local api = Auctionator and Auctionator.API and Auctionator.API.v1
 		if not api or not api.GetAuctionAgeByItemID then return end
 		checking = true
 		buildItems(function(list)
-			local g, t, out, i = store(), today(), {}, 1
+			local g, t, i, new = store(), today(), 1, false
 			local ah = NS.db.lastAH
 			local ahDay = ah and math.floor(ah * 60 / 86400)
 			local function step()
@@ -643,27 +651,35 @@ do
 					if not id then
 						checking = false
 						NS.db.ahChecked = ah
-						if #out > 0 then send(out, "") end
+						if new then NS.Later("gprice", 0.3, fresh) end
+						if #out > 0 and not ahOpen then
+							send(out, "")
+							out, inOut = {}, {}
+						end
+						if again then again = false C_Timer.After(1, check) end
 						return
 					end
 					i = i + 1
 					local p, _, age = fromAuctionator(id)
 					if p and type(age) == "number" and age >= 0 and age < KEEP then
 						local d, e = t - age, g[id]
-						-- Zeitpunkt vom Scan: der AH Besuch an diesem Tag, sonst jetzt (heute) oder Tagesmitte
-						local ts = (ahDay == d and ah) or (age == 0 and nowMin()) or (d * 1440 + 720)
+						-- Zeitpunkt vom Scan: eben geaendert, sonst der letzte volle Scan an diesem Tag, sonst jetzt (heute) oder Tagesmitte
+						local at = seen[id] and seen[id] ~= p and age == 0 and nowMin() or ahDay == d and ah or nil
+						seen[id] = p
+						local ts = at or (age == 0 and nowMin()) or (d * 1440 + 720)
 						local eDay = e and math.floor(e[2] / 1440)
 						if nowMin() - ts > FRESH then
 							-- aelter als 24 Stunden: nicht teilen, nur fuer den eigenen Verlauf
 							if NS.HistPut then NS.HistPut(id, d, p, true) end
-						elseif not e or d > eDay or (d == eDay and ahDay == d and ah > e[2] and p ~= e[1]) then
+						elseif not e or d > eDay or (d == eDay and at and at > e[2] and p ~= e[1]) then
 							if not e then count = countOf() + 1 end
 							g[id] = { p, ts }
+							new = true
 							if NS.HistPut then NS.HistPut(id, math.floor(ts / 1440), p) end
-							-- Uhrzeit nur, wenn sie vom AH Besuch stammt
-							if NS.HistScan and ahDay == d then NS.HistScan(id, ts, p, true) end
-							out[#out + 1] = id
-						elseif ahDay == d and ah > e[2] and NS.HistArchive and NS.HistArchive() then
+							-- Uhrzeit nur, wenn sie vom Scan stammt
+							if NS.HistScan and at then NS.HistScan(id, ts, p, true) end
+							if not inOut[id] then inOut[id] = true out[#out + 1] = id end
+						elseif at and at > e[2] and NS.HistArchive and NS.HistArchive() then
 							-- Preis gleich wie der aus der Gilde: nichts zu teilen, aber fuers Archiv ist es ein eigener Scan
 							NS.HistScan(id, ts, p, true)
 						end
@@ -710,7 +726,7 @@ do
 					end
 				end
 			end
-			if n > 0 and NS.Later then NS.Later("gprice", 3, function() if NS.Changed then NS.Changed() end end) end
+			if n > 0 then NS.Later("gprice", 3, fresh) end
 		elseif kind == "Q" then
 			-- Q: neuester Tag und Anzahl beim Anfragenden. Nur schicken, was neuer ist
 			local a, b = payload:match("^(%w+)~(%w+)$")
@@ -763,13 +779,31 @@ do
 		comm.Send("Q", NS.to36(maxDay) .. "~" .. NS.to36(countOf()), "GUILD", true)
 	end
 
+	-- Auctionator meldet jeden fertigen Scan und jede Suche. lastAH ist nur ein voller Scan, sonst bekaemen Preise von heute
+	-- frueh eine neue Uhrzeit und wuerden neuere aus der Gilde ueberschreiben. Ohne Meldung gilt wie bisher das Ende vom AH Besuch
+	local tells, full = false, nil
+	local function fullScan()
+		local v = type(AUCTIONATOR_SAVEDVARS) == "table" and AUCTIONATOR_SAVEDVARS or {}
+		return math.max(tonumber(v.TimeOfLastBrowseScan) or 0, tonumber(v.TimeOfLastReplicateScan) or 0)
+	end
+	local function scanned()
+		if not NS.db then return end
+		local f = fullScan()
+		if f ~= full then full, NS.db.lastAH = f, nowMin() end
+		NS.Later("ahscan", 1, check)
+	end
+
 	local pev = CreateFrame("Frame")
 	pev:RegisterEvent("PLAYER_LOGIN")
+	pcall(pev.RegisterEvent, pev, "AUCTION_HOUSE_SHOW")
 	pcall(pev.RegisterEvent, pev, "AUCTION_HOUSE_CLOSED")
 	pev:SetScript("OnEvent", function(_, event)
 		if event == "PLAYER_LOGIN" then
 			if NS.NewComm then comm = NS.NewComm(PREFIX, handler, { whisper = true }) end
 			NS.HistComm, NS.HistOn = comm, on
+			local api = Auctionator and Auctionator.API and Auctionator.API.v1
+			full = fullScan()
+			tells = api and api.RegisterForDBUpdate and pcall(api.RegisterForDBUpdate, ADDON, scanned) or false
 			-- alte Preise weg
 			C_Timer.After(20, function()
 				if not NS.db then return end
@@ -782,9 +816,13 @@ do
 			C_Timer.After(60, ask)
 			C_Timer.After(180, check)
 			C_Timer.NewTicker(600, check)
+		elseif event == "AUCTION_HOUSE_SHOW" then
+			ahOpen = true
 		else
-			-- nach dem AH: Zeitpunkt merken, kurz warten, bis Auctionator fertig gespeichert hat
-			if NS.db then NS.db.lastAH = nowMin() end
+			-- nach dem AH: kurz warten, bis Auctionator fertig gespeichert hat, dann verschicken
+			-- ein abgebrochener Scan zaehlt nicht
+			ahOpen, full = false, fullScan()
+			if NS.db and not tells then NS.db.lastAH = nowMin() end
 			C_Timer.After(5, check)
 		end
 	end)
